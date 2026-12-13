@@ -8,7 +8,9 @@ import Foundation
 // Keep at least three complete 80 ms frames for rounding and convolution
 // context. Longer takes follow the original full-window path unchanged.
 enum ShortEncoder {
-    #if PROSE_WINDOW_TEST
+    #if PROSE_LONG_TEST
+    static let frames = [64,112]
+    #elseif PROSE_WINDOW_TEST
     static let frames = [40,64]
     #else
     // One short encoder beside the stock one avoids loading a new model

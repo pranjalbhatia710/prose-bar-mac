@@ -670,6 +670,20 @@ enum ProseBar {
             app.run()
             return
         }
+        #if PROSE_LONG_TEST
+        if CommandLine.arguments.contains("--long-check") {
+            SpeechModel.shared.configure(precision:true)
+            let app = ProseApplication.shared
+            app.setActivationPolicy(.accessory)
+            app.finishLaunching()
+            Task { @MainActor in
+                let passed = await LongCheck.run()
+                exit(passed ? 0 : 1)
+            }
+            RunLoop.main.run(until:Date().addingTimeInterval(720))
+            exit(2)
+        }
+        #endif
         #if PROSE_WINDOW_TEST
         if CommandLine.arguments.contains("--window-check") {
             Task { @MainActor in

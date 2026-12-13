@@ -63,6 +63,12 @@ cp KeyboardChoice.swift Insertion.swift Pad.swift PadSweep.swift ProseSettings.s
     tests/ResumeCheck.swift "$pkg/Sources/ProseBar/"
 # Compile C separately as a module so the Swift package works without an Xcode project.
 args=(--package-path "$pkg" --configuration release --jobs 2 --product ProseBar)
+if [[ "${PROSE_LONG_TEST:-}" = 1 ]]; then
+    [[ "${RUNNER_ENVIRONMENT:-}" = github-hosted && "$run_checks" = 0 ]] || exit 2
+    args+=(-Xswiftc -DPROSE_LONG_TEST)
+    cp tests/LongCheck.swift "$pkg/Sources/ProseBar/"
+    PROSE_WINDOWS_DIR="$RUNNER_TEMP/graphs"
+fi
 if [[ "${PROSE_WINDOW_TEST:-}" = 1 ]]; then
     [[ "${RUNNER_ENVIRONMENT:-}" = github-hosted && "$run_checks" = 0 ]] || exit 2
     args+=(-Xswiftc -DPROSE_WINDOW_TEST)
@@ -76,6 +82,9 @@ if [[ -n "${PROSE_WINDOWS_DIR:-}" ]]; then
     graphs="$app/Contents/Resources/ShortWindows"
     mkdir "$graphs"
     cp "$PROSE_WINDOWS_DIR/Manifest.json" "$PROSE_WINDOWS_DIR/Encoder64.mlmodel" "$graphs/"
+    if [[ "${PROSE_LONG_TEST:-}" = 1 ]]; then
+        cp "$PROSE_WINDOWS_DIR/Encoder112.mlmodel" "$graphs/"
+    fi
     if [[ "${PROSE_WINDOW_TEST:-}" = 1 ]]; then
         cp "$PROSE_WINDOWS_DIR/Encoder40.mlmodel" "$graphs/"
     fi
