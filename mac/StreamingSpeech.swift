@@ -45,6 +45,13 @@ import Foundation
                 let engine = StreamingEouAsrManager(chunkSize:.ms320, eouDebounceMs:320)
                 try await engine.loadModels(to:directory)
                 try Task.checkCancellation()
+                // A 320 ms hop needs a complete 10,080-sample first window.
+                // Run that prediction at setup or launch, before a microphone
+                // is leased. Reset all tokens and context before a real take.
+                await engine.injectSilence(0.64)
+                try await engine.processBufferedAudio()
+                await engine.reset()
+                try Task.checkCancellation()
                 var finalPass: AsrManager?
                 if wantsFinalPass {
                     let location = directory.appendingPathComponent(

@@ -38,6 +38,13 @@ import SwiftUI
         do { try await SpeechModel.shared.prepare() }
         catch { print("FAIL  Parakeet model preparation"); return false }
         print("Model preparation ms",Int(1000*(clock()-cold)))
+        do {
+            let warmed = try await SpeechModel.shared.acquire()
+            let pending = await warmed.stream.getPartialTranscript()
+            SpeechModel.shared.release(warmed.stream,afterFailure:!pending.isEmpty)
+            guard pending.isEmpty else { print("FAIL  Tokens escaped model preparation"); return false }
+            print("PASS  Streaming model warmed before capture with an empty transcript")
+        } catch { return false }
         let utterance = AVSpeechUtterance(string:"Blue sky over the lake")
         guard let voice = AVSpeechSynthesisVoice(language:"en-US") else { return false }
         utterance.voice = voice

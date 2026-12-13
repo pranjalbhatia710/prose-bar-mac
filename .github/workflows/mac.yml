@@ -44,6 +44,19 @@ jobs:
         run: |
           bash packaging/dmg.sh
           bash packaging/verify-dmg.sh --host-check
+      - name: Make this mounted candidate available for an independent clean install
+        if: ${{ success() && inputs.stage && inputs.holdout }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          cd dist
+          shasum -a 256 -c Prose-Bar.dmg.sha256
+          cp Prose-Bar.dmg candidate.dmg
+          cp Prose-Bar.dmg.sha256 candidate.sha256
+          printf '%s\n' "$GITHUB_SHA" > candidate.txt
+          gh release upload v0.6.0 candidate.dmg candidate.sha256 candidate.txt --clobber
       - name: Compare Messages and Email in a native Pad window, apply and undo
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         timeout-minutes: 2

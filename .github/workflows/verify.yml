@@ -2,6 +2,14 @@ name: Install the exact release on a clean second Mac
 on:
   workflow_dispatch:
     inputs:
+      candidate:
+        description: Verify the mounted candidate while the full benchmark is still running
+        type: boolean
+        default: false
+      current_os:
+        description: Use the current OS instead of the older compatibility host
+        type: boolean
+        default: false
       expected_build:
         description: Optional full commit for an earlier preflight build, blank for the release at HEAD
         type: string
@@ -13,7 +21,7 @@ permissions:
 jobs:
   install:
     if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
-    runs-on: macos-15
+    runs-on: ${{ inputs.current_os && 'macos-26' || 'macos-15' }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -23,12 +31,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_BUILD: ${{ inputs.expected_build }}
+          CANDIDATE: ${{ inputs.candidate }}
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
           sw_vers
           test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
-          gh release download v0.6.0 -p 'Prose-Bar.dmg' -p 'Prose-Bar.dmg.sha256' -p build-commit.txt --dir dist
+          if [[ "$CANDIDATE" = true ]]; then
+            gh release download v0.6.0 -p candidate.dmg -p candidate.sha256 -p candidate.txt --dir dist
+            mv dist/candidate.dmg dist/Prose-Bar.dmg
+            mv dist/candidate.sha256 dist/Prose-Bar.dmg.sha256
+            mv dist/candidate.txt dist/build-commit.txt
+          else
+            gh release download v0.6.0 -p 'Prose-Bar.dmg' -p 'Prose-Bar.dmg.sha256' -p build-commit.txt --dir dist
+          fi
           cd dist
           expected="${EXPECTED_BUILD:-$GITHUB_SHA}"
           [[ "$expected" =~ ^[a-f0-9]{40}$ ]]
