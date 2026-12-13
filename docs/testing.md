@@ -31,6 +31,12 @@ This exercise does not verify the system input method in individual releases of 
 
 ## Film and review checks
 
+On one [cold native capture](https://github.com/pranjalbhatia710/prose-bar-mac/actions/runs/49144367593), the first Messages suggestion took 569 ms to paint. A 476 ms sweep could finish before it became visible. The mark now starts on the first draw. The button and keyboard approval use that same signal. Both styles must retain one stable row of text through the entire animation.
+
+One [short macOS 15 trial](https://github.com/pranjalbhatia710/prose-bar-mac/actions/runs/49145766512) returned the correct final sentence without previewing it before Stop. Prose now reuses the full-take recognizer’s 16 kHz samples for the streaming preview. The packet check covers the first 4,960 new samples after left context, a 5,120-sample hop, a larger callback and a short tail. A very short take can still finish before the first preview.
+
+The [fast spoken example](../benchmarks/fast_voice.py) uses the same 73,561 samples on both platforms. Its 18 words take 4.60 seconds. The local preview can disagree with the final pass. The Mac check waits for review in that case, validates the actual transcript and target, then exercises explicit approval. Each edit must keep “by noon on Tuesday”. Undo must bring every original byte back, including punctuation.
+
 The [overlapping preview control](https://github.com/pranjalbhatia710/prose-bar-mac/actions/runs/49077665551) flagged 16 of 95 Messages frames and 17 of 98 Email frames where the word region differed materially from the settled version. This counts changing pixels, not the number of frames with a grammatical error.
 
 The Mac review now has one text layout and a separate signature underneath. The fixed fixture requires a single image hash for the complete sentence and at least three states of the mark. The signature strip cannot contain dark text. Windows updates one native Review field and animates only the header mark. Both apps assert exact local outputs for the full prefaced draft, the same Tuesday deadline and byte-for-byte or ordinal restoration.

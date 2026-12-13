@@ -46,7 +46,7 @@ struct PadSweep: View {
     @Environment(\.fullMotionFilm) private var fullMotionFilm
     private var reduceMotion:Bool { reduced && !fullMotionFilm }
     @State private var complete = false
-    @State private var start = ProcessInfo.processInfo.systemUptime
+    @State private var start: TimeInterval?
 
     init(item:InkPreview, reveal:@escaping ()->Void) {
         self.item = item
@@ -71,9 +71,15 @@ struct PadSweep: View {
                     .frame(maxWidth:.infinity,alignment:.topLeading)
                     .fixedSize(horizontal:false,vertical:true)
                     .accessibilityLabel("Suggested edit").accessibilityValue(item.after)
-                    .background(FirstReviewPaint(reveal:reveal).allowsHitTesting(false).accessibilityHidden(true))
-                InkTimeline(paused:reduceMotion || complete) { instant in
-                    let elapsed = max(0,instant - start)
+                    .background(FirstReviewPaint {
+                        // On a cold window layout can cost more than the sweep.
+                        // Start both approval and motion at the first visible
+                        // sentence. Approval never waits for the animation.
+                        if start == nil { start = ProcessInfo.processInfo.systemUptime }
+                        reveal()
+                    }.allowsHitTesting(false).accessibilityHidden(true))
+                InkTimeline(paused:start == nil || reduceMotion || complete) { instant in
+                    let elapsed = max(0,instant - (start ?? instant))
                     let t = reduceMotion || complete ? 1 : min(1,elapsed/item.sweepSeconds)
                     InkSignature(phase:t)
                 }
@@ -81,7 +87,8 @@ struct PadSweep: View {
             .padding(.top,7)
         }
         .transaction { $0.animation = nil }
-        .task {
+        .task(id:start) {
+            guard start != nil else { return }
             if !reduceMotion {
                 do { try await Task.sleep(for:.seconds(item.sweepSeconds),tolerance:.milliseconds(1)) }
                 catch { return }

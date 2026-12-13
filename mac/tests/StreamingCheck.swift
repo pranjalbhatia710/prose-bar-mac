@@ -5,7 +5,28 @@ import SwiftUI
 // Run explicitly on a disposable Apple silicon Mac. This fixture never needs
 // a microphone, a real app, the user's clipboard, writing samples or API keys.
 @MainActor enum StreamingCheck {
+    private static func verifyPackets() throws -> Bool {
+        var preview = StreamingSpeech.PreviewPackets()
+        var take = [Float](), observed = [Float]()
+        var batches = 0
+        for length in [1, 4958, 1, 100, 5019, 1, 750, 10300, 125] {
+            let base = take.count
+            take += (base..<(base+length)).map { Float($0)/32768 }
+            if let batch = try preview.drain(take) {
+                guard batch.format.sampleRate == 16_000, batch.format.channelCount == 1,
+                      let channel = batch.floatChannelData?[0] else { return false }
+                observed += UnsafeBufferPointer(start:channel,count:Int(batch.frameLength))
+                batches += 1
+            }
+            guard observed == Array(take.prefix(preview.sent)),
+                  take.count < 4960 ? observed.isEmpty : take.count-observed.count < 5120 else { return false }
+        }
+        return take.count == 21255 && batches == 3 && take.count - observed.count == 125
+    }
+
     static func run() async -> Bool {
+        guard (try? verifyPackets()) == true else { print("FAIL  Preview packet boundary"); return false }
+        print("PASS  Preview preserves PCM across partial and multi-hop packets. Final retains the tail.")
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         let model = BarState(pasteboard:board)

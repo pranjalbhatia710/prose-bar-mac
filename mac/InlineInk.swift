@@ -328,7 +328,7 @@ struct InkReview: View {
     @ObservedObject var model: BarState
     let item: InkPreview
     @Environment(\.accessibilityReduceMotion) private var still
-    @State private var start = ProcessInfo.processInfo.systemUptime
+    @State private var start: TimeInterval?
     @State private var finished = false
 
     private func draft(_ value:String) -> some View {
@@ -347,11 +347,13 @@ struct InkReview: View {
                 .accessibilityValue(item.after)
                 .padding(.top,10)
                 .background {
-                    FirstReviewPaint { model.previewRevealed(item) }
-                        .allowsHitTesting(false).accessibilityHidden(true)
+                    FirstReviewPaint {
+                        if start == nil { start = ProcessInfo.processInfo.systemUptime }
+                        model.previewRevealed(item)
+                    }.allowsHitTesting(false).accessibilityHidden(true)
                 }
-            InkTimeline(paused:still || finished) { instant in
-                let t = still || finished ? 1 : min(1,max(0,(instant-start)/item.sweepSeconds))
+            InkTimeline(paused:start == nil || still || finished) { instant in
+                let t = still || finished ? 1 : min(1,max(0,(instant - (start ?? instant))/item.sweepSeconds))
                 InkSignature(phase:t)
             }
             Spacer(minLength:0)
@@ -381,8 +383,8 @@ struct InkReview: View {
         .frame(width:InkPreview.width,height:item.height)
         .background(Color(nsColor:.textBackgroundColor),in:RoundedRectangle(cornerRadius:14))
         .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(.primary.opacity(0.11)))
-        .task {
-            guard !still else { return }
+        .task(id:start) {
+            guard start != nil, !still else { return }
             try? await Task.sleep(for:.seconds(item.sweepSeconds))
             if !Task.isCancelled { finished = true }
         }

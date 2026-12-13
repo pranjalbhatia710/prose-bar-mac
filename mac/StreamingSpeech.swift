@@ -154,7 +154,16 @@ import CoreML
                         print("TDT silence preheat ms",Int(1000*(ProcessInfo.processInfo.systemUptime-clock)))
                     }
                     #else
-                    if preheat, let manager = finalPass { try await Self.warm(manager) }
+                    if preheat, let manager = finalPass {
+                        try await Self.warm(manager)
+                        // A first install can spend a minute fetching the
+                        // second model. Prime the actual preview path again
+                        // at the end of setup, including overlapping hops.
+                        try Task.checkCancellation()
+                        await engine.injectSilence(1.28)
+                        try await engine.processBufferedAudio()
+                        await engine.reset()
+                    }
                     #endif
                 }
                 return Engines(stream:engine, finalPass:finalPass)
@@ -252,6 +261,32 @@ import CoreML
     private var timeout: Task<Void,Never>?
     private var startupLimit: Task<Void,Never>?
     private var latencyActivity: NSObjectProtocol?
+
+    // The full-take recognizer already needs mono 16 kHz PCM. Reuse those
+    // exact samples for live words and only cross to the streaming actor
+    // when a prediction is possible. One hop of left context is already in
+    // the engine. The final recognizer still gets every sample at Stop.
+    struct PreviewPackets {
+        private let format = AVAudioFormat(standardFormatWithSampleRate:16_000,channels:1)
+        private let hop = StreamingChunkSize.ms320.shiftSamples
+        private var due = StreamingChunkSize.ms320.chunkSamples - StreamingChunkSize.ms320.shiftSamples
+        private(set) var sent = 0
+        mutating func drain(_ take:[Float]) throws -> AVAudioPCMBuffer? {
+            guard take.count >= due else { return nil }
+            let n = take.count - sent
+            guard let format, n > 0, n <= 57*16_000,
+                  let packet = AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(n)),
+                  let channel = packet.floatChannelData?[0] else { throw Failure.buffer }
+            packet.frameLength = AVAudioFrameCount(n)
+            let offset = sent
+            take.withUnsafeBufferPointer { samples in
+                if let p = samples.baseAddress { channel.update(from:p.advanced(by:offset),count:n) }
+            }
+            sent = take.count
+            repeat { due += hop } while due <= sent
+            return packet
+        }
+    }
 
     // One click in an otherwise silent take should never enlist a second
     // decoder to guess words. This is a small energy guard, not a voice ID.
@@ -384,12 +419,14 @@ import CoreML
                 var nextMeter = DispatchTime.now()
                 let converter = pair.finalPass == nil ? nil : AudioConverter()
                 var take = [Float]()
+                var preview = PreviewPackets()
                 for try await pcm in input.stream {
                     try Task.checkCancellation()
                     if fixture != nil && DispatchTime.now() >= nextMeter && !stopping {
                         level(SpeechInput.meter(pcm))
                         nextMeter = DispatchTime.now() + .milliseconds(45)
                     }
+                    var livePacket = pcm
                     if let converter {
                         let mono = try converter.resampleBuffer(pcm)
                         guard take.count + mono.count <= 16_000 * 57 else { throw Failure.buffer }
@@ -398,11 +435,15 @@ import CoreML
                         // Drain every queued sample into it, without making that
                         // result wait behind preview frames nobody will see.
                         if stopping { continue }
+                        #if !PROSE_TIMING_BUILD
+                        guard let batch = try preview.drain(take) else { continue }
+                        livePacket = batch
+                        #endif
                     }
                     #if PROSE_TIMING_BUILD
                     let predictionStart = ProcessInfo.processInfo.systemUptime
                     #endif
-                    _ = try await engine.process(audioBuffer:pcm)
+                    _ = try await engine.process(audioBuffer:livePacket)
                     if await engine.eouDetected { try await engine.rearm(keepTranscript:true) }
                     let text = await engine.getPartialTranscript().trimmingCharacters(in:.whitespacesAndNewlines)
                     #if PROSE_TIMING_BUILD
