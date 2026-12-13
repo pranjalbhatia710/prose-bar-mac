@@ -28,9 +28,8 @@ import CoreML
     private var loadingFromDisk = false
     private var warming: Task<Void,Never>?
     private var waitingTakes = 0
-    #if PROSE_LONG_TEST
+    // This is a frame count (64 or 188), never a phrase or recording.
     var previousLength:Int?
-    #endif
     private var folder:URL { ProseAccount.folder.appendingPathComponent("Speech",isDirectory:true) }
     private(set) var precision = false
     private var revision = 0
@@ -54,7 +53,7 @@ import CoreML
         let models = try AsrModels.loadLocal(from:location,version:.v3)
         try Task.checkCancellation()
         let window = try await ShortEncoder.available(models,at:location,allowBuild:false)
-        let pending = window == nil || (ShortEncoder.extended && window?.medium == nil)
+        let pending = window == nil
         let active = window?.sharedFull ?? models
         return (CompletedWindows.finalDecoder(active),CompletedWindows.worker(active),window,pending ? models : nil)
     }
@@ -183,6 +182,14 @@ import CoreML
                             if let medium = compact?.medium { try await Self.warm(medium.recognizer) }
                         }
                         print("WARM",policy,"extra preparation ms",Int(1000*(ProcessInfo.processInfo.systemUptime-preparing)))
+                        #else
+                        // Warm both shapes before the first dictation. The
+                        // short shape, usually needed first, goes last.
+                        // An optional preflight must never disable speech.
+                        if compact != nil {
+                            do { try await Self.warm(manager) }
+                            catch { try Task.checkCancellation() }
+                        }
                         #endif
                         if let short = compact {
                             do { try await Self.warm(short.short.recognizer) }
@@ -244,12 +251,18 @@ import CoreML
             }
         }
         guard token == revision, !Task.isCancelled, !leased, waitingTakes == 0,
-              warming == nil, let manager = engines?.compact?.short.recognizer ?? engines?.finalPass else { return }
+              warming == nil, let manager = engines?.finalPass else { return }
+        let reply = engines?.compact?.short.recognizer
         let prediction = Task { @MainActor in
             do {
                 try await beforeWarm?()
                 try Task.checkCancellation()
-                try await Self.warm(manager)
+                do { try await Self.warm(manager) }
+                catch { try Task.checkCancellation() }
+                if let reply {
+                    try Task.checkCancellation()
+                    try await Self.warm(reply)
+                }
             } catch { /* A real take can cancel this optional warm-up. */ }
         }
         warming = prediction
@@ -284,9 +297,7 @@ import CoreML
 
     func unload() {
         guard !leased else { return }
-        #if PROSE_LONG_TEST
         previousLength = nil
-        #endif
         revision &+= 1
         warming?.cancel()
         warming = nil
@@ -508,9 +519,7 @@ import CoreML
                         // Drain every queued sample into it, without making that
                         // result wait behind preview frames nobody will see.
                         if stopping { continue }
-                        #if PROSE_LONG_TEST
                         completedWindows.anticipate(take,pair:pair,previous:SpeechModel.shared.previousLength)
-                        #endif
                         if let worker = pair.prefixPass {
                             completedWindows.offer(take,worker:worker,stream:engine)
                         }
@@ -575,9 +584,7 @@ import CoreML
                     }
                     #endif
                     try Task.checkCancellation()
-                    #if PROSE_LONG_TEST
                     SpeechModel.shared.previousLength = result.frames
-                    #endif
                     text = result.words
                     take.removeAll(keepingCapacity:false)
                 } else {

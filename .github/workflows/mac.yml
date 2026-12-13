@@ -26,7 +26,7 @@ jobs:
   mac:
     if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
     runs-on: macos-26
-    timeout-minutes: 36
+    timeout-minutes: 39
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -44,11 +44,11 @@ jobs:
           source "$RUNNER_TEMP/convert/bin/activate"
           python -m pip install -q --only-binary=:all: coremltools==9.0
           export PROSE_WINDOWS_DIR="$RUNNER_TEMP/graphs"
-          python benchmarks/short_encoder.py "$PROSE_WINDOWS_DIR" 64 112
+          python benchmarks/short_encoder.py "$PROSE_WINDOWS_DIR" 64
           deactivate
           bash mac/build.sh
           test -s "mac/build/Prose Bar.app/Contents/Resources/ShortWindows/Encoder64.mlmodel"
-          test -s "mac/build/Prose Bar.app/Contents/Resources/ShortWindows/Encoder112.mlmodel"
+          test ! -e "mac/build/Prose Bar.app/Contents/Resources/ShortWindows/Encoder112.mlmodel"
       - name: Build, mount and check installer and update recovery
         id: packaging
         run: |
@@ -60,13 +60,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh release view v0.6.1 --json isDraft --jq .isDraft)" = true
+          test "$(gh release view v0.6.2 --json isDraft --jq .isDraft)" = true
           cd dist
           shasum -a 256 -c Prose-Bar.dmg.sha256
           cp Prose-Bar.dmg candidate.dmg
           cp Prose-Bar.dmg.sha256 candidate.sha256
           printf '%s\n' "$GITHUB_SHA" > candidate.txt
-          gh release upload v0.6.1 candidate.dmg candidate.sha256 candidate.txt --clobber
+          gh release upload v0.6.2 candidate.dmg candidate.sha256 candidate.txt --clobber
       - name: Compare Messages and Email in a native Pad window, apply and undo
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         timeout-minutes: 2
@@ -109,6 +109,9 @@ jobs:
           cd "$RUNNER_TEMP"
           echo "cddf196aef59a82d875e4d84615f0fd0407f722ec332ee71641c2f41ab75b96b  Prose-pace.wav" | shasum -a 256 -c -
           printf '%s  %s\n' 43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d "$file" | shasum -a 256 -c -
+      - name: Lock the longer public readings for the film
+        if: ${{ !cancelled() && inputs.record && steps.compile.outcome == 'success' }}
+        run: bash packaging/prepare-passages.sh
       - name: Reload both installed models, stop during startup and check intact public speech
         if: ${{ !cancelled() && inputs.record && steps.compile.outcome == 'success' }}
         timeout-minutes: 3
@@ -132,7 +135,7 @@ jobs:
           export PATH="$RUNNER_TEMP/film/bin:$PATH"
           python -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0 Pillow==12.3.0
           rc=0
-          for name in speech styles setup reading pace; do
+          for name in speech styles setup reading pace passage; do
             if ! python capture/encode.py "$RUNNER_TEMP/native-films/$name" "dist/Prose-$name.mp4"; then
               rm -f "dist/Prose-$name.mp4" "dist/Prose-$name.json"
               rc=1
@@ -145,9 +148,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          test "$(gh release view v0.6.1 --json isDraft --jq .isDraft)" = true
+          test "$(gh release view v0.6.2 --json isDraft --jq .isDraft)" = true
           shopt -s nullglob
-          gh release upload v0.6.1 dist/Prose-*.mp4 dist/Prose-*.png dist/Prose-*.json --clobber
+          file=LibriSpeech-1272-128104-0009.wav
+          cp "$RUNNER_TEMP/passages/book0.wav" "dist/$file"
+          echo "f91fae94e75d6e831eede05bff930beab5300cfc484a806ea196df2d6f219e19  dist/$file" | shasum -a 256 -c -
+          gh release upload v0.6.2 dist/Prose-*.mp4 dist/Prose-*.png dist/Prose-*.json "dist/$file" --clobber
       - name: Compare the same 16 real speech clips across two local models
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         timeout-minutes: 7
@@ -214,7 +220,7 @@ jobs:
         run: |
           set -eu
           cd dist
-          test "$(gh release view v0.6.1 --json isDraft --jq .isDraft)" = true
+          test "$(gh release view v0.6.2 --json isDraft --jq .isDraft)" = true
           shasum -a 256 -c Prose-Bar.dmg.sha256
           printf '%s\n' "$GITHUB_SHA" > build-commit.txt
           assets=(Prose-Bar.dmg Prose-Bar.dmg.sha256 build-commit.txt Speech-Results.json speed.json precision.json edacc-0.json edacc-1.json)
@@ -222,4 +228,4 @@ jobs:
           if [[ -f Holdout-Results.json ]]; then
             assets+=(Holdout-Results.json holdout-0.json holdout-1.json)
           fi
-          gh release upload v0.6.1 "${assets[@]}" --clobber
+          gh release upload v0.6.2 "${assets[@]}" --clobber

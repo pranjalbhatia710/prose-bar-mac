@@ -82,7 +82,7 @@ if [[ -n "${PROSE_WINDOWS_DIR:-}" ]]; then
     graphs="$app/Contents/Resources/ShortWindows"
     mkdir "$graphs"
     cp "$PROSE_WINDOWS_DIR/Manifest.json" "$PROSE_WINDOWS_DIR/Encoder64.mlmodel" "$graphs/"
-    if [[ "${PROSE_WINDOW_TEST:-}" != 1 ]]; then
+    if [[ "${PROSE_LONG_TEST:-}" = 1 ]]; then
         cp "$PROSE_WINDOWS_DIR/Encoder112.mlmodel" "$graphs/"
     fi
     if [[ -f "$PROSE_WINDOWS_DIR/EncoderShared1.mlmodel" ]]; then

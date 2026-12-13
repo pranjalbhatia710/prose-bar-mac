@@ -119,13 +119,14 @@ def make(clips, frames, *, mac_only=False):
                 ("Windows-Pace","Windows • F8 to Review and F6 to edit"),
                 ("Windows-Quick","Windows • Copy, return, paste and Undo")]
     if mac_only:
-        sequence = [sequence[1],sequence[0]]
+        sequence = [("passage","Mac • 18 seconds of continuous speech"),sequence[0],sequence[1]]
     args = [FF,"-y","-nostdin","-v","error","-filter_complex_threads","2"]
     metadata = [";FFMETADATA1", "title=Prose Bar • Mac and Windows",
                 "comment=Scripted app captures. Piper en_US-ljspeech-medium synthetic input. LibriSpeech 1272-135031-0018, Panayotov et al. CC BY 4.0, openslr.org/12. WAV converted to AAC."]
     blocks, chapters, references = [], [], []
     if mac_only:
         metadata[1] = "title=Prose Bar • Dictation on Mac"
+        metadata[2] = metadata[2].replace("1272-135031-0018", "1272-128104-0009 and 1272-135031-0018")
     elapsed = 0
     for i, (name, title) in enumerate(sequence):
         clip = clips[name]
@@ -157,7 +158,7 @@ def make(clips, frames, *, mac_only=False):
                      "-fps_mode","cfr","-r","60","-c:v","libx264","-threads","3","-crf","12","-preset","veryfast",
                      "-pix_fmt","yuv420p","-c:a","aac","-b:a","112k","-movflags","+faststart",str(OUT)])
     if mac_only:
-        # Both Mac clips already use the same size, H.264 profile and rate.
+        # All Mac clips already use the same size, H.264 profile and rate.
         # Copy the video packets. Re-encoding the cut shifted dark pixels on
         # a single frame of the email preview in the first assembly.
         index = ROOT/"mac.ffconcat"
@@ -165,11 +166,11 @@ def make(clips, frames, *, mac_only=False):
         for c in chapters:
             entries.extend([f"file Prose-{c['clip']}.mp4",f"duration {c['frames']/60:.9f}"])
         index.write_text("\n".join(entries)+"\n",encoding="ascii")
-        require(len(blocks) == len(sequence) == 2,"Expected two audible Mac clips")
-        blocks.append("[a0][a1]concat=n=2:v=0:a=1[a]")
+        require(len(blocks) == len(sequence) == 3,"Expected three audible Mac clips")
+        blocks.append("[a0][a1][a2]concat=n=3:v=0:a=1[a]")
         args.extend(["-f","concat","-safe","1","-i",str(index),"-f","ffmetadata","-i",str(text),
-                     "-filter_complex",";".join(blocks),"-map","2:v","-map","[a]","-map_chapters","3",
-                     "-map_metadata","3","-c:v","copy","-c:a","aac","-b:a","112k","-movflags","+faststart",str(OUT)])
+                     "-filter_complex",";".join(blocks),"-map","3:v","-map","[a]","-map_chapters","4",
+                     "-map_metadata","4","-c:v","copy","-c:a","aac","-b:a","112k","-movflags","+faststart",str(OUT)])
     subprocess.run(args, check=True,timeout=220)
     if mac_only:
         expected = [d for c in chapters for d in frame_digests(ROOT/("Prose-"+c["clip"]+".mp4"))]

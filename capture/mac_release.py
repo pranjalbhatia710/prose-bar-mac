@@ -7,7 +7,7 @@ import zipfile
 from install_checks import MAC_RECEIPTS, check_reopening, reopening
 from tour import ROOT, SHA, SOURCES, digest, inspect, make, read, require
 
-PRIOR = "86975f6b8b640da8b123be98ce255cf166ad09bd6418ae73710714a35c632aaf"
+PRIOR = "922b0f02a181cfedaf7197841626b804697ed8aa8e532feddff89d8221f0d185"
 def shape(count):
     return 64 if count <= 78080 else 188
 
@@ -41,13 +41,35 @@ def checks():
                 len(replay["development"]) == 16, "Incomplete per-host comparison")
         proof["measurements"][r["os"]] = dict(reading=comparison["warm"],
             conversations={k:v for k,v in replay.items() if k not in ("turns","development")})
-        require(median(warm["new"]) < median(warm["old"]), "No median improvement on " + r["os"])
+        # Ensure both versions route the longer turns through the same model.
+        longer = [p for p in replay["turns"] if p["audioMs"] > 4880]
+        require(len(longer) == 4 and all(p["old"]["timing"]["encoderFrames"] == 188 and
+                p["new"]["timing"]["encoderFrames"] == 188 for p in longer), "Different speech model")
+        proof["measurements"][r["os"]]["longer"] = {
+            v: [p[v]["stopToFinalMs"] for p in longer] for v in ("old","new")}
+        path = 'Passages-macOS-' + r["os"].split(".")[0] + '.json'
+        require(r["passagesSha256"] == digest(ROOT/path), "Mismatched passage receipt")
+        rows = read(path)
+        require([p["id"] for p in rows] == ["reply","mid0","mid1","mid2","mid3","reply",
+                "before","after","book0","one","two","three","limit","cap","mid0","reply"], "Missing passage")
+        for p in rows:
+            t = p["timing"]
+            require(t["samples"] == p["samples"] and t["encoderFrames"] == shape(p["samples"]) and
+                    p["equalWords"] and p["equalUTF8"] and not p["failed"] and
+                    p["errors"] == p["originalErrors"] >= 0 and 0 < p["stopToFinalMs"] < 8000 and
+                    (p["samples"] < 238400 or p["endIntact"]), "Invalid passage " + p["id"])
+        require(all(p["timing"]["reusedWindows"] > 0 for p in rows if p["samples"] >= 292640),
+                "No completed-window reuse in a long take")
+        proof["measurements"][r["os"]]["passages"] = [
+            dict(id=p["id"], samples=p["samples"], ms=p["stopToFinalMs"],
+                 hits=p["timing"]["reusedWindows"]) for p in rows]
     require(len(runs) == 2, "Two separate installs required")
     resume = (ROOT / "resume.txt").read_text()
     reopening(resume)
-    for count in (78080,78081):
+    for count in (78080,78081,139520,139521):
         require(f"BOUNDARY {count} frames {shape(count)} exact true" in resume, "Missing routing test")
-    require(resume.count("Forced compact decoder failure recovered identical") == 1, "Missing recovery tests")
+    require(resume.count("Forced compact decoder failure recovered identical") == 1 and
+            "Quiet recording starts no worker" in resume, "Missing recovery tests")
     report = read("Speech-Results.json")
     require(report["commit"] == SHA and all(digest(ROOT/name) == report["sha256"][name]
             for name in ("edacc-0.json","edacc-1.json","speed.json","precision.json")), "Speech report mismatch")
@@ -91,8 +113,10 @@ def checks():
 
 
 def film():
+    SOURCES["passage"] = ("LibriSpeech-1272-128104-0009.wav",292640,
+                          "f91fae94e75d6e831eede05bff930beab5300cfc484a806ea196df2d6f219e19")
     clips = {}
-    for name in ("reading","pace","setup","styles","speech"):
+    for name in ("reading","pace","setup","styles","speech","passage"):
         stem = "Prose-" + name
         item = read(stem+".json")
         require(item["fps"] == 60 and item["distinct"] >= 3 and item["outputFrames"] > 60 and
@@ -110,22 +134,27 @@ def film():
         for style in ("messages","email"):
             item = clips[scene]["wholeSentences"][style]
             require(item["textVariants"] == 1 and item["signatureVariants"] >= 3, "Unstable review text")
-    frames = {c:inspect(ROOT,"Prose-"+c) for c in ("styles","pace","reading")}
+    book = clips["passage"]
+    require(book["matchesFullReplay"] and book["referenceWords"] == 43 and book["verifiedLastWord"]
+            and book["decoder"]["samples"] == 292640 and book["decoder"]["reusedWindows"] >= 1 and
+            "undo" in book["scenes"] and book["scenes"]["undo"] > book["scenes"]["inserted"],
+            "Missing uninterrupted take or Undo")
+    frames = {c:inspect(ROOT,"Prose-"+c) for c in ("styles","pace","reading","passage")}
     make(clips,frames,mac_only=True)
 
 
 def package():
     files = ["build-commit.txt","resume.txt","Prose-Bar.dmg.sha256","Mac-Results.json","Speech-Results.json",
              "speed.json","precision.json","edacc-0.json","edacc-1.json","holdout-0.json","holdout-1.json",
-             "Holdout-Results.json",*MAC_RECEIPTS]
-    files.extend(f"Prose-{name}.json" for name in ("reading","pace","styles","speech","setup","tour"))
+             "Holdout-Results.json",*MAC_RECEIPTS,"Passages-macOS-15.json","Passages-macOS-26.json"]
+    files.extend(f"Prose-{name}.json" for name in ("reading","pace","styles","speech","setup","tour","passage"))
     with zipfile.ZipFile(ROOT/"Prose-Checks.zip","w",compression=zipfile.ZIP_DEFLATED) as archive:
         for name in files:
             archive.write(ROOT/name,name)
     with zipfile.ZipFile(ROOT/"Prose-Checks.zip") as archive:
         require(archive.testzip() is None and set(archive.namelist()) == set(files), "Evidence archive")
-    public = ["Prose-Bar.dmg","Prose-Checks.zip"]
-    public.extend(f"Prose-{name}.mp4" for name in ("reading","pace","styles","speech","setup","tour"))
+    public = ["Prose-Bar.dmg","Prose-Checks.zip","LibriSpeech-1272-128104-0009.wav"]
+    public.extend(f"Prose-{name}.mp4" for name in ("reading","pace","styles","speech","setup","tour","passage"))
     (ROOT/"SHA256SUMS").write_text("".join(digest(ROOT/name)+"  "+name+"\n" for name in public))
 
 

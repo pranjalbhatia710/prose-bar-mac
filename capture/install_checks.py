@@ -75,6 +75,8 @@ def record_mac():
     if list(root.glob("paired-*.log")):
         result["comparison"] = paired(root)
         result["conversations"] = compare_turns(root,version)
+        passages = root/("Passages-macOS-"+version.split(".")[0]+".json")
+        result["passagesSha256"] = sha(passages)
     (root / filename).write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result))
 
@@ -101,7 +103,7 @@ def paired(root):
                 require(-1 <= trials[step]["stopMs"]-int(drain)-int(setup)-int(decode) <= 400,
                         "Incomplete or inconsistent timing")
         runs.append(dict(build=app, trials=trials))
-    report = dict(baseline="0.6.0", baselineSha256="d7136bcf0a47e932e60f57d36c5f1548ff4a275b74ff3d5a992d877f4be2cb1d",
+    report = dict(baseline="0.6.1", baselineSha256="16f6d4a91d385e5be38a5a763bff17f95813f9295f3463952bd7e585038ff2ad",
                   voice="LibriSpeech 1272-135031-0018", samples=39119,
                   scope="One host. Identical public audio. Stop to final callback. No microphone or UI.",
                   runs=runs)

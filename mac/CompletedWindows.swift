@@ -16,7 +16,6 @@ import Foundation
     private var cache:BatchWindowReuseContext?
     var isRunning:Bool { task != nil }
 
-    #if PROSE_LONG_TEST
     private var primedReply = false, primedFull = false
     private var checkSignalAt = 1_600
 
@@ -37,19 +36,24 @@ import Foundation
         if reply { primedReply = true } else { primedFull = true }
         let decoder = reply ? compact.recognizer : full
         let stream = pair.stream
+        #if PROSE_LONG_TEST
         let count = samples.count
+        #endif
         task = Task(priority:.userInitiated) { @MainActor [weak self] in
             defer { self?.task = nil }
             do {
                 try await SpeechModel.shared.waitForFinalDecoder(stream)
+                #if PROSE_LONG_TEST
                 let start = ProcessInfo.processInfo.systemUptime
+                #endif
                 try await SpeechModel.warm(decoder)
+                #if PROSE_LONG_TEST
                 print("ANTICIPATE",reply ? compact.frames : 188,"at",count,"ms",
                       Int(1000*(ProcessInfo.processInfo.systemUptime-start)))
+                #endif
             } catch { /* A real result must still be computed. */ }
         }
     }
-    #endif
 
     nonisolated static func finalDecoder(_ models:AsrModels) -> AsrManager {
         #if PROSE_LONG_TEST

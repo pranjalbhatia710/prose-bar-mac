@@ -22,7 +22,7 @@ jobs:
   install:
     if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
     runs-on: ${{ inputs.current_os && 'macos-26' || 'macos-15' }}
-    timeout-minutes: 30
+    timeout-minutes: 39
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -36,18 +36,18 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = arm64
           sw_vers
-          test "$(gh release view v0.6.1 --json isDraft --jq .isDraft)" = true
+          test "$(gh release view v0.6.2 --json isDraft --jq .isDraft)" = true
           file=LibriSpeech-1272-135031-0018.wav
           gh release download v0.6.0 -p "$file" --dir "$RUNNER_TEMP"
           (cd "$RUNNER_TEMP" && echo "43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d  $file" | shasum -a 256 -c -)
-          gh release download v0.6.0 -p 'Prose-Bar.dmg' --dir "$RUNNER_TEMP/baseline"
+          gh release download v0.6.1 -p 'Prose-Bar.dmg' --dir "$RUNNER_TEMP/baseline"
           if [[ "$CANDIDATE" = true ]]; then
-            gh release download v0.6.1 -p candidate.dmg -p candidate.sha256 -p candidate.txt --dir dist
+            gh release download v0.6.2 -p candidate.dmg -p candidate.sha256 -p candidate.txt --dir dist
             mv dist/candidate.dmg dist/Prose-Bar.dmg
             mv dist/candidate.sha256 dist/Prose-Bar.dmg.sha256
             mv dist/candidate.txt dist/build-commit.txt
           else
-            gh release download v0.6.1 -p 'Prose-Bar.dmg' -p 'Prose-Bar.dmg.sha256' -p build-commit.txt --dir dist
+            gh release download v0.6.2 -p 'Prose-Bar.dmg' -p 'Prose-Bar.dmg.sha256' -p build-commit.txt --dir dist
           fi
           cd dist
           expected="${EXPECTED_BUILD:-$GITHUB_SHA}"
@@ -73,6 +73,16 @@ jobs:
       - name: Time the same 24 conversation turns in both builds on this host and check all 40 transcripts
         timeout-minutes: 18
         run: bash packaging/time-conversations.sh
+      - name: Replay complete readings through 55 seconds using the installed app
+        timeout-minutes: 12
+        env:
+          PROSE_PRECISION: '1'
+        run: |
+          set -euo pipefail
+          bash packaging/prepare-passages.sh
+          export PROSE_PASSAGES="$PWD/dist/Passages-macOS-$(sw_vers -productVersion | cut -d. -f1).json"
+          app="$HOME/Library/Input Methods/Prose Bar.app/Contents/MacOS/ProseBar"
+          "$app" --passage-check
       - name: Save only the matching release install and timing checks
         if: ${{ success() && !inputs.expected_build }}
         run: python3 capture/install_checks.py record-mac
@@ -82,5 +92,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh release view v0.6.1 --json isDraft --jq .isDraft)" = true
-          gh release upload v0.6.1 dist/Install-macOS-*.json --clobber
+          test "$(gh release view v0.6.2 --json isDraft --jq .isDraft)" = true
+          gh release upload v0.6.2 dist/Install-macOS-*.json dist/Passages-macOS-*.json --clobber

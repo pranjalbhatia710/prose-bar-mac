@@ -10,10 +10,12 @@ import Foundation
 enum ShortEncoder {
     #if PROSE_WINDOW_TEST
     static let frames = [40,64]
-    #else
-    // Reserve three frames at either cutoff. Keep the 188 frame
-    // original available for long takes and for any failure.
+    #elseif PROSE_LONG_TEST
     static let frames = [64,112]
+    #else
+    // Keep one compact encoder plus the complete model. The third
+    // resident graph caused timeouts after a long recording.
+    static let frames = [64]
     #endif
     static let shippingFrames = 64
     static let mediumFrames = 112
@@ -22,6 +24,8 @@ enum ShortEncoder {
     // candidate as the paced comparison on that build.
     static let policy = ProcessInfo.processInfo.environment["PROSE_DURATION"] ?? "candidate"
     static let anticipate = ["lead","wider","candidate"].contains(policy)
+    #else
+    static let anticipate = true
     #endif
 
     // An experiment can run the exact old routing on the same VM. The

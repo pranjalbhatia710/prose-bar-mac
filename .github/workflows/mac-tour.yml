@@ -18,10 +18,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh release view v0.6.1 --json isDraft --jq .isDraft)" = true
-          gh release download v0.6.1 --dir bundle -p 'Prose-Bar.dmg*' -p 'Prose-*.mp4' -p '*.json' -p 'build-commit.txt' -p resume.txt
+          test "$(gh release view v0.6.2 --json isDraft --jq .isDraft)" = true
+          gh release download v0.6.2 --dir bundle -p 'Prose-Bar.dmg*' -p 'Prose-*.mp4' -p '*.json' -p 'build-commit.txt' -p resume.txt -p LibriSpeech-1272-128104-0009.wav
           gh release download v0.6.0 --dir bundle -p LibriSpeech-1272-135031-0018.wav -p Prose-pace.wav
-          gh release download v0.6.0 --dir bundle/baseline -p Prose-Checks.zip
+          gh release download v0.6.1 --dir bundle/baseline -p Prose-Checks.zip
           # Packaging-only corrections may be newer than the tested app.
           # Accept only an ancestor with identical product and test sources.
           app=$(cat bundle/build-commit.txt)
@@ -42,5 +42,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh release view v0.6.1 --json isDraft --jq .isDraft)" = true
-          gh release upload v0.6.1 bundle/Prose-tour.mp4 bundle/Prose-tour.json bundle/Mac-Results.json bundle/SHA256SUMS bundle/Prose-Checks.zip --clobber
+          test "$(gh release view v0.6.2 --json isDraft --jq .isDraft)" = true
+          gh release upload v0.6.2 bundle/Prose-tour.mp4 bundle/Prose-tour.json bundle/Mac-Results.json bundle/SHA256SUMS bundle/Prose-Checks.zip --clobber
