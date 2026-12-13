@@ -621,9 +621,16 @@ enum Channel: String, CaseIterable {
     @Published private(set) var decidingDelivery = false
     @Published private var pendingPreview: InkPreview?
     @Published private var revealedVersion: UInt64?
+    private var revealedAt:TimeInterval?
     func previewRevealed(_ item: InkPreview) {
-        guard preview?.version == item.version else { return }
+        guard preview?.version == item.version, revealedVersion != item.version else { return }
+        revealedAt = ProcessInfo.processInfo.systemUptime
         revealedVersion = item.version
+    }
+    func approvalIsCurrent(_ timestamp:TimeInterval) -> Bool {
+        guard let item = preview else { return true }
+        guard item.version == revealedVersion, let revealedAt else { return false }
+        return timestamp >= revealedAt
     }
     var preview: InkPreview? {
         guard let item = pendingPreview, stage == .review, !copiedAndHidden,
@@ -657,6 +664,7 @@ enum Channel: String, CaseIterable {
         if proposal.utf8.elementsEqual(original.utf8) {
             deliver()
         } else {
+            revealedAt = nil
             revealedVersion = nil
             pendingPreview = InkPreview(version:editVersion, before:original, after:proposal,
                                         anchor:destination?.hasCurrentAnchor == true ? capturedCaret : nil)

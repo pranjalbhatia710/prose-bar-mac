@@ -196,6 +196,11 @@ struct BarView: View {
 final class ProseApplication: NSApplication {
     override func sendEvent(_ event: NSEvent) {
         if let panel = keyWindow as? BarPanel, panel.handleCopyKey(event) { return }
+        // The same chord opens a Pad review and approves the displayed edit.
+        // A held key must never turn that first gesture into a second one.
+        if event.type == .keyDown, event.keyCode == 36 || event.keyCode == 76,
+           event.modifierFlags.contains(.command), let keyWindow, keyWindow === ProsePad.shared.window,
+           ProsePad.shared.handleReviewKey(event) { return }
         super.sendEvent(event)
     }
 }
@@ -270,7 +275,7 @@ final class BarPanel: NSPanel {
         // It must never become a newline or activate an API action.
         if !event.isARepeat {
             heldReturns.insert(event.keyCode)
-            onRelease = review?.prepareCopy()
+            onRelease = review?.approvalIsCurrent(event.timestamp) == true ? review?.prepareCopy() : nil
             review?.returnHeld = true
         }
         return true

@@ -9,6 +9,16 @@ import AppKit
         try await Task.sleep(for:.seconds(seconds),tolerance:.milliseconds(1))
     }
 
+    private static func key(_ window:NSWindow, at time:TimeInterval,
+                            repeatKey:Bool = false, up:Bool = false) throws -> NSEvent {
+        guard let event = NSEvent.keyEvent(
+            with:up ? .keyUp : .keyDown,location:.zero,modifierFlags:.command,
+            timestamp:time,windowNumber:window.windowNumber,context:nil,characters:"\r",
+            charactersIgnoringModifiers:"\r",isARepeat:repeatKey,keyCode:36)
+        else { throw Failure("No local command event") }
+        return event
+    }
+
     static func ready(_ pad:ProsePad) async throws {
         for tick in 0..<80 {
             if tick == 3 || tick == 35 {
@@ -46,6 +56,7 @@ import AppKit
         for channel in [Channel.messages,.email] {
             pad.select(channel)
             try await wait(scene == nil ? 0.07 : 0.52)
+            let requested = ProcessInfo.processInfo.systemUptime
             pad.review()
             guard let item = pad.preview else { throw Failure(channel.label+" review missing. "+pad.notice) }
             let expected = channel == .messages
@@ -57,16 +68,34 @@ import AppKit
             scene?(channel == .messages ? "messages" : "email")
             pad.apply(item)
             guard pad.field.string == sample && pad.preview != nil else { throw Failure("Applied an unseen suggestion") }
-            for _ in 0..<50 {
+            guard let window = pad.window else { throw Failure("Lost Pad during review") }
+            let queued = try key(window,at:ProcessInfo.processInfo.systemUptime)
+            for _ in 0..<200 {
                 if pad.visibleEdit { break }
-                try await wait(0.04)
+                try await wait(0.01)
             }
+            let approvalMs = Int(1000*(ProcessInfo.processInfo.systemUptime-requested))
+            print("First painted suggestion",channel.label,"ready ms",approvalMs,
+                  "independent animation ms",Int(item.sweepSeconds*1000))
             guard pad.visibleEdit, item.after.contains("by noon on Tuesday"),
                   item.after.contains("revised drawings"), item.before == sample,
                   pad.field.string == sample else { throw Failure("Review lost a fact or modified the field") }
+            if scene == nil {
+                guard window.isKeyWindow else { throw Failure("Lost Pad keyboard focus") }
+                // An application-local event. No system event tap or global keystrokes.
+                NSApp.sendEvent(queued)
+                NSApp.sendEvent(try key(window,at:ProcessInfo.processInfo.systemUptime,repeatKey:true))
+                guard pad.preview?.version == item.version, pad.field.string == sample else {
+                    throw Failure("Queued or held review key approved the suggestion")
+                }
+            }
             variants.insert(item.after)
-            if scene != nil { try await wait(1.08) }
-            pad.apply(item)
+            if scene != nil {
+                try await wait(1.48)
+                pad.apply(item)
+            } else {
+                NSApp.sendEvent(try key(window,at:ProcessInfo.processInfo.systemUptime))
+            }
             guard pad.field.string.utf8.elementsEqual(item.after.utf8), pad.preview == nil,
                   pad.field.undoManager?.canUndo == true else { throw Failure("Apply did not write once. "+pad.notice) }
             scene?(channel == .messages ? "applied" : "deadline")
@@ -80,6 +109,46 @@ import AppKit
             try await wait(scene == nil ? 0.08 : 1.18)
         }
         guard variants.count == 2 else { throw Failure("The two styles produced the same result") }
+    }
+
+    private static func floatingReview(_ board:NSPasteboard) async throws {
+        let model = BarState(pasteboard:board)
+        model.channel = .email
+        model.stage = .finishing
+        let revision = board.changeCount
+        model.finishedSpeech(ProsePad.example,issue:nil,explicitlyStopped:true)
+        guard let item = model.preview, !model.canUse, model.prepareCopy() == nil else {
+            throw Failure("Expected a hidden local edit before showing the panel")
+        }
+        let panel = BarPanel(model:model)
+        panel.setContentSize(NSSize(width:InkPreview.width,height:item.height))
+        panel.center()
+        defer { panel.orderOut(nil) }
+        let began = ProcessInfo.processInfo.systemUptime
+        let queued = try key(panel,at:began)
+        panel.makeKeyAndOrderFront(nil)
+        for _ in 0..<200 {
+            if model.canUse { break }
+            try await wait(0.01)
+        }
+        guard model.canUse, model.preview?.version == item.version,
+              board.changeCount == revision, item.after.contains("noon on Tuesday") else {
+            throw Failure("Floating review was inaccessible or transferred without approval")
+        }
+        print("PASS  Floating suggestion usable after draw ms",Int(1000*(ProcessInfo.processInfo.systemUptime-began)),
+              "independent animation ms",Int(item.sweepSeconds*1000))
+        guard panel.isKeyWindow, panel.handleCopyKey(queued),
+              panel.handleCopyKey(try key(panel,at:ProcessInfo.processInfo.systemUptime,up:true)),
+              board.changeCount == revision, model.canUse else {
+            throw Failure("Queued key approved a newly visible floating suggestion")
+        }
+        guard panel.handleCopyKey(try key(panel,at:ProcessInfo.processInfo.systemUptime)),
+              board.changeCount == revision,
+              panel.handleCopyKey(try key(panel,at:ProcessInfo.processInfo.systemUptime,up:true)),
+              board.string(forType:.string) == item.after, model.copiedAndHidden else {
+            throw Failure("New approval gesture did not transfer on release")
+        }
+        print("PASS  Queued and repeated keys rejected, fresh approval succeeds in Pad and panel")
     }
 
     static func run() async -> Bool {
@@ -134,6 +203,7 @@ import AppKit
             pad.window?.close()
             guard model.stage == .review, model.original == "Separate draft" else { throw Failure("Cleared an unrelated review") }
             print("PASS  Closing Pad clears its review and Undo history, preserves an unrelated review")
+            try await floatingReview(board)
             return true
         } catch {
             print("FAIL  Native Pad",error.localizedDescription)

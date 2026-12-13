@@ -35,6 +35,7 @@ extension Channel {
     @Published private(set) var live = false
     @Published private(set) var liveLine: InkLine?
     @Published private(set) var visibleEdit = false
+    private var displayedAt:TimeInterval?
     weak var state: BarState?
     private var version: UInt64 = 0
     private var shownAtRevision: UInt64?
@@ -225,12 +226,28 @@ extension Channel {
         version &+= 1
         if preview != nil { preview = nil }
         shownAtRevision = nil
+        displayedAt = nil
         visibleEdit = false
         if !field.isEditable { field.isEditable = true }
     }
 
     func reveal(_ item:InkPreview) {
-        if preview?.version == item.version { visibleEdit = true }
+        guard preview?.version == item.version, !visibleEdit else { return }
+        displayedAt = ProcessInfo.processInfo.systemUptime
+        visibleEdit = true
+    }
+
+    // A second keydown may have been queued before the replacement appeared.
+    // Compare when it happened, even if AppKit only dispatches it much later.
+    func handleReviewKey(_ event:NSEvent) -> Bool {
+        guard event.type == .keyDown, event.keyCode == 36 || event.keyCode == 76,
+              event.modifierFlags.intersection([.command,.option,.control,.shift,.function]) == .command,
+              let window, window.isKeyWindow,
+              event.window === window || event.windowNumber == 0 else { return false }
+        if event.isARepeat { return true }
+        guard let item = preview else { return false }
+        if let displayedAt, event.timestamp >= displayedAt { apply(item) }
+        return true
     }
 
     func keep() {

@@ -1,11 +1,46 @@
 import AppKit
 import SwiftUI
 
+// Signal the first draw of the actual text area, independently of ink motion.
+// Each review owns one instance via .id(version). A stale callback still
+// has to pass the owning editor's version and target checks.
+struct FirstReviewPaint: NSViewRepresentable {
+    let reveal: () -> Void
+
+    final class Marker: NSView {
+        var reveal: (() -> Void)?
+        private var fired = false
+        override func hitTest(_ point:NSPoint) -> NSView? { nil }
+        override func draw(_ dirtyRect:NSRect) {
+            guard !fired, !dirtyRect.isEmpty, window != nil, let reveal else { return }
+            fired = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window, window.isVisible, !isHiddenOrHasHiddenAncestor else {
+                    self?.fired = false
+                    return
+                }
+                reveal()
+            }
+        }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if !fired { needsDisplay = true }
+        }
+    }
+
+    func makeNSView(context:Context) -> Marker {
+        let view = Marker()
+        view.reveal = reveal
+        return view
+    }
+    func updateNSView(_ view:Marker, context:Context) { view.reveal = reveal }
+}
+
 // One approved suggestion and one stable origin. The editor underneath still
 // contains the exact original, including its Unicode and whitespace.
 struct PadSweep: View {
     let item: InkPreview
-    let finished: () -> Void
+    let reveal: () -> Void
     private let result: AttributedString
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.fullMotionFilm) private var fullMotionFilm
@@ -13,9 +48,9 @@ struct PadSweep: View {
     @State private var complete = false
     @State private var start = ProcessInfo.processInfo.systemUptime
 
-    init(item:InkPreview, finished:@escaping ()->Void) {
+    init(item:InkPreview, reveal:@escaping ()->Void) {
         self.item = item
-        self.finished = finished
+        self.reveal = reveal
         var result = AttributedString(item.after)
         for span in InkDelta.ranges(from:item.before,to:item.after) where span.length > 0 {
             guard let range = Range(span,in:item.after),
@@ -36,6 +71,7 @@ struct PadSweep: View {
                     .frame(maxWidth:.infinity,alignment:.topLeading)
                     .fixedSize(horizontal:false,vertical:true)
                     .accessibilityLabel("Suggested edit").accessibilityValue(item.after)
+                    .background(FirstReviewPaint(reveal:reveal).allowsHitTesting(false).accessibilityHidden(true))
                 InkTimeline(paused:reduceMotion || complete) { instant in
                     let elapsed = max(0,instant - start)
                     let t = reduceMotion || complete ? 1 : min(1,elapsed/item.sweepSeconds)
@@ -50,11 +86,7 @@ struct PadSweep: View {
                 do { try await Task.sleep(for:.seconds(item.sweepSeconds),tolerance:.milliseconds(1)) }
                 catch { return }
             }
-            if !Task.isCancelled {
-                complete = true
-                if !reduceMotion { await Task.yield() }
-                if !Task.isCancelled { finished() }
-            }
+            if !Task.isCancelled { complete = true }
         }
     }
 }

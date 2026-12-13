@@ -341,48 +341,46 @@ struct InkReview: View {
         .frame(height:item.textHeight)
     }
     var body: some View {
-        InkTimeline(paused:still || finished) { instant in
-            let elapsed = instant-start
-            let t = still || finished ? 1 : min(1,max(0,elapsed/item.sweepSeconds))
-            VStack(spacing:0) {
-                draft(item.after)
-                    .accessibilityLabel("Suggested edit")
-                    .accessibilityValue(item.after)
-                    .padding(.top,10)
+        VStack(spacing:0) {
+            draft(item.after)
+                .accessibilityLabel("Suggested edit")
+                .accessibilityValue(item.after)
+                .padding(.top,10)
+                .background {
+                    FirstReviewPaint { model.previewRevealed(item) }
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            InkTimeline(paused:still || finished) { instant in
+                let t = still || finished ? 1 : min(1,max(0,(instant-start)/item.sweepSeconds))
                 InkSignature(phase:t)
-                Spacer(minLength:0)
-                Divider()
-                HStack(spacing:11) {
-                    Button("Compare") { model.openReview(item) }
-                        .help("See both versions and edit your draft")
-                    Spacer(minLength:3)
-                    Button("Keep original") { model.openReview(item, keepWords:true) }
-                        .help("Return to review with your original words")
-                    Button { model.acceptPreview(item) } label: {
-                        Label(model.destination == nil ? "Copy edit" : "Apply edit",systemImage:"checkmark")
-                            .font(.system(size:13,weight:.medium))
-                            .padding(.horizontal,12).frame(height:30)
-                            .background(Color(red:0.267,green:0.341,blue:0.769),in:Capsule())
-                            .foregroundStyle(.white)
-                    }
-                    .help("Insert at the original caret if safe. Otherwise copy and hide.")
-                    .disabled(!model.canUse)
-                    Button { model.hide() } label: {
-                        Image(systemName:"xmark").frame(width:21,height:24)
-                    }.accessibilityLabel("Discard and hide")
-                }
-                .buttonStyle(.plain).font(.system(size:12.5,weight:.medium)).frame(height:51)
             }
-            .padding(.horizontal,14)
-            .frame(width:InkPreview.width,height:item.height)
-            .background(Color(nsColor:.textBackgroundColor),in:RoundedRectangle(cornerRadius:14))
-            .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(.primary.opacity(0.11)))
-            .background {
-                if t >= 1 {
-                    Color.clear.onAppear { model.previewRevealed(item) }
+            Spacer(minLength:0)
+            Divider()
+            HStack(spacing:11) {
+                Button("Compare") { model.openReview(item) }
+                    .help("See both versions and edit your draft")
+                Spacer(minLength:3)
+                Button("Keep original") { model.openReview(item, keepWords:true) }
+                    .help("Return to review with your original words")
+                Button { model.acceptPreview(item) } label: {
+                    Label(model.destination == nil ? "Copy edit" : "Apply edit",systemImage:"checkmark")
+                        .font(.system(size:13,weight:.medium))
+                        .padding(.horizontal,12).frame(height:30)
+                        .background(Color(red:0.267,green:0.341,blue:0.769),in:Capsule())
+                        .foregroundStyle(.white)
                 }
+                .help("Insert at the original caret if safe. Otherwise copy and hide.")
+                .disabled(!model.canUse)
+                Button { model.hide() } label: {
+                    Image(systemName:"xmark").frame(width:21,height:24)
+                }.accessibilityLabel("Discard and hide")
             }
+            .buttonStyle(.plain).font(.system(size:12.5,weight:.medium)).frame(height:51)
         }
+        .padding(.horizontal,14)
+        .frame(width:InkPreview.width,height:item.height)
+        .background(Color(nsColor:.textBackgroundColor),in:RoundedRectangle(cornerRadius:14))
+        .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(.primary.opacity(0.11)))
         .task {
             guard !still else { return }
             try? await Task.sleep(for:.seconds(item.sweepSeconds))
