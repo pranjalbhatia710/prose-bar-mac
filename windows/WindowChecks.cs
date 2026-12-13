@@ -18,7 +18,7 @@ namespace ProseWindows
         [DataMember] public bool interactive = Environment.UserInteractive;
         [DataMember] public bool foregroundAtStart = false;
         [DataMember] public string speech = "Not examined";
-        [DataMember] public string scope = "App-owned WinForms windows, native EDIT, command dispatch, synthetic text. No OS key injection, clipboard access or audio.";
+        [DataMember] public string scope = "App-owned WinForms windows, native EDIT, command dispatch, synthetic text. No system keys, clipboard or microphone. Separate in-memory speech probe in speech.json.";
         [DataMember] public List<string> checks = new List<string>();
         [DataMember] public List<string> images = new List<string>();
     }
@@ -40,7 +40,11 @@ namespace ProseWindows
                     Writer message = workspace.Open(0);
                     message.BeginInvoke((Action)delegate
                     {
-                        try { Exercise(workspace, message); }
+                        try
+                        {
+                            Exercise(workspace, message);
+                            SpeechProbe.Measure(message, Evidence);
+                        }
                         catch (Exception error) { RecordError(error); }
                         finally { workspace.ExitThread(); }
                     });
@@ -72,7 +76,7 @@ namespace ProseWindows
             Result.checks.Add(name);
         }
 
-        private static void Focus(Writer window, TargetBox field, int start, int count)
+        internal static void Focus(Writer window, TargetBox field, int start, int count)
         {
             window.Activate();
             Application.DoEvents();
@@ -103,14 +107,28 @@ namespace ProseWindows
 
         // Ask the visible client controls to paint themselves. Never read the desktop
         // or another process. Fail on an empty control render instead of fabricating text.
-        private static void Capture(Writer window, string file)
+        internal static Bitmap CaptureClient(Writer window)
         {
             window.Refresh();
             Application.DoEvents();
             Panel view = window.Surface;
-            using (Bitmap bitmap = new Bitmap(view.Width, view.Height, PixelFormat.Format32bppRgb))
+            Bitmap bitmap = new Bitmap(view.Width, view.Height, PixelFormat.Format32bppRgb);
+            try
             {
                 view.DrawToBitmap(bitmap, view.ClientRectangle);
+                return bitmap;
+            }
+            catch
+            {
+                bitmap.Dispose();
+                throw;
+            }
+        }
+
+        private static void Capture(Writer window, string file)
+        {
+            using (Bitmap bitmap = CaptureClient(window))
+            {
                 Rectangle area = window.Body.Parent.Bounds;
                 int ink = 0;
                 for (int y = area.Top + 5; y < area.Bottom - 5; y++)
@@ -149,7 +167,8 @@ namespace ProseWindows
             Check(!message.Applied && message.Body.Text == original + " " + reply,
                 "Message | Repeating confirmation cannot duplicate a write");
             message.TestCommand(Undo);
-            Check(message.Body.Text == original, "Message | Ctrl+Z restores the exact body");
+            Check(message.Body.Text == original && message.Review.Text == " " + reply,
+                "Message | Ctrl+Z restores the exact body and retains the draft");
             Capture(message, "03-message-undo.png");
 
             message.TestCommand(Keys.Control | Keys.D2);
@@ -182,8 +201,8 @@ namespace ProseWindows
             mail.TestCommand(Keys.Control | Keys.D3);
             Writer note = workspace.Open(2);
             Result.windows++;
-            const string notes = "Café ☕  /  pickup\r\nAsk Renée about the blue folder.";
-            const string item = "先に確認する — 6:30";
+            const string notes = "Café  /  pickup\r\nAsk Renée about the blue folder.";
+            const string item = "Vérifier l’heure — 6:30";
             note.Heading.Text = "Friday errands";
             note.Body.Text = notes;
             Arm(note, note.Body, notes.Length, 0, "\r\n" + item);
@@ -195,6 +214,14 @@ namespace ProseWindows
             Capture(note, "06-note-inserted.png");
             note.TestCommand(Undo);
             Check(note.Body.Text == notes, "Notes | Undo preserves the accented source");
+            Arm(note, note.Body, 0, 4, "🎧");
+            note.TestCommand(Confirm);
+            Check(note.Applied && note.Body.Text == "🎧" + notes.Substring(4),
+                "Notes | A two-unit Unicode character survives replacement");
+            note.Review.Text = "New draft";
+            note.TestCommand(Undo);
+            Check(note.Body.Text == notes && note.Review.Text == "New draft",
+                "Notes | Undo must never overwrite a newer draft");
             const string safe = "Check the folder first.";
             Arm(note, note.Body, 0, 4, safe);
             note.Body.Select(1, 4);

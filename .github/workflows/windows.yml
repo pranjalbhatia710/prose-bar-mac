@@ -14,7 +14,12 @@ jobs:
           persist-credentials: false
       - name: Compile Windows Forms and exercise native editor windows
         shell: pwsh
-        run: ./windows/build.ps1 -Test
+        run: ./windows/build.ps1 -Test -Demo
+      - name: Encode timed app captures at 60 fps
+        shell: pwsh
+        run: |
+          python -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0 Pillow==12.1.1
+          python capture/encode.py windows/out/demo Prose-Windows.mp4
       - name: Collect app-only captures and checks
         if: ${{ !cancelled() && hashFiles('windows/out/evidence/results.json') != '' }}
         shell: pwsh
@@ -34,4 +39,7 @@ jobs:
           set -eu
           test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
           gh release upload v0.6.0 Windows-Checks.zip --clobber
+          if [[ -s Prose-Windows.mp4 && -s Prose-Windows.json ]]; then
+            gh release upload v0.6.0 Prose-Windows.mp4 Prose-Windows.json Prose-Windows-*.png --clobber
+          fi
           if [[ -s Prose-Windows-Lab.zip ]]; then gh release upload v0.6.0 Prose-Windows-Lab.zip --clobber; fi

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch] $Test)
+param([switch] $Test, [switch] $Demo)
 $ErrorActionPreference = 'Stop'
 $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 if (!(Test-Path "$framework\csc.exe")) {
@@ -26,7 +26,9 @@ if ($speechAssembly) {
 } else {
     Write-Host 'No Windows speech runtime found. Building for typed or pasted input.'
 }
-& "$framework\csc.exe" /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /warn:4 /warnaserror+ @refs "/out:$exe" "$PSScriptRoot\ProseWindows.cs" "$PSScriptRoot\WindowChecks.cs"
+$sources = @("$PSScriptRoot\ProseWindows.cs", "$PSScriptRoot\WindowChecks.cs",
+             "$PSScriptRoot\Demo.cs", "$PSScriptRoot\SpeechProbe.cs")
+& "$framework\csc.exe" /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /warn:4 /warnaserror+ @refs "/out:$exe" @sources
 if ($LASTEXITCODE -ne 0) { throw 'The Windows companion did not compile.' }
 Copy-Item -LiteralPath "$PSScriptRoot\README.md" -Destination $outDir -Force
 if ($Test) {
@@ -41,7 +43,28 @@ if ($Test) {
     $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
     $result.checks | ForEach-Object { Write-Host $_ }
     Write-Host "Native windows: $($result.windows), captures: $($result.images.Count), speech: $($result.speech)"
-    if ($process.ExitCode -ne 0 -or !$result.passed -or $result.windows -ne 3 -or $result.images.Count -lt 5) {
+    if ($process.ExitCode -ne 0 -or !$result.passed -or $result.windows -ne 3 -or $result.images.Count -ne 7) {
         throw "Native window checks failed. $($result.failure)"
     }
+    $probe = Get-Content -LiteralPath "$outDir\evidence\speech.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+    Write-Host "Synthetic speech: $($probe.status). $($probe.detail)"
+    foreach ($take in $probe.takes) {
+        Write-Host "Expected '$($take.reference)', heard '$($take.transcript)' ($($take.state)). Edits $($take.wordEdits)/$($take.referenceWords), $($take.elapsedMs) ms."
+    }
+}
+if ($Demo) {
+    $manifest = Join-Path $outDir 'demo\frames.json'
+    if (Test-Path -LiteralPath $manifest) { Remove-Item -LiteralPath $manifest -Force }
+    $process = Start-Process -FilePath $exe -WorkingDirectory $outDir -ArgumentList '--demo' -PassThru
+    if (!$process.WaitForExit(60000)) {
+        $process.Kill()
+        throw 'The scripted demo exceeded 60 seconds.'
+    }
+    if (!(Test-Path -LiteralPath $manifest)) { throw "No frame manifest, exit code $($process.ExitCode)." }
+    $recording = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($process.ExitCode -ne 0 -or !$recording.passed -or $recording.frames.Count -lt 60) {
+        throw "The scripted demo failed. $($recording.failure)"
+    }
+    if (!(Test-Path -LiteralPath "$outDir\demo\frames.ffconcat")) { throw 'No capture timing file.' }
+    Write-Host "Scripted native typing: $($recording.frames.Count) captures in $($recording.elapsedMs) ms."
 }

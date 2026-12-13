@@ -1,0 +1,163 @@
+"""Build a constant-rate video from time-stamped native app views on a hosted runner.
+
+Keep the application pixels and their original wall-clock timing. No frame
+generation or mocked transcripts. Only the surround and captions are added.
+"""
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import imageio_ffmpeg
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageStat
+
+TITLES = {
+    "message-selection": "Select a sentence in a message",
+    "message-target": "Keep the selection while you write",
+    "message-typing": "The draft stays separate",
+    "message-inserted": "Replace only the selected words",
+    "message-undone": "Undo restores the original",
+    "email-selection": "Switch to the email window",
+    "email-target": "Select the same sentence",
+    "email-typing": "Try the same draft here",
+    "email-selection-changed": "Move the caret before applying",
+    "email-refused": "The email stays untouched",
+    "email-rebound": "Choose the destination again",
+    "email-inserted": "Only the sentence changes",
+    "idle": "Dictate in Prose Pad",
+    "listening": "Watch the words arrive at the caret",
+    "stopping": "Finishing on this Mac",
+    "inserted": "Inserted in the active field",
+    "undo": "Undo restores the exact draft",
+    "original": "One draft, two ways to write it",
+    "messages": "Try the Messages style",
+    "applied": "Apply only after review",
+    "restored": "Undo brings every word back",
+    "email": "Switch the same draft to Email",
+    "deadline": "The deadline stays the same",
+    "recovered": "Undo restores the exact original",
+    "moved": "Change the selection before Stop",
+    "refused": "Nothing overwrites the selection",
+    "setup": "Choose a local speech model",
+    "practice": "Practice without sending anything",
+    "finish": "Choose direct dictation or review",
+}
+
+
+def font(win, size, bold=False):
+    options = (["C:/Windows/Fonts/" + ("seguisb.ttf" if bold else "segoeui.ttf"),
+                "C:/Windows/Fonts/arial.ttf"] if win else
+               ["/System/Library/Fonts/HelveticaNeue.ttc", "/System/Library/Fonts/Helvetica.ttc",
+                "/System/Library/Fonts/Supplemental/Arial.ttf"])
+    for path in options:
+        if not Path(path).is_file():
+            continue
+        try:
+            normal = ImageFont.truetype(path, size)
+            if not bold or win:
+                return normal
+            for i in range(16):
+                try:
+                    name = ImageFont.truetype(path, size, index=i)
+                    if name.getname()[1].lower() in ("medium", "semibold", "bold"):
+                        return name
+                except OSError:
+                    break
+            return normal
+        except OSError:
+            continue
+    raise RuntimeError("No local UI font")
+
+
+def render(src, target):
+    meta = json.loads((src / "frames.json").read_text(encoding="utf-8-sig"))
+    frames = meta["frames"]
+    if not meta["passed"] or len(frames) < 5 or not 1000 <= meta["elapsedMs"] <= 90000:
+        raise ValueError("Incomplete recording")
+    if any(b["ms"] < a["ms"] for a, b in zip(frames, frames[1:])):
+        raise ValueError("Capture clock reversed")
+    win = os.environ["RUNNER_OS"] == "Windows"
+    width, height = (1200, 1024) if win else (1440, 944)
+    first = Image.open(src / frames[0]["file"])
+    scale = min((width - (206 if win else 160)) / first.width, (height - 248) / first.height)
+    ow, oh = round(first.width * scale), round(first.height * scale)
+    left, top = (width - ow) // 2, (height - oh) // 2
+    corner = 14 if win else 26
+    # Fixed, subtle surround. All UI and its movement come from the app.
+    paint = Image.new("RGB", (width, height))
+    pen = ImageDraw.Draw(paint)
+    for y in range(height):
+        t = y / height
+        pen.line((0, y, width, y), fill=(round(246-17*t), round(247-16*t), round(251-7*t)))
+    shadow = Image.new("L", paint.size)
+    ImageDraw.Draw(shadow).rounded_rectangle((left, top+14, left+ow, top+oh+14), corner, fill=66)
+    paint.paste((18, 26, 64), (0, 0, width, height), shadow.filter(ImageFilter.GaussianBlur(31)))
+    mask = Image.new("L", (ow*2,oh*2))
+    ImageDraw.Draw(mask).rounded_rectangle((0,0,ow*2-1,oh*2-1), corner*2, fill=255)
+    mask = mask.resize((ow,oh), Image.Resampling.LANCZOS)
+    name = font(win,26,True)
+    sub = font(win,22)
+    caption = font(win,32,True)
+    pen.text((left, top-48), "Prose   /   Windows" if win else "Prose   /   Mac", font=name, anchor="lm", fill="#182443")
+    label = meta.get("label") or ("Scripted typing in three local controls" if win else "On-device speech")
+    pen.text((left+ow, top-48), label, font=sub, anchor="rm", fill="#435486")
+    fps = 60
+    total = math.ceil(fps * meta["elapsedMs"] / 1000)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    ff = imageio_ffmpeg.get_ffmpeg_exe()
+    encode = [ff,"-nostdin","-v","error","-y","-f","rawvideo","-pix_fmt","rgb24",
+              "-s",f"{width}x{height}","-r",str(fps),"-i","pipe:0","-an","-c:v","libx264",
+              "-threads","2","-preset","veryfast","-crf","15","-pix_fmt","yuv420p",
+              "-movflags","+faststart",str(target)]
+    pointer, last = 0, -1
+    unique = set()
+    scenes = {}
+    with subprocess.Popen(encode,stdin=subprocess.PIPE) as job:
+        for i in range(total):
+            while pointer + 1 < len(frames) and frames[pointer+1]["ms"] <= i * 1000 / fps:
+                pointer += 1
+            if pointer != last:
+                last = pointer
+                frame = frames[pointer]
+                path = src / frame["file"]
+                if path.parent != src or path.suffix != ".png":
+                    raise ValueError("Only app PNGs in this take")
+                image = Image.open(path).convert("RGBA")
+                if image.size != first.size:
+                    raise ValueError("Changing canvas dimensions")
+                unique.add(hashlib.sha256(path.read_bytes()).digest())
+                if len(unique) <= 2 and max(ImageStat.Stat(image.convert("RGB")).stddev) < 1.2:
+                    raise ValueError("Empty application capture")
+                card = Image.new("RGB",image.size,(255,255,255))
+                card.paste(image,mask=image.getchannel("A"))
+                out = paint.copy()
+                out.paste(card.resize((ow,oh),Image.Resampling.LANCZOS),(left,top),mask)
+                scene = frame["scene"]
+                ImageDraw.Draw(out).text((width//2,top+oh+55),TITLES[scene],font=caption,
+                                          fill="#1D2949",anchor="mm")
+                if scene not in scenes:
+                    scenes[scene] = i
+                if scene in ("inserted","applied","deadline","message-inserted","email-refused","finish"):
+                    out.save(target.with_name(target.stem+"-"+scene+".png"))
+                raw = out.tobytes()
+            job.stdin.write(raw)
+        job.stdin.close()
+        if job.wait() != 0:
+            raise ValueError("Video encoder failed")
+    if len(unique) < 3:
+        raise ValueError("Recording did not change")
+    subprocess.run([ff,"-nostdin","-v","error","-xerror","-i",str(target),"-f","null","-"], check=True)
+    record = dict(commit=os.environ["GITHUB_SHA"], source=meta["source"], durationMs=meta["elapsedMs"],
+                  captured=len(frames), distinct=len(unique), fps=fps, outputFrames=total, scenes=scenes,
+                  sha256=hashlib.sha256(target.read_bytes()).hexdigest())
+    print(json.dumps(record))
+    target.with_suffix(".json").write_text(json.dumps(record,indent=2)+"\n",encoding="utf-8")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3 or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
+        sys.exit("Use an isolated hosted runner with a capture directory and destination MP4.")
+    render(Path(sys.argv[1]),Path(sys.argv[2]))

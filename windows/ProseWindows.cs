@@ -17,7 +17,13 @@ namespace ProseWindows
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            if (args.Length == 1 && args[0] == "--test") return WindowChecks.Run();
+            if (args.Length == 1 && (args[0] == "--test" || args[0] == "--demo"))
+            {
+                FixtureInput filter = new FixtureInput();
+                Application.AddMessageFilter(filter);
+                try { return args[0] == "--test" ? WindowChecks.Run() : Demo.Run(); }
+                finally { Application.RemoveMessageFilter(filter); }
+            }
             using (Workspace workspace = new Workspace())
             {
                 workspace.Open(0);
@@ -31,6 +37,13 @@ namespace ProseWindows
     internal sealed class Workspace : ApplicationContext
     {
         private readonly Dictionary<int, Writer> open = new Dictionary<int, Writer>();
+
+        internal readonly bool Demonstrating;
+
+        internal Workspace(bool demonstrating = false)
+        {
+            Demonstrating = demonstrating;
+        }
 
         internal Writer Open(int kind)
         {
@@ -181,16 +194,16 @@ namespace ProseWindows
         private readonly int kind;
         private Destination bound;
         private Destination undo;
-        private string previous;
+        private string previous, insertedDraft;
         private bool writing;
         private static readonly string[] Titles = { "Message", "Email", "Notes" };
         private static readonly string[] TopLabels = { "Conversation label", "Subject", "Title" };
         private static readonly string[] BottomLabels = { "Reply", "Email body", "Note" };
-        private static readonly Color Paper = Color.FromArgb(247, 248, 245);
-        private static readonly Color Ink = Color.FromArgb(31, 38, 36);
-        private static readonly Color Muted = Color.FromArgb(78, 90, 86);
-        private static readonly Color Accent = Color.FromArgb(20, 85, 73);
-        private static readonly Color Pale = Color.FromArgb(223, 237, 231);
+        private static readonly Color Paper = Color.FromArgb(248, 249, 253);
+        private static readonly Color Ink = Color.FromArgb(35, 39, 58);
+        private static readonly Color Muted = Color.FromArgb(83, 91, 119);
+        private static readonly Color Accent = Color.FromArgb(68, 87, 196);
+        private static readonly Color Pale = Color.FromArgb(230, 234, 251);
         private static readonly Color Warning = Color.FromArgb(149, 59, 21);
         internal bool HasTarget { get { return bound != null; } }
         internal bool Applied { get; private set; }
@@ -217,7 +230,8 @@ namespace ProseWindows
             };
 
             AddLabel("Prose", 28, 13, 148, 43, 28, Ink, true);
-            AddLabel("WINDOWS     /     LOCAL", 31, 58, 265, 19, 12, Muted, true);
+            AddLabel(workspace.Demonstrating ? "WINDOWS     /     SYNTHETIC TYPING" : "WINDOWS     /     LOCAL",
+                31, 58, 280, 19, 12, Muted, true);
             for (int n = 0; n < Titles.Length; n++)
             {
                 int index = n;
@@ -239,6 +253,7 @@ namespace ProseWindows
 
             BottomLeft(Command("Set target   F2", 30, 325, 144, Pin, false));
             microphone = BottomLeft(Command("Dictate   F8", 184, 325, 146, ToggleSpeech, false));
+            if (workspace.Demonstrating) microphone.Enabled = false;
             BottomLeft(Command("Undo   Ctrl+Z", 340, 325, 138, UndoInsert, false));
             BottomRight(Command("Copy " + (kind == 2 ? "note" : "body") + "   Ctrl+Shift+C",
                 496, 325, 230, delegate { CopyText(Body.Text); }, false));
@@ -268,8 +283,21 @@ namespace ProseWindows
                 if (Listening) StopSpeech(true);
                 InvalidateTarget("Window changed. Set the target again or copy the draft.");
             };
-            limit.Interval = 45000;
-            limit.Tick += delegate { StopSpeech(false); };
+#if LOCAL_SPEECH
+            limit.Tick += delegate
+            {
+                if (!finishing) StopSpeech(false);
+                else
+                {
+                    StopSpeech(true);
+                    Say("Speech did not finish in time. Your typed draft is unchanged.", true);
+                }
+            };
+#else
+            microphone.Enabled = false;
+            microphone.Text = "Type only";
+            Spot.Text = "Type or paste a draft";
+#endif
             FormClosed += delegate { StopSpeech(true); limit.Dispose(); };
         }
 
@@ -327,7 +355,7 @@ namespace ProseWindows
             boxPanel.BackColor = Color.White;
             boxPanel.Paint += delegate(object sender, PaintEventArgs e)
             {
-                Color border = box.Focused ? Accent : Color.FromArgb(193, 201, 196);
+                Color border = box.Focused ? Accent : Color.FromArgb(201, 207, 229);
                 ControlPaint.DrawBorder(e.Graphics, boxPanel.ClientRectangle, border, ButtonBorderStyle.Solid);
             };
             box.GotFocus += delegate { boxPanel.Invalidate(); };
@@ -418,7 +446,8 @@ namespace ProseWindows
             bound = new Destination(field);
             Spot.Text = field.AccessibleName + (bound.Count == 0 ? "   /   At caret" :
                 "   /   Replace selection");
-            Say("Check the words highlighted above. Ctrl+Enter inserts once. Esc releases the target.", false);
+            Say(bound.Count == 0 ? "Check the insertion point. Ctrl+Enter inserts once. Esc releases the target." :
+                "Check the words highlighted above. Ctrl+Enter replaces them. Esc releases the target.", false);
             RefreshInsert();
             Review.Focus();
             Review.Select(Review.TextLength, 0);
@@ -476,6 +505,7 @@ namespace ProseWindows
                 return;
             }
             previous = target.Before;
+            insertedDraft = draft;
             undo = new Destination(target.Field);
             Applied = true;
             Review.Clear();
@@ -488,6 +518,7 @@ namespace ProseWindows
         {
             undo = null;
             previous = null;
+            insertedDraft = null;
         }
 
         private void UndoInsert()
@@ -498,11 +529,12 @@ namespace ProseWindows
                 Say("No recent insertion at this caret. Ctrl+Z in a writing field uses its own undo.", true);
                 return;
             }
-            string expected = previous;
+            string expected = previous, recovered = insertedDraft;
             ForgetUndo();
             change.Field.Undo();
             bool restored = change.Field.Text == expected;
-            Say(restored ? "Insertion undone. Original text restored." :
+            if (restored && Review.TextLength == 0) Review.Text = recovered;
+            Say(restored ? "Insertion undone. Original text restored. Your draft is in Review." :
                 "Could not verify undo. Check the field.", !restored);
         }
 
@@ -526,7 +558,7 @@ namespace ProseWindows
             else if (keys == (Keys.Control | Keys.D2)) workspace.Open(1);
             else if (keys == (Keys.Control | Keys.D3)) workspace.Open(2);
             else if (keys == Keys.F2) Pin();
-            else if (keys == Keys.F8) ToggleSpeech();
+            else if (keys == Keys.F8) { if (!workspace.Demonstrating) ToggleSpeech(); }
             else if (keys == Keys.Escape) Release();
             else if (keys == (Keys.Control | Keys.Enter)) Insert();
             else if (keys == (Keys.Control | Keys.Z) && undo != null && undo.Field.Focused) UndoInsert();
@@ -545,7 +577,9 @@ namespace ProseWindows
 
 #if LOCAL_SPEECH
         private SpeechRecognitionEngine engine;
-        private bool Listening { get { return engine != null; } }
+        private bool finishing;
+        internal bool Listening { get { return engine != null; } }
+        internal string RecognitionState { get; private set; }
 
         internal static string SpeechCapability()
         {
@@ -555,6 +589,44 @@ namespace ProseWindows
                 return "Windows speech runtime, " + count + " installed recognizer(s). No microphone test.";
             }
             catch (Exception) { return "Speech enumeration unavailable. No microphone test."; }
+        }
+
+        internal static RecognizerInfo SelectRecognizer()
+        {
+            RecognizerInfo selected = null;
+            foreach (RecognizerInfo item in SpeechRecognitionEngine.InstalledRecognizers())
+            {
+                if (selected == null) selected = item;
+                if (item.Culture.Equals(System.Globalization.CultureInfo.CurrentUICulture))
+                    return item;
+            }
+            return selected;
+        }
+
+        // The live and synthetic paths differ only in the input binding.
+        private void BeginTake(RecognizerInfo selected, Action<SpeechRecognitionEngine> bindInput)
+        {
+            engine = new SpeechRecognitionEngine(selected);
+            engine.LoadGrammar(new DictationGrammar());
+            bindInput(engine);
+            engine.RecognizeCompleted += SpeechFinished;
+            RecognitionState = "listening";
+            engine.RecognizeAsync(RecognizeMode.Single);
+            microphone.Text = "Stop   F8";
+            finishing = false;
+            limit.Interval = 45000;
+            limit.Start();
+            RefreshInsert();
+        }
+
+        internal void RecognizeFixture(RecognizerInfo selected, System.IO.MemoryStream wave)
+        {
+            if (Listening || wave == null || wave.Length < 44 || !InScope(Review))
+                throw new InvalidOperationException("Expected an active synthetic fixture with a WAV stream.");
+            BeginTake(selected, delegate(SpeechRecognitionEngine instance)
+            {
+                instance.SetInputToWaveStream(wave);
+            });
         }
 
         private void ToggleSpeech()
@@ -568,29 +640,16 @@ namespace ProseWindows
             }
             try
             {
-                RecognizerInfo selected = null;
-                foreach (RecognizerInfo item in SpeechRecognitionEngine.InstalledRecognizers())
-                {
-                    if (selected == null) selected = item;
-                    if (item.Culture.Equals(System.Globalization.CultureInfo.CurrentUICulture))
-                    {
-                        selected = item;
-                        break;
-                    }
-                }
+                RecognizerInfo selected = SelectRecognizer();
                 if (selected == null)
                 {
                     Say("No Windows desktop recognizer installed. Type or paste in Review.", true);
                     return;
                 }
-                engine = new SpeechRecognitionEngine(selected);
-                engine.LoadGrammar(new DictationGrammar());
-                engine.SetInputToDefaultAudioDevice();
-                engine.RecognizeCompleted += SpeechFinished;
-                engine.RecognizeAsync(RecognizeMode.Single);
-                microphone.Text = "Stop   F8";
-                limit.Start();
-                RefreshInsert();
+                BeginTake(selected, delegate(SpeechRecognitionEngine instance)
+                {
+                    instance.SetInputToDefaultAudioDevice();
+                });
                 Say("Listening in " + selected.Culture.DisplayName +
                     ". Pause or press F8 to finish. Esc cancels.", false);
             }
@@ -610,6 +669,8 @@ namespace ProseWindows
                     if (sender != engine) return;
                     string words = result.Error == null && !result.Cancelled && result.Result != null ?
                         result.Result.Text : null;
+                    RecognitionState = result.Error != null ? result.Error.GetType().Name :
+                        result.Cancelled ? "cancelled" : String.IsNullOrWhiteSpace(words) ? "no-words" : "recognized";
                     StopSpeech(true);
                     if (String.IsNullOrWhiteSpace(words))
                     {
@@ -628,13 +689,16 @@ namespace ProseWindows
 
         private void StopSpeech(bool cancel)
         {
-            if (!Listening) return;
+            if (!Listening || (finishing && !cancel)) return;
             limit.Stop();
             if (!cancel)
             {
                 try
                 {
+                    finishing = true;
                     engine.RecognizeAsyncStop();
+                    limit.Interval = 5000;
+                    limit.Start();
                     Say("Finishing dictation. Esc cancels.", false);
                     return;
                 }
@@ -642,6 +706,7 @@ namespace ProseWindows
             }
             SpeechRecognitionEngine old = engine;
             engine = null;
+            finishing = false;
             old.RecognizeCompleted -= SpeechFinished;
             try { old.RecognizeAsyncCancel(); }
             catch (InvalidOperationException) { }

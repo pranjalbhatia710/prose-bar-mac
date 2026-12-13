@@ -1,0 +1,223 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Text;
+using System.Windows.Forms;
+
+namespace ProseWindows
+{
+    // Only applies to this process's demonstration or test message loop. Incoming
+    // keyboard and mouse input must not add someone else's text to a capture.
+    internal sealed class FixtureInput : IMessageFilter
+    {
+        public bool PreFilterMessage(ref Message message)
+        {
+            return (message.Msg >= 0x0100 && message.Msg <= 0x0109) ||
+                (message.Msg >= 0x0200 && message.Msg <= 0x020E) ||
+                message.Msg == 0x0302; // WM_PASTE
+        }
+    }
+
+    [DataContract]
+    internal sealed class Frame
+    {
+        [DataMember] public string file;
+        [DataMember] public string scene;
+        [DataMember] public long ms;
+        [DataMember] public int reviewLength;
+    }
+
+    [DataContract]
+    internal sealed class Recording
+    {
+        [DataMember] public bool passed = false;
+        [DataMember] public string failure = "";
+        [DataMember] public string source = "Timed WinForms client captures. Scripted WM_CHAR input to the focused Review control, no microphone or system keyboard.";
+        [DataMember] public string sample = Demo.Phrase;
+        [DataMember] public string startedUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
+        [DataMember] public long elapsedMs = 0;
+        [DataMember] public List<Frame> frames = new List<Frame>();
+    }
+
+    internal sealed class Demo
+    {
+        internal const string Phrase = "I might be free Friday after six.";
+        private const string Placeholder = "I'm free on Friday.";
+        private const Keys Confirm = Keys.Control | Keys.Enter;
+        private static readonly string DirectoryPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "demo");
+        private readonly Recording recording = new Recording();
+        private readonly Stopwatch clock = new Stopwatch();
+        private readonly Timer timer = new Timer();
+        private readonly Workspace workspace = new Workspace(true);
+        private IEnumerator<Beat> script;
+
+        [DllImport("user32.dll", EntryPoint = "SendMessageW", ExactSpelling = true)]
+        private static extern IntPtr SendCharacter(IntPtr handle, int id, IntPtr character, IntPtr repeat);
+
+        private sealed class Beat
+        {
+            internal readonly Writer Window;
+            internal readonly string Scene;
+            internal readonly int Hold;
+            internal Beat(Writer window, string scene, int hold)
+            {
+                Window = window;
+                Scene = scene;
+                Hold = hold;
+            }
+        }
+
+        internal static int Run()
+        {
+            Directory.CreateDirectory(DirectoryPath);
+            Demo demo = new Demo();
+            try
+            {
+                Writer window = demo.workspace.Open(0);
+                demo.script = demo.Steps(window).GetEnumerator();
+                demo.timer.Tick += delegate { demo.Next(); };
+                window.BeginInvoke((Action)demo.Next);
+                Application.Run(demo.workspace);
+            }
+            catch (Exception error)
+            {
+                demo.recording.passed = false;
+                demo.recording.failure = error.GetType().Name + " " + error.Message;
+            }
+            finally
+            {
+                demo.timer.Dispose();
+                if (demo.script != null) demo.script.Dispose();
+                demo.workspace.Dispose();
+            }
+            using (FileStream file = File.Create(Path.Combine(DirectoryPath, "frames.json")))
+                new DataContractJsonSerializer(typeof(Recording)).WriteObject(file, demo.recording);
+            return demo.recording.passed ? 0 : 1;
+        }
+
+        private void Next()
+        {
+            timer.Stop();
+            try
+            {
+                if (clock.ElapsedMilliseconds > 45000)
+                    throw new TimeoutException("Demo exceeded 45 seconds.");
+                if (!script.MoveNext())
+                {
+                    recording.elapsedMs = clock.ElapsedMilliseconds;
+                    WriteTiming();
+                    recording.passed = true;
+                    workspace.ExitThread();
+                    return;
+                }
+                Beat beat = script.Current;
+                if (!clock.IsRunning) clock.Start();
+                long ms = clock.ElapsedMilliseconds;
+                string file = "frame-" + recording.frames.Count.ToString("D4", CultureInfo.InvariantCulture) + ".png";
+                using (Bitmap bitmap = WindowChecks.CaptureClient(beat.Window))
+                {
+                    if (bitmap.Width != 756 || bitmap.Height != 604)
+                        throw new InvalidOperationException("Unexpected change of client dimensions.");
+                    bitmap.Save(Path.Combine(DirectoryPath, file), ImageFormat.Png);
+                }
+                recording.frames.Add(new Frame {
+                    file = file, ms = ms, scene = beat.Scene, reviewLength = beat.Window.Review.TextLength
+                });
+                timer.Interval = Math.Max(1, beat.Hold - (int)(clock.ElapsedMilliseconds - ms));
+                timer.Start();
+            }
+            catch (Exception error)
+            {
+                recording.failure = error.GetType().Name + " " + error.Message;
+                workspace.ExitThread();
+            }
+        }
+
+        private void WriteTiming()
+        {
+            // The final repeated file lets the last hold use its measured duration.
+            using (StreamWriter output = new StreamWriter(Path.Combine(DirectoryPath, "frames.ffconcat"), false, Encoding.ASCII))
+            {
+                output.WriteLine("ffconcat version 1.0");
+                List<Frame> frames = recording.frames;
+                for (int n = 0; n < frames.Count; n++)
+                {
+                    long end = n + 1 < frames.Count ? frames[n + 1].ms : recording.elapsedMs;
+                    double duration = (end - frames[n].ms) / 1000.0;
+                    if (duration <= 0) throw new InvalidOperationException("Non-increasing capture time.");
+                    output.WriteLine("file " + frames[n].file);
+                    output.WriteLine("duration " + duration.ToString("0.000", CultureInfo.InvariantCulture));
+                }
+                output.WriteLine("file " + frames[frames.Count - 1].file);
+            }
+        }
+
+        private static void Assert(bool condition, string reason)
+        {
+            if (!condition) throw new InvalidOperationException(reason);
+        }
+
+        private static IEnumerable<Beat> TypeDraft(Writer window, string scene)
+        {
+            window.TestCommand(Keys.F2);
+            Assert(window.HasTarget && window.Review.TextLength == 0, "Expected a fresh review target.");
+            yield return new Beat(window, scene + "-target", 450);
+            for (int i = 0; i < Phrase.Length; i++)
+            {
+                Assert(window.InScope(window.Review), "Review lost keyboard focus.");
+                // WM_CHAR to this app's focused EDIT only. No SendKeys or desktop injection.
+                SendCharacter(window.Review.Handle, 0x0102, new IntPtr((int)Phrase[i]), new IntPtr(1));
+                Assert(window.Review.Text == Phrase.Substring(0, i + 1), "Native typing diverged.");
+                yield return new Beat(window, scene + "-typing", i + 1 == Phrase.Length ? 780 : 53);
+            }
+        }
+
+        private IEnumerable<Beat> Steps(Writer message)
+        {
+            message.Heading.Text = "Friday plans with Jo";
+            message.Body.Text = Placeholder;
+            WindowChecks.Focus(message, message.Body, 0, Placeholder.Length);
+            yield return new Beat(message, "message-selection", 850);
+            foreach (Beat step in TypeDraft(message, "message")) yield return step;
+            message.TestCommand(Confirm);
+            Assert(message.Applied && message.Body.Text == Phrase, "Message insertion failed.");
+            yield return new Beat(message, "message-inserted", 1250);
+            message.TestCommand(Keys.Control | Keys.Z);
+            Assert(message.Body.Text == Placeholder && message.Review.Text == Phrase, "Message undo failed.");
+            yield return new Beat(message, "message-undone", 1450);
+
+            message.TestCommand(Keys.Control | Keys.D2);
+            Writer mail = workspace.Open(1);
+            const string intro = "Hi Jo,\r\n\r\n";
+            const string end = "\r\n\r\nThanks,\r\nSam";
+            string original = intro + Placeholder + end;
+            mail.Heading.Text = "Friday availability";
+            mail.Body.Text = original;
+            WindowChecks.Focus(mail, mail.Body, intro.Length, Placeholder.Length);
+            yield return new Beat(mail, "email-selection", 850);
+            foreach (Beat step in TypeDraft(mail, "email")) yield return step;
+            mail.Body.Select(0, 0);
+            Assert(!mail.HasTarget, "A moved caret must invalidate the target.");
+            yield return new Beat(mail, "email-selection-changed", 1250);
+            mail.TestCommand(Confirm);
+            Assert(!mail.Applied && mail.Body.Text == original && mail.Review.Text == Phrase,
+                "A stale confirmation must leave both fields alone.");
+            yield return new Beat(mail, "email-refused", 950);
+            WindowChecks.Focus(mail, mail.Body, intro.Length, Placeholder.Length);
+            mail.TestCommand(Keys.F2);
+            Assert(mail.HasTarget && mail.Review.Text == Phrase, "Draft did not survive re-binding.");
+            yield return new Beat(mail, "email-rebound", 900);
+            mail.TestCommand(Confirm);
+            Assert(mail.Applied && mail.Body.Text == intro + Phrase + end && message.Body.Text == Placeholder,
+                "Unexpected result after explicit re-binding.");
+            yield return new Beat(mail, "email-inserted", 1850);
+        }
+    }
+}
