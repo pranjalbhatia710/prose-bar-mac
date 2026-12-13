@@ -12,6 +12,7 @@ import SwiftUI
         let label:String
         let frames:[Frame]
         let elapsedMs:Int
+        let voiceStartMs:Int?
     }
     private let view:NSView
     private let folder:URL
@@ -23,6 +24,8 @@ import SwiftUI
     private var task:Task<Void,Never>?
     private var failure:Error?
     private var samples = 0
+    private var voiceStartMs:Int?
+    func startReading() { voiceStartMs = Int(1000*(now-began)) }
     var scene:String
     var now:Double { ProcessInfo.processInfo.systemUptime }
     init(window:NSWindow,root:URL,name:String,label:String,scene:String) throws {
@@ -82,7 +85,7 @@ import SwiftUI
         cancel()
         if let failure { throw failure }
         let report = Recording(passed:true,source:"Time-stamped AppKit content-view capture on a hosted Apple silicon Mac. Scripted controls. No microphone, user data, external editor, desktop capture or cloud inference.",
-                               label:label,frames:frames,elapsedMs:Int(1000*(now-began)))
+                               label:label,frames:frames,elapsedMs:Int(1000*(now-began)),voiceStartMs:voiceStartMs)
         try JSONEncoder().encode(report).write(to:folder.appendingPathComponent("frames.json"))
         print("Recorded",folder.lastPathComponent,frames.count,"frame changes,",samples,"samples,",report.elapsedMs,"ms")
     }
@@ -124,9 +127,14 @@ import SwiftUI
         try film.finish()
     }
 
-    private static func speak(_ pad:ProsePad, _ model:BarState, _ root:URL, _ board:NSPasteboard) async throws {
-        let phrase = "I might be free on Friday after six"
-        let packets = try await SpeedCheck.packets(for:phrase,rate:0.48)
+    private static func speak(_ pad:ProsePad, _ model:BarState, _ root:URL, _ board:NSPasteboard,
+                              reading:Bool = false) async throws {
+        let phrase = reading ? "Oh no, I'm quite sure he didn't." : "I might be free on Friday after six"
+        let packets:[AVAudioPCMBuffer]
+        if reading {
+            let file = root.deletingLastPathComponent().appendingPathComponent("LibriSpeech-1272-135031-0018.wav")
+            packets = try SpeedCheck.reading(at:file,reference:phrase)
+        } else { packets = try await SpeedCheck.packets(for:phrase,rate:0.48) }
         try await SpeechModel.shared.prepare()
         guard let window = pad.window else { throw PadCheck.Failure("No Pad destination") }
         model.verbatim = true
@@ -134,8 +142,9 @@ import SwiftUI
         model.capture = { ProsePad.capture() }
         pad.select(.messages)
         try await PadCheck.ready(pad)
-        let film = try ViewRecorder(window:window,root:root,name:"speech",
-                                    label:"Synthesized voice  /  local Parakeet",scene:"idle")
+        let film = try ViewRecorder(window:window,root:root,name:reading ? "reading" : "speech",
+                                    label:reading ? "LibriSpeech  /  local Parakeet" : "Synthesized voice  /  local Parakeet",
+                                    scene:"idle")
         model.resized = { [weak model,weak pad] in
             guard let model else { return }
             pad?.layoutLive(model)
@@ -143,7 +152,7 @@ import SwiftUI
         defer { film.cancel(); model.reset(); model.resized = nil }
         film.start()
         try await PadCheck.wait(0.85)
-        for move in [false,true] {
+        for move in (reading ? [false] : [false,true]) {
             model.reset()
             let initial = move ? "Friday or Tuesday?" : ""
             if move {
@@ -159,6 +168,7 @@ import SwiftUI
             var watchedInline = false
             model.begin(fixture:{ sink in
                 feeder = Task { @MainActor in
+                    if reading { film.startReading() }
                     let start = ProcessInfo.processInfo.systemUptime
                     var seconds = 0.0
                     for (i,pcm) in packets.enumerated() {
@@ -187,7 +197,7 @@ import SwiftUI
                 try await PadCheck.wait(0.02)
             }
             let words = model.original
-            print("Synthetic demo","move",move,"partial visible",watchedInline,"final",words.debugDescription,model.message)
+            print(reading ? "Reading demo" : "Synthetic demo","move",move,"partial visible",watchedInline,"final",words.debugDescription,model.message)
             guard model.copiedAndHidden, DictationMetrics.wordErrorRate(reference:phrase,transcript:words) == 0 else {
                 throw PadCheck.Failure("Speech demo did not finish with the exact normalized reference")
             }
@@ -195,7 +205,7 @@ import SwiftUI
                 guard watchedInline, pad.field.string == words,
                       board.string(forType:.string) == "UNTOUCHED" else { throw PadCheck.Failure("Unverified inline insertion") }
                 film.scene = "inserted"
-                try await PadCheck.wait(1.4)
+                try await PadCheck.wait(reading ? 2.65 : 1.4)
                 pad.undo()
                 guard pad.field.string.isEmpty else { throw PadCheck.Failure("Dictation Undo failed") }
                 film.scene = "undo"
@@ -245,6 +255,12 @@ import SwiftUI
             try await PadCheck.ready(pad)
             try await speak(pad,model,root,board)
         } catch { print("FAIL  Speech recording",error.localizedDescription); okay = false }
+        pad.window?.close()
+        pad.show(state:model,fullMotionFilm:true)
+        do {
+            try await PadCheck.ready(pad)
+            try await speak(pad,model,root,board,reading:true)
+        } catch { print("FAIL  Reading recording",error.localizedDescription); okay = false }
         return okay
     }
 }

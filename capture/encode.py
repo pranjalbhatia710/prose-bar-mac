@@ -86,6 +86,7 @@ def render(src, target):
     if any(b["ms"] < a["ms"] for a, b in zip(frames, frames[1:])):
         raise ValueError("Capture clock reversed")
     win = os.environ["RUNNER_OS"] == "Windows"
+    reading = src.name == "reading"
     width, height = (1200, 1024) if win else (1440, 944)
     # A real resizable window can gain a few pixels when controls change.
     # Keep a fixed scale and preserve every pixel, including the edges.
@@ -125,8 +126,21 @@ def render(src, target):
     total = math.ceil(fps * meta["elapsedMs"] / 1000)
     target.parent.mkdir(parents=True, exist_ok=True)
     ff = imageio_ffmpeg.get_ffmpeg_exe()
+    audio = ["-an"]
+    if reading:
+        start = meta["voiceStartMs"]
+        if not isinstance(start,int) or not 0 < start < meta["elapsedMs"] - 2445:
+            raise ValueError("Missing PCM onset in native recording")
+        source = Path(os.environ["RUNNER_TEMP"])/"LibriSpeech-1272-135031-0018.wav"
+        if hashlib.sha256(source.read_bytes()).hexdigest() != "43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d":
+            raise ValueError("Unrecognized audio input")
+        attribution = "LibriSpeech 1272-135031-0018, Panayotov et al. • CC BY 4.0 • openslr.org/12"
+        pen.text((width//2,height-24),attribution,font=font(win,16),anchor="mm",fill="#465574")
+        audio = ["-i",str(source),"-map","0:v","-map","1:a",
+                 "-af",f"adelay={start}:all=1,apad=whole_len={math.ceil(16000*total/fps)}",
+                 "-c:a","aac","-b:a","96k","-metadata","comment="+attribution+" • WAV converted to AAC."]
     encode = [ff,"-nostdin","-v","error","-y","-f","rawvideo","-pix_fmt","rgb24",
-              "-s",f"{width}x{height}","-r",str(fps),"-i","pipe:0","-an","-c:v","libx264",
+              "-s",f"{width}x{height}","-r",str(fps),"-i","pipe:0",*audio,"-c:v","libx264",
               "-threads","2","-preset","veryfast","-crf","15","-pix_fmt","yuv420p",
               "-movflags","+faststart",str(target)]
     pointer, last = 0, -1
@@ -174,6 +188,14 @@ def render(src, target):
     record = dict(commit=os.environ["GITHUB_SHA"], source=meta["source"], durationMs=meta["elapsedMs"],
                   captured=len(frames), distinct=len(unique), fps=fps, outputFrames=total, scenes=scenes,
                   nativeSizes=sorted(sizes), sha256=hashlib.sha256(target.read_bytes()).hexdigest())
+    if reading:
+        import array
+        sound = subprocess.check_output([ff,"-v","error","-i",str(target),"-map","0:a:0",
+                                         "-ac","1","-ar","16000","-f","s16le","pipe:1"])
+        samples = array.array("h",sound)
+        if abs(len(samples)/16-total*1000/fps) > 80 or max(map(abs,samples[start*16:(start+2445)*16])) < 600:
+            raise ValueError("Missing or truncated public speech")
+        record.update(audio=attribution,voiceStartMs=start,audioSamples=len(samples))
     print(json.dumps(record))
     target.with_suffix(".json").write_text(json.dumps(record,indent=2)+"\n",encoding="utf-8")
 

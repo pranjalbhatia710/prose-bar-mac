@@ -92,6 +92,16 @@ import Foundation
         try await synthesize(rate:rate,id:"demo",text:text).packets
     }
 
+    // Only the CI-owned reading from the checked-in benchmark manifest.
+    static func reading(at file:URL, reference:String) throws -> [AVAudioPCMBuffer] {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["RUNNER_ENVIRONMENT"] == "github-hosted",
+              file.lastPathComponent == "LibriSpeech-1272-135031-0018.wav",
+              file.deletingLastPathComponent().path == environment["RUNNER_TEMP"]
+        else { throw Problem.configuration }
+        return try wav(file.path,reference,id:"public-reading").packets
+    }
+
     private static func synthesize(rate: Float, id: String,
                                    text:String = "I might be free on Friday after six") async throws -> Fixture {
         guard let voice = AVSpeechSynthesisVoice(language: "en-US") else { throw Problem.speechSynthesis }

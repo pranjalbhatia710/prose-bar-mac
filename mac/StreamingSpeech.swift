@@ -49,7 +49,13 @@ import Foundation
                 if wantsFinalPass {
                     let location = directory.appendingPathComponent(
                         AsrModels.defaultCacheDirectory(for:.v3).lastPathComponent, isDirectory:true)
-                    let models = try await AsrModels.downloadAndLoad(to:location, version:.v3, encoderPrecision:.int8)
+                    let environment = ProcessInfo.processInfo.environment
+                    let compareV2 = CommandLine.arguments.contains("--accent-check") &&
+                        environment["RUNNER_ENVIRONMENT"] == "github-hosted" &&
+                        environment["PROSE_TEST_ENCODER"] == "v2" && environment["PROSE_HOLDOUT"] != "1"
+                    let encoding:ParakeetEncoderPrecision = compareV2 ? .int8V2 : .int8
+                    if compareV2 { print("Development-only comparison",encoding.rawValue) }
+                    let models = try await AsrModels.downloadAndLoad(to:location, version:.v3, encoderPrecision:encoding)
                     try Task.checkCancellation()
                     finalPass = AsrManager(models:models)
                 }

@@ -12,6 +12,10 @@ on:
         description: Evaluate the frozen model choice on 12 different speakers
         type: boolean
         default: false
+      encoder:
+        description: Compare the alternate v3 encoder on development speech only
+        type: boolean
+        default: false
       stage:
         description: Stage the verified disk image in the existing draft
         type: boolean
@@ -70,6 +74,16 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 3
         run: bash mac/tests/outside/run.sh
+      - name: Verify the public human reading for the audible demo
+        if: ${{ !cancelled() && inputs.record && steps.compile.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          file=LibriSpeech-1272-135031-0018.wav
+          gh release download v0.6.0 -p "$file" --dir "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          printf '%s  %s\n' 43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d "$file" | shasum -a 256 -c -
       - name: Record native setup, two styles, speech, insertion and undo
         if: ${{ !cancelled() && inputs.record && steps.compile.outcome == 'success' }}
         timeout-minutes: 5
@@ -84,7 +98,7 @@ jobs:
           export PATH="$RUNNER_TEMP/film/bin:$PATH"
           python -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0 Pillow==12.3.0
           rc=0
-          for name in speech styles setup; do
+          for name in speech styles setup reading; do
             if ! python capture/encode.py "$RUNNER_TEMP/native-films/$name" "dist/Prose-$name.mp4"; then
               rm -f "dist/Prose-$name.mp4" "dist/Prose-$name.json"
               rc=1
@@ -103,6 +117,8 @@ jobs:
       - name: Compare the same 16 real speech clips across two local models
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         timeout-minutes: 7
+        env:
+          COMPARE_ENCODER: ${{ inputs.encoder && !inputs.holdout && !inputs.stage }}
         run: |
           set -eu
           export PROSE_ACCENT_DIR="$RUNNER_TEMP/prose-accents"
@@ -123,6 +139,12 @@ jobs:
             if [[ -s "$PROSE_ACCENT_REPORT" ]]; then cat "$PROSE_ACCENT_REPORT"; fi
           done
           python3 benchmarks/compare.py dist
+          if [[ "$COMPARE_ENCODER" == true ]]; then
+            export PROSE_TEST_ENCODER=v2 PROSE_PRECISION=1 PROSE_ACCENT_REPORT="$PWD/dist/v2.json"
+            "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --accent-check || rc=1
+            if [[ -s "$PROSE_ACCENT_REPORT" ]]; then cat "$PROSE_ACCENT_REPORT"; fi
+            python3 benchmarks/second_encoder.py dist/edacc-1.json dist/v2.json
+          fi
           exit "$rc"
       - name: Evaluate both modes on 24 held-out recordings
         if: ${{ !cancelled() && inputs.holdout && steps.compile.outcome == 'success' }}
