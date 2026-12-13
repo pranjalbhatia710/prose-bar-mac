@@ -1,5 +1,6 @@
 [CmdletBinding()]
-param([switch] $Test, [switch] $Demo, [switch] $Accent, [switch] $InstallWhisper, [switch] $InstallParakeet)
+param([switch] $Test, [switch] $Demo, [switch] $Accent, [switch] $InstallWhisper, [switch] $InstallParakeet,
+      [switch] $Spoken)
 if (($InstallWhisper -or $InstallParakeet) -and !$Accent) {
     throw 'Model setup flags require -Accent on a disposable hosted Windows runner.'
 }
@@ -33,7 +34,7 @@ if ($speechAssembly) {
 $sources = @("$PSScriptRoot\ProseWindows.cs", "$PSScriptRoot\WindowChecks.cs",
              "$PSScriptRoot\Demo.cs", "$PSScriptRoot\SpeechProbe.cs", "$PSScriptRoot\AccentBench.cs",
              "$PSScriptRoot\LocalModel.cs", "$PSScriptRoot\WaveCapture.cs", "$PSScriptRoot\SpeechOptions.cs",
-             "$PSScriptRoot\Parakeet.cs")
+             "$PSScriptRoot\Parakeet.cs", "$PSScriptRoot\SpokenDemo.cs", "$PSScriptRoot\Motion.cs")
 if ($InstallParakeet) {
     if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
         throw 'Packaging requires the disposable hosted Windows runner.'
@@ -148,4 +149,29 @@ if ($Accent) {
         }
         Write-Host "Required engine $name passed. Windows control status $($pairs.controlStatus)."
     }
+}
+if ($Spoken) {
+    if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
+        throw 'The spoken demo needs an already staged Parakeet model on the disposable Windows runner.'
+    }
+    $manifest = Join-Path $outDir 'spoken\frames.json'
+    if (Test-Path -LiteralPath $manifest) { Remove-Item -LiteralPath $manifest -Force }
+    $process = Start-Process -FilePath $exe -WorkingDirectory $outDir -ArgumentList '--spoken' -PassThru
+    if (!$process.WaitForExit(95000)) {
+        $process.Kill()
+        throw 'The synthesized speech demo exceeded 95 seconds.'
+    }
+    if (!(Test-Path -LiteralPath $manifest)) { throw "No spoken demo manifest, exit code $($process.ExitCode)." }
+    $evidenceDir = Join-Path $outDir 'evidence'
+    New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
+    Copy-Item -LiteralPath $manifest -Destination (Join-Path $evidenceDir 'spoken.json') -Force
+    $voice = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+    $steps = ($voice.frames | Select-Object -ExpandProperty scene | Get-Unique) -join ','
+    if ($process.ExitCode -ne 0 -or !$voice.passed -or !$voice.approved -or !$voice.undoVerified -or
+        $voice.label -ne 'Synthesized voice  /  local Parakeet' -or $voice.voiceRate -ne 2 -or
+        $voice.voiceLocale -ne 'en-US' -or $voice.decodeMs -ge $voice.deadlineMs -or
+        $steps -ne 'voice-target,voice-speaking,voice-decoding,voice-review,voice-approved,voice-undo') {
+        throw "Spoken demo failed. $($voice.failure) Synthetic result '$($voice.syntheticTranscript)'."
+    }
+    Write-Host "Local Parakeet heard '$($voice.syntheticTranscript)' in $($voice.decodeMs) ms after a $($voice.voiceMs) ms synthetic take."
 }

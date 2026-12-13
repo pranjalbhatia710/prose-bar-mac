@@ -44,14 +44,20 @@ namespace ProseWindows
         [DataMember] public string startedUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
         [DataMember] public long elapsedMs = 0;
         [DataMember] public List<Frame> frames = new List<Frame>();
+        [DataMember(EmitDefaultValue = false)] public string label = null;
+        [DataMember(EmitDefaultValue = false)] public string syntheticTranscript = null;
+        [DataMember(EmitDefaultValue = false)] public string voiceLocale = null;
+        [DataMember(EmitDefaultValue = false)] public int voiceRate = 0, voiceMs = 0, deadlineMs = 0;
+        [DataMember(EmitDefaultValue = false)] public long prepareMs = 0, decodeMs = 0;
+        [DataMember(EmitDefaultValue = false)] public bool approved = false, undoVerified = false;
     }
 
-    internal sealed class Demo
+    internal sealed partial class Demo
     {
         internal const string Phrase = "I might be free Friday after six.";
         private const string Placeholder = "I'm free on Friday.";
         private const Keys Confirm = Keys.Control | Keys.Enter;
-        private static readonly string DirectoryPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "demo");
+        private readonly string directoryPath;
         private readonly Recording recording = new Recording();
         private readonly Stopwatch clock = new Stopwatch();
         private readonly Timer timer = new Timer();
@@ -74,14 +80,19 @@ namespace ProseWindows
             }
         }
 
-        internal static int Run()
+        private Demo(bool spoken)
         {
-            Directory.CreateDirectory(DirectoryPath);
-            Demo demo = new Demo();
+            directoryPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, spoken ? "spoken" : "demo");
+        }
+
+        internal static int Run(bool spoken)
+        {
+            Demo demo = new Demo(spoken);
+            Directory.CreateDirectory(demo.directoryPath);
             try
             {
                 Writer window = demo.workspace.Open(0);
-                demo.script = demo.Steps(window).GetEnumerator();
+                demo.script = (spoken ? demo.SpokenSteps(window) : demo.Steps(window)).GetEnumerator();
                 demo.timer.Tick += delegate { demo.Next(); };
                 window.BeginInvoke((Action)demo.Next);
                 Application.Run(demo.workspace);
@@ -95,9 +106,10 @@ namespace ProseWindows
             {
                 demo.timer.Dispose();
                 if (demo.script != null) demo.script.Dispose();
+                if (spoken) Parakeet.Release();
                 demo.workspace.Dispose();
             }
-            using (FileStream file = File.Create(Path.Combine(DirectoryPath, "frames.json")))
+            using (FileStream file = File.Create(Path.Combine(demo.directoryPath, "frames.json")))
                 new DataContractJsonSerializer(typeof(Recording)).WriteObject(file, demo.recording);
             return demo.recording.passed ? 0 : 1;
         }
@@ -125,7 +137,7 @@ namespace ProseWindows
                 {
                     if (bitmap.Width != 756 || bitmap.Height != 604)
                         throw new InvalidOperationException("Unexpected change of client dimensions.");
-                    bitmap.Save(Path.Combine(DirectoryPath, file), ImageFormat.Png);
+                    bitmap.Save(Path.Combine(directoryPath, file), ImageFormat.Png);
                 }
                 recording.frames.Add(new Frame {
                     file = file, ms = ms, scene = beat.Scene, reviewLength = beat.Window.Review.TextLength
@@ -143,7 +155,7 @@ namespace ProseWindows
         private void WriteTiming()
         {
             // The final repeated file lets the last hold use its measured duration.
-            using (StreamWriter output = new StreamWriter(Path.Combine(DirectoryPath, "frames.ffconcat"), false, Encoding.ASCII))
+            using (StreamWriter output = new StreamWriter(Path.Combine(directoryPath, "frames.ffconcat"), false, Encoding.ASCII))
             {
                 output.WriteLine("ffconcat version 1.0");
                 List<Frame> frames = recording.frames;

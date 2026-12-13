@@ -4,7 +4,7 @@ A native scratchpad with three separate windows for a message, an email and a no
 
 ## First try
 
-1. Open **ProseWindows.exe** on Windows with .NET Framework 4.8. If working from source, run `./windows/build.ps1` in PowerShell from the repository root. Open the executable in `windows/out`.
+1. Extract the entire Windows ZIP. Keep the `decoder` folder beside **ProseWindows.exe**. Open the app on x64 Windows with .NET Framework 4.8. Press **F4** if you want to set up Parakeet, or start typing immediately.
 2. Type “I might be free Friday.” in **Reply**. Select “Friday” and press **F2**.
 3. In **Review**, type or paste “Friday after six”. Check the highlighted words above. Press **Ctrl+Enter** to replace just those words. Press **Ctrl+Z** while still in Reply to undo the insertion. The guarded undo returns the draft to Review if it is still empty.
 4. Press **F2** again, type a draft and switch to **Email**. Return to **Message**. The draft is still there, but the target has been released. Choose a new spot and press **F2** or use **Copy draft**.
@@ -17,11 +17,11 @@ A native scratchpad with three separate windows for a message, an email and a no
 | Ctrl+1, Ctrl+2, Ctrl+3 | Open or switch to Message, Email or Notes |
 | Tab, Shift+Tab | Move between the fields |
 | F2 | Bind the current caret or selection and move to Review |
-| F4 | Choose a speech engine or install Whisper on x64 Windows |
+| F4 | Choose Windows speech, Parakeet or Whisper |
 | F8 | Dictate one phrase or finish listening, when local speech is available |
 | Ctrl+Enter | Insert the draft into the checked target once |
 | Ctrl+Z | Use the focused field’s native Undo |
-| Esc | Cancel listening and release the target, keeping typed text |
+| Esc | Cancel speech startup or a take and release the target, keeping typed text |
 | Ctrl+Alt+C | Copy the review draft |
 | Ctrl+Shift+C | Copy the main writing field |
 
@@ -29,24 +29,33 @@ The conversation label is for reference. Email subjects and note titles accept a
 
 ## Choose local speech
 
-Press **F4** before starting a take. Opening the chooser does not turn on the microphone. You can always type or paste instead.
+**Parakeet is the recommended optional download.** Open **Speech** with **F4** and choose **Download and use** next to Parakeet. Setup checks the files, loads the local engine and selects it for all three windows. It never opens the microphone. You can cancel the download or keep typing without installing any model.
 
-* **Windows speech** is the default. It uses an installed [Windows desktop speech recognizer](https://learn.microsoft.com/en-us/dotnet/api/system.speech.recognition.speechrecognitionengine?view=netframework-4.8.1) with a dictation grammar. Prose prefers the display language, then the first installed speech pack. Press **F8**, speak a short phrase and pause. F8 also requests a stop. This option requires a compatible installed recognizer and the Windows desktop speech runtime.
-* **Whisper Small English** runs on a 64-bit x86 CPU. Choose **Download and use** for the optional one-time setup, about 198 MB. It downloads from GitHub and Hugging Face over HTTPS and checks pinned SHA-256 digests. Press **F8** to record and **F8** again to finish. The engine starts after you stop. It can take several seconds on a CPU. No account, key or model API is used.
+| Engine | Setup | Recording |
+| --- | --- | --- |
+| Parakeet TDT v3 | About 671 MB for x64 Windows. Requires the packaged `decoder` folder. | Press F8 to start and again to finish. The engine stays loaded until you switch or quit. |
+| Whisper Small English | About 198 MB for x64 Windows. A smaller English-only download. | Press F8 to start and again to finish. The engine loads for each take. |
+| Windows speech | The default uses an installed [Windows desktop speech recognizer](https://learn.microsoft.com/en-us/dotnet/api/system.speech.recognition.speechrecognitionengine?view=netframework-4.8.1). Prose prefers the display language, then the first installed speech pack. | Press F8 and speak a short phrase. Pause to finish or press F8. |
 
-For both engines, click in your message or select the words to replace before pressing F8. The microphone requires Windows permission. A take is limited to 45 seconds. **Esc** cancels. Check names, dates, negations and commitments in **Review** before inserting. Prose never sends a message.
+When you reopen Prose with Parakeet selected and its files installed, it starts loading locally while you type. No download or microphone access occurs at launch. **Esc** cancels loading. Opening **F4** or quitting also cancels it. If you canceled startup, your next take loads the engine on demand.
 
-If Whisper is unavailable or verification fails, open **F4** and choose **Verify and use** to check and repair the files, or choose **Use Windows**. A missing or blocked component leaves typing available. Reinstalling may require the full download. The app does not change Windows security settings.
+Click in your message or select the words to replace before pressing **F8**. The microphone requires Windows permission. A take is limited to 45 seconds. **Esc** cancels. Check names, dates, negations and commitments in **Review** before inserting. Prose never sends a message.
+
+If an engine is unavailable or verification fails, press **F4** and choose **Verify and use** to check and repair the files, or switch to another engine. A missing or blocked component leaves typing available. Reinstalling may require the full download. The app does not change Windows security settings.
 
 ## Privacy and storage
 
-Prose opens the microphone only when you start dictation. The Whisper path keeps a fixed in-memory recording buffer, then pipes WAV bytes to the verified local executable over standard input. A temporary folder holds the engine files until you switch engines or exit. Prose does not write recordings or drafts to disk or send them to a transcription service. The optional setup contacts download hosts. Windows clipboard history or sync may keep a copy of text you explicitly copy. Closing a window discards your writing.
+Prose opens the microphone only when you start dictation. The two downloadable engines receive audio from an in-memory recording buffer through a local process pipe. Prose does not save recordings or drafts to disk or send them to a transcription service. Optional setup uses HTTPS downloads from Hugging Face and GitHub. No account, key or model API is used. Windows clipboard history or sync can keep a copy of text you explicitly copy. Closing a window discards your writing.
 
-Your speech choice and downloaded package live under `%LOCALAPPDATA%\Prose\Windows`. Switch to Windows speech, exit Prose and remove `whisper-1.9.2-small-en-q5_1` from that folder to reclaim space. You can remove `speech-choice.txt` to reset the choice.
+Your engine choice and optional files live under `%LOCALAPPDATA%\Prose\Windows`. To reclaim space, switch to Windows speech, exit Prose and remove either `parakeet-v3-int8` or `whisper-1.9.2-small-en-q5_1`. Removing `speech-choice.txt` and `parakeet-selected.txt` there resets the saved choice.
 
-### Optional package sources
+### Package sources
 
-The Windows executable does not bundle third-party speech binaries or weights. The installer downloads the official CPU archive and the quantized English model directly. Before the first take in a session Prose rechecks both files and extracts the runtime. It holds Windows read locks on the archive, weights, executable and libraries until you switch engines or exit.
+The release ZIP includes the local Parakeet decoder and its libraries. It contains no model weights. The [sherpa-onnx 2.0.4 package](https://www.nuget.org/packages/org.k2fsa.sherpa.onnx/2.0.4) and [x64 native library package](https://www.nuget.org/packages/org.k2fsa.sherpa.onnx.runtime.win-x64/2.0.4) are pinned by SHA-512. See `decoder/Sources.txt` and the accompanying Apache and MIT license and notice files for the sherpa-onnx and ONNX Runtime components.
+
+[NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Prose uses [csukuangfj’s INT8 ONNX conversion](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/tree/ed5d745623472f97cfc2e6c2916ee248798fc5a8). Setup verifies the four files against pinned sizes and SHA-256 values. The worker checks the model and native libraries before loading.
+
+Whisper setup downloads the CPU archive and quantized English model directly. Before the first take in a session Prose rechecks both files and extracts the runtime. It holds Windows read locks on the archive, weights, executable and libraries until you switch engines or exit.
 
 | Component | Origin and license | Pinned SHA-256 |
 | --- | --- | --- |
@@ -55,7 +64,7 @@ The Windows executable does not bundle third-party speech binaries or weights. T
 
 ## Reproduce the native checks
 
-On a disposable Windows machine, from the source repository root, run the following command in PowerShell.
+From a source checkout, run the following command in PowerShell on a disposable Windows machine. It builds the editor in `windows/out` and runs the hardware-free checks. The plain source build provides Windows speech and optional Whisper. Packaging the Parakeet worker is a separate hosted-runner step shown below.
 
 ```powershell
 ./windows/build.ps1 -Test
@@ -79,28 +88,42 @@ Both Windows speech clips use the same open dictation grammar, completion callba
 
 A successful editor check alone says nothing about recognition accuracy. The speech report distinguishes measured results, missing components, errors and an incomplete run. Two synthesized samples cannot measure live dictation, accents or performance in noise.
 
-## Compare two engines on recorded speech
+## Compare three engines on recorded speech
 
-Use a disposable GitHub-hosted Windows runner with a 15-minute job limit. From the source root, stage the pinned public recordings using the repository’s [EdAcc fetcher](../benchmarks/fetch_accents.py) and run the comparison in PowerShell.
+Use a disposable GitHub-hosted Windows runner with a 19-minute job limit. From the source root, stage the pinned public recordings using the repository’s [EdAcc fetcher](https://github.com/pranjalbhatia710/prose-bar-mac/blob/codex/main/benchmarks/fetch_accents.py) and run the comparison in PowerShell.
 
 ```powershell
 $env:PROSE_ACCENT_DIR = Join-Path $env:RUNNER_TEMP 'prose-accents'
 python benchmarks/fetch_accents.py $env:PROSE_ACCENT_DIR
 if ($LASTEXITCODE -ne 0) { throw 'Fixture verification failed.' }
-./windows/build.ps1 -Test -Accent -InstallWhisper
+./windows/build.ps1 -Test -Accent -InstallWhisper -InstallParakeet
 ```
 
-The benchmark downloads its own verified engine and model into runner temporary storage. Omit `-InstallWhisper` to run only the Windows recognizer. The report at `windows/out/evidence/accents.json` contains public clip IDs, speaker-provided accent descriptions, scores and timings. Keep the input WAVs and reference manifest on the disposable runner. No raw speech, references or recognized words are exported in this report.
+The Parakeet flag first packages the verified decoder in `windows/out/decoder`. Model downloads use temporary runner storage. Omit both installation flags to run only the Windows recognizer. The report at `windows/out/evidence/accents.json` contains public clip IDs, speaker-provided accent descriptions, scores and timings. Keep the input WAVs and reference manifest on the disposable runner. No raw speech, references or recognized words are exported in this report.
 
-Sixteen different English turns from eight people give 167 reference words. Each person contributes a slower and a faster turn. Both engines receive the same complete clips in the same order without the references. Each final is checked by inserting and undoing it in an app-owned field. Word error rate is total word edits divided by 167. The swapped control scores the same transcripts against each speaker’s other reference. A missing final costs one deletion per reference word and marks that engine incomplete. Inspect the report even after a nonzero exit.
+Sixteen different English turns from eight people give 167 reference words. Each person contributes a slower and a faster turn. All engines receive the same complete clips in the same order without the references. Each final is checked by inserting and undoing it in an app-owned field. Word error rate is total word edits divided by 167. The swapped control scores the same transcripts against each speaker’s other reference. A missing final costs one deletion per reference word and marks that engine incomplete. Inspect the report even after a nonzero exit.
 
-For the two-engine comparison, Whisper must return all 16 finals, pass every insertion and Undo check and make fewer word errors than both Windows speech and the swapped control. Windows speech can remain a failed control. Its missing words stay in the score and the report explicitly flags the failure. When testing Windows alone, missing any final fails the run.
+The required engine is Parakeet when its installation flag is present, then Whisper if that is the only requested model. It must return all 16 finals, pass every insertion and Undo check and make fewer word errors than both Windows speech and the swapped control. An incomplete Windows baseline remains visible as a failed control. When testing Windows alone, missing any final fails the run.
 
-The short-take experiment uses the [encoder context override](https://github.com/ggml-org/whisper.cpp/blob/v1.9.2/src/whisper.cpp#L2197-L2211). Each encoder position covers 20 ms. Prose adds two seconds to the WAV duration, rounds up to a block of 64 positions and uses at least 256 positions. Recordings over 15 seconds keep the standard full context. Compare `decoder.audioContext` and `finalMs` alongside word edits on identical clip IDs. Lower latency alone does not establish better recognition.
+Timing covers the full in-memory WAV through arrival in Review. It excludes downloading, reading the recording, microphone capture and insertion. The test closes the initially loaded Parakeet worker before measuring the first clip. The first call includes a new worker launch. The next 15 reuse that worker. Whisper launches on every clip with verification and extraction on its first call. The median covers all 16 attempts, the warm median excludes the first, and the nearest-rank 95th percentile here is the maximum. These times cannot be compared directly with streaming Stop latency on Mac.
 
-Timing covers the complete in-memory WAV through arrival in Review, including engine launch on every call. The first Whisper call also includes verification and extraction. Per-clip diagnostics report timing, process status and output size without recording text. It excludes downloading, reading the recording and insertion. The median uses the center two observations. The nearest-rank 95th percentile here is the maximum. These times cannot be compared directly with streaming Stop latency on Mac. A result for one speaker cannot establish accuracy across an accent or an effect of speaking speed.
+Whisper uses its full audio context. In a separate test on these same clips, [reducing its context](https://github.com/ggml-org/whisper.cpp/blob/v1.9.2/src/whisper.cpp#L2197-L2211) shortened median processing time from about 8.0 to 2.2 seconds but increased word edits from 48 to 58. Those times came from separate runner sessions. A single speaker per description cannot establish performance across an accent or a causal effect of speed.
 
-See the [test design and limits](../benchmarks/README.md). The recordings come from Sanabria et al., [The Edinburgh International Accents of English Corpus](https://doi.org/10.7488/ds/7914), University of Edinburgh, via the [pinned test subset](https://huggingface.co/datasets/abdsha12345/english-asr-testsets/tree/ccdbc4e8a8b09450eb5fa07e02b9004853fcebd5). This selection pairs and reorders 16 test clips. The selected EdAcc descriptions are credited under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+See the [test design and limits](https://github.com/pranjalbhatia710/prose-bar-mac/blob/codex/main/benchmarks/README.md). The recordings come from Sanabria et al., [The Edinburgh International Accents of English Corpus](https://doi.org/10.7488/ds/7914), University of Edinburgh, via the [pinned test subset](https://huggingface.co/datasets/abdsha12345/english-asr-testsets/tree/ccdbc4e8a8b09450eb5fa07e02b9004853fcebd5). This selection pairs and reorders 16 test clips. The selected EdAcc descriptions are credited under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+## Capture a silent speech demo
+
+On the disposable Windows runner, add `-Spoken` to the comparison command above. Keep the model in temporary storage until the demo finishes.
+
+```powershell
+./windows/build.ps1 -Test -Demo -Accent -InstallWhisper -InstallParakeet -Spoken
+```
+
+The Windows synthesizer speaks “I might be free Friday after six.” into memory at rate +2. The app feeds those samples at their recorded pace and waits for the local Parakeet decoder. It displays the reference during input and the returned words in **Review**. Approval and Undo use the same command handlers as the keyboard. No microphone, speaker or audio file is involved.
+
+The script refuses to insert if the transcript differs after ignoring case, punctuation and the written forms “six”, “6” or “6:00”, or if decoding takes 20 seconds or more. This check needs the known demo phrase. With your own speech, check the returned words yourself.
+
+`windows/out/spoken/frames.json` records the synthetic transcript, separate preparation and decoding timings, the approval and Undo checks and capture times for the silent frames. The frames begin after local model preparation. They show a scripted approval, without a person reviewing or speaking.
 
 ## Capture the typing demo
 

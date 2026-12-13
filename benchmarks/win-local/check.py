@@ -118,11 +118,19 @@ def query(proc, pcm):
     return answer.decode("utf-8").strip()
 
 
-def measure(folder, corpus):
-    clips = json.loads((corpus / "manifest.json").read_text())["clips"]
-    check(len(clips) == 16 and len(set(c["id"] for c in clips)) == 16, "Wrong speech split")
+def measure(folder, corpus, worker=None, report=None):
+    data = json.loads((corpus / "manifest.json").read_text())
+    clips = data["clips"]
+    holdout = data.get("split") == "holdout"
+    check(holdout == (report is not None), "Unexpected split for this check")
+    if holdout:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from holdout_check import validate_manifest
+        validate_manifest(data)
+    check(len(clips) == len(set(c["id"] for c in clips)) == (24 if holdout else 16), "Wrong speech split")
     start = now()
-    proc = sp.Popen([folder/"ProseDecoder.exe", "--local-pcm"], cwd=folder, stdin=sp.PIPE, stdout=sp.PIPE)
+    exe = worker or (folder/"ProseDecoder.exe")
+    proc = sp.Popen([exe, "--local-pcm"], cwd=folder, stdin=sp.PIPE, stdout=sp.PIPE)
     try:
         check(proc.stdout.read(4) == struct.pack("<i", 0x50525331), "No ready marker")
         setup = round((now()-start)*1000)
@@ -150,15 +158,33 @@ def measure(folder, corpus):
             proc.wait(timeout=5)
     times = sorted(r["ms"] for r in rows)
     totals = {key: sum(r[key] for r in rows) for key in ("errors","words","swapped","missing")}
-    check(totals["words"] == 167, "Incomplete corpus")
-    print(json.dumps(dict(setupMs=setup,p50=median(times),p95=times[math.ceil(.95*len(times))-1],
-                          totals=totals,rows=rows)))
+    check(totals["words"] == (247 if holdout else 167), "Incomplete corpus")
+    check(all(not r["missing"] or r["errors"] == r["words"] for r in rows), "Missing take not scored")
+    record = dict(setupMs=setup,p50=median(times),p95=times[math.ceil(.95*len(times))-1],
+                  totals=totals,rows=rows,commit=os.environ["GITHUB_SHA"],run=os.environ["GITHUB_RUN_ID"],
+                  source="EdAcc, Sanabria et al., https://doi.org/10.7488/ds/7914 CC BY-SA 4.0",
+                  split="holdout" if holdout else "development",engine="Parakeet TDT v3 INT8",
+                  exact=sum(r["errors"] == 0 for r in rows),decoderSha256=sha256(exe.read_bytes()).hexdigest(),
+                  scope="Whole PCM clip to words through the packaged CPU worker. No mic, UI or insertion time.")
+    if report:
+        for name in ("faster","slower","withoutFlaggedReference"):
+            group = [r for r in rows if (r["id"] != "edacc_01_00648" if name == "withoutFlaggedReference" else r["pace"] == name)]
+            record[name] = {key:sum(r[key] for r in group) for key in ("errors","words","missing")}
+        report.write_text(json.dumps(record,indent=2)+"\n")
+    print(json.dumps(record))
     check(totals["missing"] == 0 and totals["errors"] < totals["swapped"], "Missing or unaligned finals")
 
 
 if __name__ == "__main__":
     check(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and os.environ.get("RUNNER_OS") == "Windows",
           "Use a temporary hosted Windows machine")
+    if len(sys.argv) == 3 and sys.argv[1] == "--holdout":
+        root = Path(os.environ["RUNNER_TEMP"])
+        package = Path(__file__).resolve().parents[2]/"windows/out"
+        check(Path(sys.argv[2]).resolve() == (root/"edacc-holdout").resolve(), "Not the disposable corpus")
+        measure(root/"prose-parakeet-v3-int8", Path(sys.argv[2]), package/"decoder/ProseDecoder.exe",
+                package/"evidence/heldout-windows.json")
+        sys.exit(0)
     if len(sys.argv) == 3 and sys.argv[1] == "--package":
         dest = Path(sys.argv[2])
         check(dest.resolve() == Path(__file__).resolve().parents[2]/"windows/out/decoder",

@@ -19,7 +19,7 @@ namespace ProseWindows
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            if (args.Length == 1 && (args[0] == "--test" || args[0] == "--demo" ||
+            if (args.Length == 1 && (args[0] == "--test" || args[0] == "--demo" || args[0] == "--spoken" ||
                 args[0] == "--accent" || args[0] == "--accent-whisper" ||
                 args[0] == "--accent-parakeet" || args[0] == "--accent-all"))
             {
@@ -31,15 +31,16 @@ namespace ProseWindows
                     if (args[0].StartsWith("--accent", StringComparison.Ordinal))
                         return AccentBench.Run(args[0] == "--accent-whisper" || args[0] == "--accent-all",
                             args[0] == "--accent-parakeet" || args[0] == "--accent-all");
-                    return args[0] == "--test" ? WindowChecks.Run() : Demo.Run();
+                    return args[0] == "--test" ? WindowChecks.Run() : Demo.Run(args[0] == "--spoken");
                 }
                 finally { Application.RemoveMessageFilter(filter); }
             }
             using (Workspace workspace = new Workspace())
             {
-                workspace.Open(0);
+                Writer initial = workspace.Open(0);
+                initial.BeginInvoke((Action)delegate { workspace.PrepareSelectedSpeech(initial); });
                 try { Application.Run(workspace); }
-                finally { Parakeet.Release(); LocalModel.Release(); }
+                finally { workspace.CancelPreparation(); Parakeet.Release(); LocalModel.Release(); }
             }
             return 0;
         }
@@ -48,7 +49,7 @@ namespace ProseWindows
     internal enum SpeechChoice { Windows, Whisper, Parakeet }
 
     // Each context owns an independent top-level window and its own in-memory draft.
-    internal sealed class Workspace : ApplicationContext
+    internal sealed partial class Workspace : ApplicationContext
     {
         private readonly Dictionary<int, Writer> open = new Dictionary<int, Writer>();
 
@@ -58,6 +59,7 @@ namespace ProseWindows
         internal void SetChoice(SpeechChoice choice)
         {
             if (Program.IsFixture) throw new InvalidOperationException("Fixture selection must not be persisted.");
+            CancelPreparation();
             if (choice == SpeechChoice.Parakeet)
             {
                 Parakeet.Choose(true);
@@ -100,7 +102,7 @@ namespace ProseWindows
                 window.FormClosed += delegate
                 {
                     open.Remove(kind);
-                    if (open.Count == 0) ExitThread();
+                    if (open.Count == 0) { CancelPreparation(); ExitThread(); }
                 };
                 window.Show();
             }
@@ -274,7 +276,8 @@ namespace ProseWindows
                 Surface.Height = Math.Max(604, ClientSize.Height);
             };
 
-            AddLabel("Prose", 28, 13, 148, 43, 28, Ink, true);
+            SetUpMark();
+            AddLabel("Prose", 71, 13, 148, 43, 28, Ink, true);
             speechLabel = AddLabel(workspace.Demonstrating ? "WINDOWS     /     SYNTHETIC TYPING" : "WINDOWS     /     LOCAL",
                 31, 58, 223, 19, 12, Muted, true);
             Command("Speech   F4", 259, 26, 112, OpenSpeechOptions, false).Anchor =
@@ -472,6 +475,7 @@ namespace ProseWindows
 
         private void RefreshInsert()
         {
+            ink.RefreshState();
             insert.Enabled = HasTarget && !Busy && !String.IsNullOrWhiteSpace(Review.Text);
         }
 
@@ -486,11 +490,13 @@ namespace ProseWindows
 
         private void Release()
         {
+            bool canceledStartup = workspace.CancelPreparation();
             StopSpeech(true);
             bound = null;
             Spot.Text = "Type, paste or dictate";
             RefreshInsert();
-            Say("Target released. Your writing stays here until you close the window.", false);
+            Say(canceledStartup ? "Startup canceled. F8 will load Parakeet on demand." :
+                "Target released. Your writing stays here until you close the window.", false);
         }
 
         private void Pin()
@@ -652,6 +658,7 @@ namespace ProseWindows
 
 #if LOCAL_SPEECH
         private SpeechRecognitionEngine engine;
+        private volatile int speechLevel;
         private bool finishing;
         internal bool Listening { get { return engine != null; } }
         internal string RecognitionState { get; private set; }
@@ -684,6 +691,11 @@ namespace ProseWindows
             engine = new SpeechRecognitionEngine(selected);
             engine.LoadGrammar(new DictationGrammar());
             bindInput(engine);
+            speechLevel = 0;
+            engine.AudioLevelUpdated += delegate(object source, AudioLevelUpdatedEventArgs update)
+            {
+                if (source == engine) speechLevel = update.AudioLevel;
+            };
             engine.RecognizeCompleted += SpeechFinished;
             RecognitionState = "listening";
             engine.RecognizeAsync(RecognizeMode.Single);

@@ -194,6 +194,14 @@ namespace ProseWindows
             Check(workspace.ActiveSpeech == SpeechChoice.Whisper, "Setup | Fixture selects Whisper in memory");
             workspace.SetFixtureChoice(SpeechChoice.Parakeet);
             Check(workspace.ActiveSpeech == SpeechChoice.Parakeet, "Setup | Fixture selects Parakeet in memory");
+            workspace.PrepareSelectedSpeech(message);
+            Check(!workspace.CancelPreparation(), "Setup | Fixture mode never preloads on launch");
+            Check(Demo.MatchesSpokenPhrase("I might be free Friday after 6.") &&
+                !Demo.MatchesSpokenPhrase("I will be free Friday after 6.") &&
+                !Demo.MatchesSpokenPhrase("I might be free Thursday after 6.") &&
+                !Demo.MatchesSpokenPhrase("I might be free Friday after 7.") &&
+                !Demo.MatchesSpokenPhrase("I might not be free Friday after six."),
+                "Speech | Require the hedge, negation, day and time to agree before demo approval");
             workspace.SetFixtureChoice(SpeechChoice.Windows);
         }
 

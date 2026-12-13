@@ -15,6 +15,12 @@ import imageio_ffmpeg
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageStat
 
 TITLES = {
+    "voice-target": "Start a local take in this field",
+    "voice-speaking": "A synthetic voice supplies the audio",
+    "voice-decoding": "Parakeet checks the full recording",
+    "voice-review": "Read the transcript before inserting",
+    "voice-approved": "Insert only after approval",
+    "voice-undo": "Undo restores the original",
     "message-selection": "Select a sentence in a message",
     "message-target": "Keep the selection while you write",
     "message-typing": "The draft stays separate",
@@ -150,7 +156,7 @@ def render(src, target):
                                           fill="#1D2949",anchor="mm")
                 if scene not in scenes:
                     scenes[scene] = i
-                if (scene not in saved and scene in ("inserted","applied","deadline","message-inserted","email-refused","finish")):
+                if (scene not in saved and scene in ("inserted","applied","deadline","message-inserted","email-refused","finish","voice-review","voice-approved")):
                     out.save(target.with_name(target.stem+"-"+scene+".png"))
                     saved.add(scene)
                 raw = out.tobytes()

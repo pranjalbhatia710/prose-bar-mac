@@ -7,6 +7,50 @@ using System.Windows.Forms;
 
 namespace ProseWindows
 {
+    internal sealed partial class Workspace
+    {
+        private CancellationTokenSource preparation;
+
+        internal bool CancelPreparation()
+        {
+            CancellationTokenSource pending = preparation;
+            if (pending == null) return false;
+            preparation = null;
+            pending.Cancel();
+            return true;
+        }
+
+        // Startup never installs, repairs, contacts a download host or opens an audio device.
+        internal async void PrepareSelectedSpeech(Writer initial)
+        {
+            if (Program.IsFixture || preparation != null || ActiveSpeech != SpeechChoice.Parakeet ||
+                !Parakeet.Selected || !Parakeet.IsInstalled || initial.IsDisposed) return;
+            using (CancellationTokenSource pending = new CancellationTokenSource(45000))
+            {
+                preparation = pending;
+                const string loading = "Loading Parakeet on this PC. F8 can start a take now. Esc cancels startup.";
+                initial.Status.Text = loading;
+                bool ready = false;
+                try
+                {
+                    await Task.Run(() => Parakeet.Prepare(pending.Token));
+                    ready = !pending.IsCancellationRequested;
+                }
+                catch (Exception) { /* Typing remains available after a canceled or failed load. */ }
+                finally
+                {
+                    if (preparation == pending)
+                    {
+                        preparation = null;
+                        if (!initial.IsDisposed && initial.Status.Text == loading)
+                            initial.Status.Text = ready ? "Parakeet is ready. F8 starts and stops dictation." :
+                                "Could not preload Parakeet. Press F4 to check its files or choose another engine.";
+                    }
+                }
+            }
+        }
+    }
+
     internal sealed class SpeechOptions : Form
     {
         private readonly Workspace workspace;
@@ -220,6 +264,8 @@ namespace ProseWindows
         {
             if (Program.IsFixture) return;
             if (Busy) { Say("Finish this take first, or press Esc to cancel.", true); return; }
+            if (workspace.CancelPreparation())
+                Say("Startup canceled. F8 will load the selected engine on demand.", false);
             using (SpeechOptions options = new SpeechOptions(workspace)) options.ShowDialog(this);
         }
 
