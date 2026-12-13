@@ -81,6 +81,8 @@ import Darwin
                 if let region = Range(range, in: value) { fragment = String(value[region]) }
             }
         case .reset: reset()
+        case .activateContext:
+            if let index = focused { views[index].inputContext?.activate() }
         case .focusSecond: focus(1)
         case .selectSun: views[0].setSelectedRange(Sample.sun)
         case .undo: views[0].undoManager?.undo()

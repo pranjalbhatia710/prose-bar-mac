@@ -12,7 +12,7 @@ enum Sample {
 
 enum Request: Codable, Equatable {
     case inspect, metadata, length, substring(NSRange)
-    case reset, focusSecond, selectSun, undo
+    case reset, focusSecond, selectSun, undo, activateContext
     case insert(String, NSRange, switchOnDelivery: Bool)
 }
 

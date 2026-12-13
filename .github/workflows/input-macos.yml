@@ -1,0 +1,16 @@
+name: Probe real input-method availability
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  input:
+    if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
+    runs-on: macos-15
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Use normal keyboard APIs in the disposable runner session
+        run: bash mac/tests/system/probe.sh
