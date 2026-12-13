@@ -27,3 +27,6 @@ if [[ -d 'mac/build/Prose Bar.app' ]]; then
 fi
 echo 'PASS  Mounted read-only disk image, verified both signatures.'
 "$app/Contents/MacOS/ProseInstaller" --check
+if [[ "${1:-}" = --host-check && "${RUNNER_ENVIRONMENT:-}" = github-hosted ]]; then
+    "$app/Contents/MacOS/ProseInstaller" --host-check
+fi

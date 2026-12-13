@@ -362,6 +362,19 @@ final class BarPanel: NSPanel {
         item.menu = menu
         if !UserDefaults.standard.bool(forKey:"ProseSetupComplete") || CommandLine.arguments.contains("--setup") {
             setup()
+            // The hosted installer test launches the actual installed app.
+            // Return a readiness receipt containing no documents or identifiers.
+            if let i = CommandLine.arguments.firstIndex(of:"--verify-window"),
+               CommandLine.arguments.contains("--setup"), i + 1 < CommandLine.arguments.count,
+               let uuid = UUID(uuidString:CommandLine.arguments[i+1]) {
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.65) { [weak self] in
+                    guard let self, self.inputServer != nil, self.welcome != nil,
+                          NSApp.windows.contains(where:{ $0.isVisible && $0.title == "Set up Prose" }) else { return }
+                    let url = FileManager.default.temporaryDirectory.appendingPathComponent("prose-ci-"+uuid.uuidString)
+                    let status = "setup visible, server ready, " + (self.hotKey == nil ? "shortcut busy" : "shortcut registered")
+                    try? Data(status.utf8).write(to:url,options:.withoutOverwriting)
+                }
+            }
         } else {
             if state.streaming { Task { try? await SpeechModel.shared.prepare() } }
             show()
@@ -624,16 +637,23 @@ final class BarPanel: NSPanel {
 @main
 enum ProseBar {
     @MainActor static func main() {
-        if CommandLine.arguments.contains("--pad-check") {
+        if CommandLine.arguments.contains("--pad-check") || CommandLine.arguments.contains("--record-check") {
+            let record = CommandLine.arguments.contains("--record-check")
+            if record {
+                guard ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted" else { exit(2) }
+                SpeechModel.shared.configure(precision:ProcessInfo.processInfo.environment["PROSE_PRECISION"] == "1")
+            }
             let app = ProseApplication.shared
             app.setActivationPolicy(.regular)
             DispatchQueue.main.async {
                 Task { @MainActor in
-                    let ok = await PadCheck.run()
+                    let ok: Bool
+                    if record { ok = await FilmCheck.run() } else { ok = await PadCheck.run() }
+                    if ok { print("PASS  Window check complete") }
                     exit(ok ? 0 : 1)
                 }
             }
-            DispatchQueue.global().asyncAfter(deadline:.now()+45) { exit(2) }
+            DispatchQueue.global().asyncAfter(deadline:.now()+(record ? 210 : 45)) { exit(2) }
             app.run()
             return
         }

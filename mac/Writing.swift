@@ -162,6 +162,7 @@ enum Channel: String, CaseIterable {
             && UserDefaults.standard.bool(forKey:"EditDictationWithProse")
     }
     @Published private(set) var destination: Insertion?
+    private var fromPad = false
     private var capturedCaret: NSRect?
     private var lostCaret = false
     @Published var ink: InkLine?
@@ -296,6 +297,7 @@ enum Channel: String, CaseIterable {
         ink = nil
         hasRawSpeech = false
         countedVoice.removeAll()
+        fromPad = false
         copiedAndHidden = false
         timer?.invalidate()
         timer = nil
@@ -319,7 +321,8 @@ enum Channel: String, CaseIterable {
         hidePanel?()
     }
 
-    func begin(typing: Bool = false, compact: Bool = false) {
+    func begin(typing: Bool = false, compact: Bool = false,
+               fixture: ((StreamingSpeech.Audio.Continuation)->Void)? = nil) {
         guard canBegin else { return }
         reset()
         let host = NSWorkspace.shared.frontmostApplication
@@ -336,6 +339,7 @@ enum Channel: String, CaseIterable {
         }
         let pad = ProsePad.shared
         if pad.state === self, pad.window?.isKeyWindow == true {
+            fromPad = true
             chooseApp("local.fieldnotes.inputmethod.ProseBar",name:"Prose Pad")
             channel = pad.style
             pad.beginListening()
@@ -361,7 +365,7 @@ enum Channel: String, CaseIterable {
         timer = clock
         RunLoop.main.add(clock, forMode: .common)
         mic.start(vocabulary:streaming ? [] : Vocabulary.load(for:appID), modern:modernSpeech,
-                  streaming:streaming, partial: { [weak self] words in
+                  streaming:streaming, fixture:fixture, partial: { [weak self] words in
             guard let self, self.generation == run, self.recording else { return }
             if !words.isEmpty { self.metrics.partial() }
             self.original = words
@@ -443,7 +447,8 @@ enum Channel: String, CaseIterable {
     func regenerate() {
         message = ""
         fromAPI = false
-        (proposal, warning) = rules.review(original, channel: channel.rawValue, proposal: nil,voice:voiceCard.tokens)
+        let style = fromPad && voiceCard.styles.allSatisfy({ $0 == 0 }) ? channel.practiceStyle : voiceCard.tokens
+        (proposal, warning) = rules.review(original, channel: channel.rawValue, proposal: nil,voice:style)
     }
     func keep() {
         let scope = appID + "/" + channel.rawValue
@@ -651,6 +656,7 @@ enum Channel: String, CaseIterable {
             metrics.delivered(inserted:true)
             copiedAndHidden = true
             message = "Inserted in \(target.label)."
+            if fromPad { ProsePad.shared.didTransfer("Inserted.") }
             hidePanel?()
             if let liveLine, let showInk {
                 showInk(target, liveLine, original, text)
@@ -680,6 +686,7 @@ enum Channel: String, CaseIterable {
         destination = nil
         metrics.delivered(inserted:false)
         message = "Copied. Paste with ⌘V."
+        if fromPad { ProsePad.shared.didTransfer("Copied. Paste with ⌘V.") }
         hidePanel?()
         receipt?("Copied · paste with ⌘V")
     }

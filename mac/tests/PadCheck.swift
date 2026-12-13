@@ -8,7 +8,14 @@ import AppKit
     static func wait(_ seconds:Double) async throws { try await Task.sleep(for:.seconds(seconds)) }
 
     static func ready(_ pad:ProsePad) async throws {
-        for _ in 0..<45 {
+        for tick in 0..<80 {
+            if tick == 3 || tick == 35 {
+                // A shell-launched UIElement may still be activating when
+                // makeKeyAndOrderFront returns, especially on a hosted desktop.
+                NSApp.activate()
+                pad.window?.makeKeyAndOrderFront(nil)
+                pad.window?.contentView?.layoutSubtreeIfNeeded()
+            }
             if pad.window?.isKeyWindow == true, pad.field.window === pad.window {
                 pad.window?.makeFirstResponder(pad.field)
                 guard pad.editor?.snapshot() != nil else { throw Failure("Pad has no editable native field") }
@@ -16,6 +23,8 @@ import AppKit
             }
             try await wait(0.05)
         }
+        print("Pad activation",NSApp.isActive,"visible",pad.window?.isVisible == true,
+              "key",pad.window?.isKeyWindow == true,"attached",pad.field.window === pad.window)
         throw Failure("Pad did not become key")
     }
 

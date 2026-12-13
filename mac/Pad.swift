@@ -19,7 +19,12 @@ extension Channel {
     static let example = "i just wanted to let you know that i will send the revised drawings by noon on Tuesday"
     private let rules = LocalRules()
     private(set) var window: NSWindow?
-    private(set) var editor: NativeEditor?
+    private var boundEditor:NativeEditor?
+    var editor:NativeEditor? {
+        guard let window, field.window === window else { return nil }
+        if boundEditor == nil { boundEditor = NativeEditor(field) }
+        return boundEditor
+    }
     let field = NSTextView(frame:NSRect(x:0,y:0,width:560,height:150))
     private(set) var scroll = NSScrollView()
     @Published private(set) var style = Channel.messages
@@ -83,7 +88,7 @@ extension Channel {
         window?.makeKeyAndOrderFront(nil)
         window?.contentView?.layoutSubtreeIfNeeded()
         if preview == nil { window?.makeFirstResponder(field) }
-        if editor == nil, field.window != nil { editor = NativeEditor(field) }
+        _ = editor
     }
 
     func windowWillClose(_ notification:Notification) {
@@ -113,6 +118,16 @@ extension Channel {
               let state, state.canBegin, window?.makeFirstResponder(field) == true else { return }
         notice = ""
         state.begin()
+    }
+
+    func textViewDidChangeSelection(_ notification:Notification) {
+        // Stop displaying provisional text as soon as this caret moves.
+        // The original editor ticket independently rejects the actual write.
+        if live && liveLine != nil { liveLine = nil }
+    }
+
+    func windowDidResignKey(_ notification:Notification) {
+        if liveLine != nil { liveLine = nil }
     }
 
     static func capture() -> Insertion? {
@@ -146,6 +161,11 @@ extension Channel {
     func endListening() {
         if live { live = false }
         if liveLine != nil { liveLine = nil }
+    }
+
+    func didTransfer(_ result:String) {
+        guard window?.isKeyWindow == true, preview == nil else { return }
+        notice = result
     }
 
     // The Pad knows the real bounds of its own editor. Render the preview at

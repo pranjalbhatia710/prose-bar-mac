@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage the fixed EdAcc test clips only in a disposable hosted macOS runner."""
+"""Stage the same fixed EdAcc clips on disposable hosted Mac and Windows runners."""
 
 import hashlib
 import json
@@ -9,6 +9,7 @@ import re
 import signal
 import sys
 import tempfile
+import time
 from urllib.request import urlopen
 
 # EdAcc, Sanabria et al., University of Edinburgh, CC BY-SA 4.0.
@@ -53,7 +54,12 @@ WAV = {
 }
 
 
+DEADLINE = time.monotonic() + 90
+
+
 def fetch(relative_path, digest, ceiling):
+    if time.monotonic() >= DEADLINE:
+        raise TimeoutError("The fixture staging time limit was reached")
     with urlopen(BASE + "/" + relative_path, timeout=12) as response:
         if not response.geturl().startswith("https://") or response.status != 200:
             raise ValueError("Unexpected response")
@@ -106,19 +112,21 @@ def main():
     env = os.environ
     if (len(sys.argv) != 2 or env.get("GITHUB_ACTIONS") != "true"
             or env.get("RUNNER_ENVIRONMENT") != "github-hosted"
-            or env.get("RUNNER_OS") != "macOS" or not env.get("RUNNER_TEMP")):
-        sys.exit("Use a disposable GitHub-hosted macOS runner and a new directory under RUNNER_TEMP.")
+            or env.get("RUNNER_OS") not in ("macOS", "Windows") or not env.get("RUNNER_TEMP")):
+        sys.exit("Use a disposable hosted Mac or Windows runner and a new directory under RUNNER_TEMP.")
     dest = Path(sys.argv[1])
     root = Path(env["RUNNER_TEMP"]).resolve()
     if not dest.is_absolute() or dest.parent.resolve() != root or dest.exists() or dest.is_symlink():
         sys.exit("Expected a fresh directory immediately inside RUNNER_TEMP.")
-    signal.alarm(90)
+    if hasattr(signal, "alarm"):
+        signal.alarm(90)
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         stage = Path(tmp) / "edacc"
         stage.mkdir(mode=0o700)
         prepare(stage)
         stage.rename(dest)
-    signal.alarm(0)
+    if hasattr(signal, "alarm"):
+        signal.alarm(0)
     print("EdAcc test subset ready. 16 public clips, 8 pairs, 167 reference words.")
 
 

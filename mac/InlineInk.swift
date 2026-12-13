@@ -213,7 +213,9 @@ struct InkPreview {
     let anchor: NSRect?
     let lines: Int
     static let width: CGFloat = 424
-    static let sweepSeconds = 0.74
+    // One short edit should settle quickly. Longer drafts take at most
+    // 620 ms, independent of scroll length or the number of changed words.
+    var sweepSeconds:Double { min(0.62,0.36 + 0.058*Double(lines)) }
     var textHeight: CGFloat { CGFloat(lines)*23 + 4 }
     var height: CGFloat { textHeight + 66 }
 
@@ -316,7 +318,7 @@ struct InkReview: View {
     var body: some View {
         TimelineView(.animation(minimumInterval:1.0/120,paused:still || finished)) { _ in
             let elapsed = ProcessInfo.processInfo.systemUptime-start
-            let t = still || finished ? 1 : min(1,max(0,elapsed/InkPreview.sweepSeconds))
+            let t = still || finished ? 1 : min(1,max(0,elapsed/item.sweepSeconds))
             let lanes = min(item.lines,3)
             let tint = inkTint(scheme)
             VStack(spacing:0) {
@@ -370,7 +372,7 @@ struct InkReview: View {
         }
         .task {
             guard !still else { return }
-            try? await Task.sleep(for:.milliseconds(760))
+            try? await Task.sleep(for:.seconds(item.sweepSeconds))
             if !Task.isCancelled { finished = true }
         }
     }

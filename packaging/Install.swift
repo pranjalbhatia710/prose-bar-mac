@@ -100,6 +100,27 @@ struct Installation {
     private var methods: URL { library.appendingPathComponent("Input Methods", isDirectory: true) }
     var target: URL { methods.appendingPathComponent(Payload.name, isDirectory: true) }
 
+    // A user-requested shortcut follows the stable installation path across
+    // upgrades. Never move the registered app or replace an existing item.
+    func addShortcut() throws -> URL {
+        _ = try Payload.verify(target,pinned:true)
+        let dir = library.deletingLastPathComponent().appendingPathComponent("Applications",isDirectory:true)
+        let files = FileManager.default
+        if try Payload.metadata(dir) == nil {
+            try files.createDirectory(at:dir,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        }
+        _ = try Payload.folder(dir)
+        let link = dir.appendingPathComponent(Payload.name)
+        if try Payload.metadata(link) != nil {
+            guard (try? files.destinationOfSymbolicLink(atPath:link.path)) == target.path else {
+                throw InstallError("Your Applications folder already has an item named Prose Bar. It was left alone.")
+            }
+        } else {
+            try files.createSymbolicLink(atPath:link.path,withDestinationPath:target.path)
+        }
+        return link
+    }
+
     static func currentUser() -> Installation {
         Installation(library: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library"),
                      running: {

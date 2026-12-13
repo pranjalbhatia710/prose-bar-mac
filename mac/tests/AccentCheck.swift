@@ -126,7 +126,7 @@ import Foundation
                 let deadline = origin + Double(frames) / 16_000
                 let delay = deadline - AccentCheck.now
                 if delay > 0 {
-                    do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                    do { try await Task.sleep(for: .seconds(delay), tolerance:.milliseconds(1)) } catch { return }
                 }
                 guard !Task.isCancelled, result != nil else { return }
                 maxLagMs = max(maxLagMs, (AccentCheck.now - deadline) * 1000)

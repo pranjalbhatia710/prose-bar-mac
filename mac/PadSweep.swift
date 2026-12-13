@@ -62,7 +62,7 @@ struct PadSweep: View {
         ScrollView {
             TimelineView(.animation(minimumInterval:1/120,paused:reduceMotion || complete)) { _ in
                 let elapsed = ProcessInfo.processInfo.systemUptime - start
-                let t = reduceMotion || complete ? 1 : min(1,elapsed/InkPreview.sweepSeconds)
+                let t = reduceMotion || complete ? 1 : min(1,elapsed/item.sweepSeconds)
                 let color = inkTint(scheme)
                 ZStack(alignment:.topLeading) {
                     if t < 1 {
@@ -85,7 +85,7 @@ struct PadSweep: View {
         }
         .task {
             if !reduceMotion {
-                do { try await Task.sleep(for:.seconds(InkPreview.sweepSeconds)) }
+                do { try await Task.sleep(for:.seconds(item.sweepSeconds)) }
                 catch { return }
             }
             if !Task.isCancelled { complete = true; finished() }

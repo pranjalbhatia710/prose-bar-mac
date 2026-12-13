@@ -88,8 +88,12 @@ import Foundation
         return try Fixture(id: id, reference: text, rate: nil, buffers: [pcm])
     }
 
-    private static func synthesize(rate: Float, id: String) async throws -> Fixture {
-        let text = "I might be free on Friday after six"
+    static func packets(for text:String, rate:Float = 0.48) async throws -> [AVAudioPCMBuffer] {
+        try await synthesize(rate:rate,id:"demo",text:text).packets
+    }
+
+    private static func synthesize(rate: Float, id: String,
+                                   text:String = "I might be free on Friday after six") async throws -> Fixture {
         guard let voice = AVSpeechSynthesisVoice(language: "en-US") else { throw Problem.speechSynthesis }
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
@@ -200,7 +204,7 @@ import Foundation
                 let deadline = origin + Double(frames) / fixture.info.sampleRateHz
                 let remaining = deadline - SpeedCheck.now
                 if remaining > 0 {
-                    do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+                    do { try await Task.sleep(for: .seconds(remaining), tolerance:.milliseconds(1)) } catch { return }
                 }
                 guard !Task.isCancelled, result != nil else { return }
                 sample.maxFeedLagMs = max(sample.maxFeedLagMs, (SpeedCheck.now - deadline) * 1000)

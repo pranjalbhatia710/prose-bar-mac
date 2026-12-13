@@ -1,13 +1,22 @@
 name: Prose Mac checks
 
-# Opt-in, bounded and public repositories only. No publishing or artifact uploads.
+# Manual, bounded and public only. A draft must already exist to stage assets.
 on:
   workflow_dispatch:
+    inputs:
+      record:
+        description: Capture the app-owned windows for review
+        type: boolean
+        default: false
+      stage:
+        description: Stage the verified disk image in the existing draft
+        type: boolean
+        default: false
 permissions:
-  contents: read
+  contents: write
 jobs:
   mac:
-    if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac'
+    if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -26,11 +35,11 @@ jobs:
         id: packaging
         run: |
           bash packaging/dmg.sh
-          bash packaging/verify-dmg.sh
+          bash packaging/verify-dmg.sh --host-check
       - name: Compare Messages and Email in a native Pad window, apply and undo
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
-        run: |
-          "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --pad-check
+        timeout-minutes: 2
+        run: bash mac/tests/native-window.sh --pad-check
       - name: Time cold and warm Parakeet decoding on paced speech at two rates
         if: ${{ !cancelled() && steps.packaging.outcome != 'skipped' }}
         id: speed
@@ -57,6 +66,33 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 3
         run: bash mac/tests/outside/run.sh
+      - name: Record native setup, two styles, speech, insertion and undo
+        if: ${{ !cancelled() && inputs.record && steps.compile.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          PROSE_PRECISION: '1'
+        run: bash mac/tests/native-window.sh --record-check
+      - name: Encode timestamped app views and verify video decoding
+        if: ${{ !cancelled() && inputs.record && steps.compile.outcome == 'success' }}
+        timeout-minutes: 6
+        run: |
+          python3 -m venv "$RUNNER_TEMP/film"
+          export PATH="$RUNNER_TEMP/film/bin:$PATH"
+          python -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0 Pillow==12.1.1
+          rc=0
+          for name in speech styles setup; do
+            python capture/encode.py "$RUNNER_TEMP/native-films/$name" "dist/Prose-$name.mp4" || rc=1
+          done
+          exit "$rc"
+      - name: Stage app-only footage for visual review
+        if: ${{ !cancelled() && inputs.record && hashFiles('dist/Prose-*.mp4') != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          shopt -s nullglob
+          gh release upload v0.6.0 dist/Prose-*.mp4 dist/Prose-*.png dist/Prose-*.json --clobber
       - name: Compare the same 16 real speech clips across two local models
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         timeout-minutes: 7
@@ -71,4 +107,16 @@ jobs:
             "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --accent-check || rc=1
             if [[ -s "$PROSE_ACCENT_REPORT" ]]; then cat "$PROSE_ACCENT_REPORT"; fi
           done
+          python3 benchmarks/compare.py dist
           exit "$rc"
+      - name: Stage a disk image from a successful run for review
+        if: ${{ success() && inputs.stage }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          cd dist
+          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          shasum -a 256 -c Prose-Bar.dmg.sha256
+          printf '%s\n' "$GITHUB_SHA" > build-commit.txt
+          gh release upload v0.6.0 Prose-Bar.dmg Prose-Bar.dmg.sha256 build-commit.txt Speech-Results.json speed.json precision.json edacc-0.json edacc-1.json --clobber

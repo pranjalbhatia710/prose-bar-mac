@@ -3,9 +3,19 @@ import SwiftUI
 
 @main enum Installer {
     @MainActor static func main() {
-        if CommandLine.arguments.contains("--check") {
+        if CommandLine.arguments.contains("--check") || CommandLine.arguments.contains("--host-check") {
+            let hosted = CommandLine.arguments.contains("--host-check")
+            if hosted {
+                let app = NSApplication.shared
+                app.setActivationPolicy(.accessory)
+                app.finishLaunching()
+            }
             Task { @MainActor in
-                do { try await InstallerCheck.run(); exit(0) }
+                do {
+                    if hosted { try await LaunchCheck.run() }
+                    else { try await InstallerCheck.run() }
+                    exit(0)
+                }
                 catch { fputs("FAIL  \(error.localizedDescription)\n", stderr); exit(1) }
             }
             RunLoop.main.run(until: Date().addingTimeInterval(120))
@@ -52,6 +62,7 @@ import SwiftUI
     @Published var failure = ""
     @Published var complete = false
     @Published var recovery: URL?
+    @Published var shortcut: URL?
     let installation = Installation.currentUser()
     var upgrading: Bool { FileManager.default.fileExists(atPath: installation.target.path) }
     let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
@@ -93,6 +104,20 @@ import SwiftUI
             }
             if state.complete {
                 Text("Continue in Set up Prose to choose a speech engine and try a sentence. You can eject the disk image after closing this window.")
+                HStack {
+                    Button(state.shortcut == nil ? "Add shortcut to My Applications" : "Show shortcut") {
+                        do {
+                            let link = try state.installation.addShortcut()
+                            state.shortcut = link
+                            state.failure = ""
+                            NSWorkspace.shared.activateFileViewerSelecting([link])
+                        } catch { state.failure = error.localizedDescription }
+                    }
+                    Button("Show installed app") {
+                        NSWorkspace.shared.activateFileViewerSelecting([state.installation.target])
+                    }
+                }
+                if !state.failure.isEmpty { Text(state.failure).font(.callout).foregroundStyle(.secondary) }
                 if let previous = state.recovery {
                     Button("Show the previous version in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([previous])

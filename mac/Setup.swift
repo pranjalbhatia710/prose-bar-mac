@@ -55,6 +55,7 @@ import SwiftUI
     @Published var listening = false
     @Published var finishing = false
     @Published var measured = ""
+    let meter = ProseMeter()
     private let audio = SpeechInput()
     private var timing = DictationMetrics()
     private var operation: Task<Void,Never>?
@@ -107,6 +108,7 @@ import SwiftUI
         if working { SpeechModel.shared.unload() }
         working = false
         audio.cancel()
+        meter.clear()
         listening = false
         finishing = false
         sample = ""
@@ -131,8 +133,9 @@ import SwiftUI
             guard let self, self.attempt == id else { return }
             self.sample = text
             if !text.isEmpty { self.timing.partial() }
-        }, level:{ [weak self] _ in
+        }, level:{ [weak self] value in
             guard let self, self.attempt == id, !self.finishing else { return }
+            self.meter.receive(value)
             if self.note != "Listening…" { self.note = "Listening…" }
         }, completion:{ [weak self] text,issue in
             guard let self, self.attempt == id else { return }
@@ -256,7 +259,7 @@ import SwiftUI
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             HStack {
-                ProseMark(size:32)
+                ProseMark(mode:wizard.listening ? .listening(wizard.meter) : .ready, size:32)
                 Text("Prose").font(.system(size:18,weight:.semibold))
                 Spacer()
                 Text("Step \(wizard.page+1) of 3").font(.callout).foregroundStyle(.secondary)

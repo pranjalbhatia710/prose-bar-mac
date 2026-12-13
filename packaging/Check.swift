@@ -66,6 +66,18 @@ import Foundation
         _ = try Payload.verify(target, pinned: true)
         print("PASS  Busy app refused, original inode restored on both failures, upgrade retained the prior app.")
 
+        let shortcut = try installer.addShortcut()
+        try require(try installer.addShortcut().path == shortcut.path, "Duplicate shortcut")
+        try require(shortcut.resolvingSymlinksInPath().path == target.resolvingSymlinksInPath().path, "Shortcut misdirected")
+        try files.removeItem(at:shortcut)
+        let existing = Data("existing".utf8)
+        try existing.write(to:shortcut)
+        var collision = false
+        do { _ = try installer.addShortcut() } catch { collision = true }
+        let after = try Data(contentsOf:shortcut)
+        try require(collision && after == existing, "Shortcut overwrote an existing app.")
+        print("PASS  Optional Applications shortcut resolved to this build. Existing item untouched.")
+
         // Corrupt only a disposable installed resource. An otherwise plausible
         // app with the right identifier must still fail the signature check.
         let rules = target.appendingPathComponent("Contents/Resources/rules.js")

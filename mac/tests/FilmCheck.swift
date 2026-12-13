@@ -1,0 +1,233 @@
+import AppKit
+import AVFoundation
+import SwiftUI
+
+// A recording of our own native content view. Never request system screen
+// recording permission, query another app or read the global pasteboard.
+@MainActor final class ViewRecorder {
+    struct Frame:Encodable { let file:String; let ms:Int; let scene:String }
+    struct Recording:Encodable {
+        let passed:Bool
+        let source:String
+        let label:String
+        let frames:[Frame]
+        let elapsedMs:Int
+    }
+    private let view:NSView
+    private let folder:URL
+    private let label:String
+    private var frames = [Frame]()
+    private var began = 0.0
+    private var lastData:Data?
+    private var lastFile = ""
+    private var task:Task<Void,Never>?
+    private var failure:Error?
+    var scene:String
+    var now:Double { ProcessInfo.processInfo.systemUptime }
+    init(window:NSWindow,root:URL,name:String,label:String,scene:String) throws {
+        guard let content = window.contentView else { throw PadCheck.Failure("No window content") }
+        view = content
+        folder = root.appendingPathComponent(name,isDirectory:true)
+        self.label = label
+        self.scene = scene
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+    }
+    func start() {
+        began = now
+        task = Task { @MainActor [weak self] in
+            var tick = 0
+            while let self, !Task.isCancelled {
+                do {
+                    guard self.now - self.began < 45 else { throw PadCheck.Failure("Recording timeout") }
+                    try autoreleasepool { try self.capture() }
+                    tick = max(tick+1,Int((self.now-self.began)*60)+1)
+                    try await Task.sleep(for:.seconds(max(0.001,self.began+Double(tick)/60-self.now)))
+                } catch {
+                    if !Task.isCancelled { self.failure = error }
+                    break
+                }
+            }
+        }
+    }
+    func cancel() { task?.cancel(); task = nil }
+    private func capture() throws {
+        let instant = Int(1000*(now-began))
+        view.layoutSubtreeIfNeeded()
+        view.displayIfNeeded()
+        let bounds = view.bounds
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in:bounds) else {
+            throw PadCheck.Failure("Could not allocate app image")
+        }
+        view.cacheDisplay(in:bounds,to:bitmap)
+        guard let png = bitmap.representation(using:.png,properties:[:]) else {
+            throw PadCheck.Failure("Could not serialize native window")
+        }
+        if lastData != png {
+            lastFile = String(format:"frame-%05d.png",frames.count)
+            try png.write(to:folder.appendingPathComponent(lastFile))
+            lastData = png
+        }
+        if frames.last?.file != lastFile || frames.last?.scene != scene {
+            frames.append(Frame(file:lastFile,ms:instant,scene:scene))
+        }
+    }
+    func finish() throws {
+        cancel()
+        if let failure { throw failure }
+        let report = Recording(passed:true,source:"Time-stamped AppKit content-view capture on a hosted Apple silicon Mac. Scripted controls. No microphone, user data, external editor, desktop capture or cloud inference.",
+                               label:label,frames:frames,elapsedMs:Int(1000*(now-began)))
+        try JSONEncoder().encode(report).write(to:folder.appendingPathComponent("frames.json"))
+        print("Recorded",folder.lastPathComponent,frames.count,"frame changes,",report.elapsedMs,"ms")
+    }
+}
+
+@MainActor enum FilmCheck {
+    private static func setup(_ model:BarState, _ root:URL) async throws {
+        let wizard = FirstRun(state:model)
+        wizard.precision = SpeechModel.shared.precision
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:596,height:504),
+                              styleMask:[.titled,.closable,.fullSizeContentView],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false
+        window.titlebarAppearsTransparent = true
+        window.contentView = NSHostingView(rootView:SetupView(wizard:wizard) { _ in })
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        try await PadCheck.wait(0.35)
+        let film = try ViewRecorder(window:window,root:root,name:"setup",label:"Setup walkthrough",scene:"setup")
+        film.start()
+        defer { film.cancel() }
+        try await PadCheck.wait(2.5)
+        wizard.page = 1
+        film.scene = "practice"
+        try await PadCheck.wait(2.1)
+        wizard.page = 2
+        film.scene = "finish"
+        try await PadCheck.wait(3.1)
+        try film.finish()
+    }
+
+    private static func styles(_ pad:ProsePad, _ root:URL) async throws {
+        guard let window = pad.window else { throw PadCheck.Failure("No editor") }
+        let film = try ViewRecorder(window:window,root:root,name:"styles",
+                                    label:"Local edits in Prose Pad",scene:"original")
+        film.start()
+        defer { film.cancel() }
+        try await PadCheck.styles(pad,scene:{ film.scene = $0 })
+        try film.finish()
+    }
+
+    private static func speak(_ pad:ProsePad, _ model:BarState, _ root:URL, _ board:NSPasteboard) async throws {
+        let phrase = "I might be free on Friday after six"
+        let packets = try await SpeedCheck.packets(for:phrase,rate:0.48)
+        try await SpeechModel.shared.prepare()
+        guard let window = pad.window else { throw PadCheck.Failure("No Pad destination") }
+        model.verbatim = true
+        model.streaming = true
+        model.capture = { ProsePad.capture() }
+        pad.select(.messages)
+        try await PadCheck.ready(pad)
+        let film = try ViewRecorder(window:window,root:root,name:"speech",
+                                    label:"Synthesized voice  /  local Parakeet",scene:"idle")
+        model.resized = { [weak model,weak pad] in
+            guard let model else { return }
+            pad?.layoutLive(model)
+        }
+        defer { film.cancel(); model.reset(); model.resized = nil }
+        film.start()
+        try await PadCheck.wait(0.85)
+        for move in [false,true] {
+            model.reset()
+            let initial = move ? "Friday or Tuesday?" : ""
+            if move {
+                pad.field.insertText(initial,replacementRange:NSRange(location:0,length:0))
+                pad.field.setSelectedRange(NSRange(location:initial.utf16.count,length:0))
+                try await PadCheck.wait(0.55)
+            }
+            board.clearContents()
+            guard board.setString("UNTOUCHED",forType:.string) else { throw PadCheck.Failure("No test pasteboard") }
+            film.scene = "listening"
+            var feeder:Task<Void,Never>?
+            defer { feeder?.cancel() }
+            var watchedInline = false
+            model.begin(fixture:{ sink in
+                feeder = Task { @MainActor in
+                    let start = ProcessInfo.processInfo.systemUptime
+                    var seconds = 0.0
+                    for (i,pcm) in packets.enumerated() {
+                        seconds += Double(pcm.frameLength)/pcm.format.sampleRate
+                        let wait = start + seconds - ProcessInfo.processInfo.systemUptime
+                        if wait > 0 {
+                            do { try await PadCheck.wait(wait) } catch { return }
+                        }
+                        if Task.isCancelled { return }
+                        StreamingSpeech.enqueue(pcm,sink)
+                        if let line = pad.liveLine, !line.text.isEmpty, model.stage == .listening {
+                            watchedInline = true
+                        }
+                        if move && i == packets.count*2/3 {
+                            pad.field.setSelectedRange(NSRange(location:0,length:6))
+                            film.scene = "moved"
+                        }
+                    }
+                    if !move { film.scene = "stopping" }
+                    model.finish()
+                }
+            })
+            guard model.destination != nil else { throw PadCheck.Failure("Pad not bound") }
+            for _ in 0..<480 {
+                if !model.recording { break }
+                try await PadCheck.wait(0.02)
+            }
+            let words = model.original
+            print("Synthetic demo","move",move,"partial visible",watchedInline,"final",words.debugDescription,model.message)
+            guard model.copiedAndHidden, !words.isEmpty else { throw PadCheck.Failure("Dictation did not finish") }
+            if !move {
+                guard watchedInline, pad.field.string == words,
+                      board.string(forType:.string) == "UNTOUCHED" else { throw PadCheck.Failure("Unverified inline insertion") }
+                film.scene = "inserted"
+                try await PadCheck.wait(1.4)
+                pad.undo()
+                guard pad.field.string.isEmpty else { throw PadCheck.Failure("Dictation Undo failed") }
+                film.scene = "undo"
+                try await PadCheck.wait(0.98)
+            } else {
+                guard pad.field.string == initial, board.string(forType:.string) == words,
+                      pad.field.selectedRange() == NSRange(location:0,length:6) else {
+                    throw PadCheck.Failure("Selection control was overwritten")
+                }
+                film.scene = "refused"
+                try await PadCheck.wait(1.75)
+            }
+        }
+        try film.finish()
+    }
+
+    static func run() async -> Bool {
+        let env = ProcessInfo.processInfo.environment
+        guard env["GITHUB_ACTIONS"] == "true", env["RUNNER_ENVIRONMENT"] == "github-hosted",
+              let tmp = env["RUNNER_TEMP"], tmp.hasPrefix("/") else { return false }
+        let root = URL(fileURLWithPath:tmp,isDirectory:true).appendingPathComponent("native-films",isDirectory:true)
+        NSApp.appearance = NSAppearance(named:.aqua)
+        NSApp.activate()
+        let board = NSPasteboard.withUniqueName()
+        let model = BarState(pasteboard:board)
+        let pad = ProsePad.shared
+        defer { pad.window?.close(); board.releaseGlobally() }
+        var okay = true
+        do { try await setup(model,root) }
+        catch { print("FAIL  Setup recording",error.localizedDescription); okay = false }
+        pad.show(state:model)
+        do {
+            try await PadCheck.ready(pad)
+            try await styles(pad,root)
+        } catch { print("FAIL  Style recording",error.localizedDescription); okay = false }
+        pad.window?.close()
+        pad.show(state:model)
+        do {
+            try await PadCheck.ready(pad)
+            try await speak(pad,model,root,board)
+        } catch { print("FAIL  Speech recording",error.localizedDescription); okay = false }
+        return okay
+    }
+}

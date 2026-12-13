@@ -107,6 +107,7 @@ import Foundation
     private var last = ""
     private var done: ((String,String?) -> Void)?
     private var timeout: Task<Void,Never>?
+    private var latencyActivity: NSObjectProtocol?
 
     // Audio tap memory can be reused by Core Audio as soon as the call returns.
     nonisolated static func enqueue(_ pcm:AVAudioPCMBuffer, _ sink:Audio.Continuation) {
@@ -165,7 +166,7 @@ import Foundation
                completion:@escaping (String,String?)->Void) {
         precondition(work == nil && !closed)
         done = completion
-        work = Task { @MainActor [weak self] in
+        work = Task(priority:.userInitiated) { @MainActor [weak self] in
             guard let self, !self.closed, !self.stopping, !Task.isCancelled else { return }
             do {
                 // Never open the mic while waiting for a cold model download.
@@ -178,9 +179,19 @@ import Foundation
                 decoder = engine
                 await engine.reset()
                 guard !closed, !stopping, !Task.isCancelled else { return }
+                // Keep the menu-bar process responsive only for this short
+                // recording. The activity ends on success, error or cancel.
+                latencyActivity = ProcessInfo.processInfo.beginActivity(
+                    options:[.userInitiatedAllowingIdleSystemSleep,.latencyCritical],
+                    reason:"Process live dictation")
                 started = true
                 if let fixture { fixture(input.continuation) }
                 else { try openMicrophone(); level(0) }
+                // The causal encoder needs left context. Without it a speaker
+                // who starts immediately can lose the first word. Warm only
+                // the streaming decoder while incoming microphone audio queues.
+                await engine.injectSilence(0.32)
+                try await engine.processBufferedAudio()
                 var nextMeter = DispatchTime.now()
                 let converter = pair.finalPass == nil ? nil : AudioConverter()
                 var take = [Float]()
@@ -206,26 +217,37 @@ import Foundation
                 }
                 try Task.checkCancellation()
                 guard !closed, stopping || fixture != nil else { throw Failure.interruption }
-                // Supply missing lookahead on Stop without keeping the mic
-                // open or sleeping. This work is included in measured latency.
-                await engine.injectSilence(0.32)
-                try await engine.processBufferedAudio()
-                var text = try await engine.finish().trimmingCharacters(in:.whitespacesAndNewlines)
-                await engine.reset()
                 try Task.checkCancellation()
+                let text:String
                 if let finalPass = pair.finalPass {
-                    guard !take.isEmpty, !text.isEmpty else { throw Failure.empty }
-                    last = text
+                    // A blank *partial* must not discard audio before the
+                    // independent model hears it. Reject empty/quiet takes
+                    // before inference, and never submit a partial as final.
+                    guard take.count >= 1600, take.contains(where:{ abs($0) > 0.002 }) else { throw Failure.empty }
+                    await engine.reset()
+                    try Task.checkCancellation()
                     var state = try TdtDecoderState(decoderLayers:await finalPass.decoderLayerCount)
                     let result = try await finalPass.transcribe(take,decoderState:&state)
                     try Task.checkCancellation()
                     text = result.text.trimmingCharacters(in:.whitespacesAndNewlines)
                     take.removeAll(keepingCapacity:false)
+                } else {
+                    // Supply missing lookahead without waiting for more
+                    // samples after Stop. Include the work in measured latency.
+                    await engine.injectSilence(0.32)
+                    try await engine.processBufferedAudio()
+                    text = try await engine.finish().trimmingCharacters(in:.whitespacesAndNewlines)
+                    await engine.reset()
                 }
+                try Task.checkCancellation()
                 guard !text.isEmpty else { throw Failure.empty }
                 complete(text,nil)
             } catch {
                 guard !closed else { return }
+                if fixture != nil && ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" {
+                    print("Fixture recognition failure",String(describing:type(of:error)),
+                          (error as? Failure).map { String(describing:$0) } ?? "decoder")
+                }
                 let message: String
                 switch error {
                 case Failure.device: message = "Check your microphone in Sound settings."
@@ -262,6 +284,10 @@ import Foundation
     private func complete(_ text:String,_ issue:String?) {
         guard !closed else { return }
         closed = true
+        if let latencyActivity {
+            ProcessInfo.processInfo.endActivity(latencyActivity)
+            self.latencyActivity = nil
+        }
         closeInput()
         timeout?.cancel()
         work?.cancel()

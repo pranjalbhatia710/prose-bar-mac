@@ -82,7 +82,9 @@ final class SpeechInput: NSObject, SFSpeechRecognizerDelegate {
         }
         return nil
     }
-    func start(vocabulary:[String] = [], modern:Bool = false, streaming:Bool = false, partial: @escaping (String) -> Void, level: @escaping (Double) -> Void,
+    func start(vocabulary:[String] = [], modern:Bool = false, streaming:Bool = false,
+               fixture: ((StreamingSpeech.Audio.Continuation)->Void)? = nil,
+               partial: @escaping (String) -> Void, level: @escaping (Double) -> Void,
                completion: @escaping (String, String?) -> Void) {
         cancel()
         let run = Run(partial, level, completion)
@@ -90,6 +92,15 @@ final class SpeechInput: NSObject, SFSpeechRecognizerDelegate {
         run.streaming = streaming
         run.vocabulary = vocabulary
         current = run
+        if let fixture {
+            // Pacing the disposable speech fixture must never open the microphone.
+            guard streaming else { complete("The local speech engine is required."); return }
+            DispatchQueue.main.async { [weak self,weak run] in
+                guard let self, let run, self.current === run else { return }
+                self.beginStream(run,fixture:fixture)
+            }
+            return
+        }
         if streaming {
             requestMicrophone(for:run)
             return
@@ -123,23 +134,27 @@ final class SpeechInput: NSObject, SFSpeechRecognizerDelegate {
                     return
                 }
                 if run.streaming {
-                    let stream = StreamingSpeech()
-                    run.modernCancel = { stream.cancel() }
-                    run.modernFinish = { stream.finish() }
-                    stream.start(partial:{ [weak self, weak run] words in
-                        guard let self, let run, self.current === run else { return }
-                        run.text = words
-                        run.partial(words)
-                    }, level:run.level, completion:{ [weak self, weak run] words, issue in
-                        guard let self, let run, self.current === run else { return }
-                        if !words.isEmpty { run.text = words }
-                        self.complete(issue ?? Self.finalIssue(text:words,failed:false))
-                    })
+                    self.beginStream(run)
                 } else {
                     self.capture(run)
                 }
             }
         }
+    }
+
+    @MainActor private func beginStream(_ run: Run, fixture: ((StreamingSpeech.Audio.Continuation)->Void)? = nil) {
+        let stream = StreamingSpeech()
+        run.modernCancel = { stream.cancel() }
+        run.modernFinish = { stream.finish() }
+        stream.start(partial:{ [weak self, weak run] words in
+            guard let self, let run, self.current === run else { return }
+            run.text = words
+            run.partial(words)
+        }, level:run.level, fixture:fixture, completion:{ [weak self, weak run] words, issue in
+            guard let self, let run, self.current === run else { return }
+            if !words.isEmpty { run.text = words }
+            self.complete(issue ?? Self.finalIssue(text:words,failed:false))
+        })
     }
 
     private func capture(_ run: Run) {
