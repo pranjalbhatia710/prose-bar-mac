@@ -7,15 +7,24 @@ jobs:
   windows:
     if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
     runs-on: windows-2025
-    timeout-minutes: 7
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
       - name: Compile Windows Forms and exercise native editor windows
         shell: pwsh
-        run: ./windows/build.ps1 -Test -Demo
+        run: |
+          $env:PROSE_ACCENT_DIR = Join-Path $env:RUNNER_TEMP 'prose-accents'
+          python benchmarks/fetch_accents.py $env:PROSE_ACCENT_DIR
+          if ($LASTEXITCODE -ne 0) { throw 'EdAcc fixture setup failed.' }
+          try {
+            ./windows/build.ps1 -Test -Demo -Accent -InstallWhisper
+          } finally {
+            Remove-Item -LiteralPath $env:PROSE_ACCENT_DIR -Recurse -Force
+          }
       - name: Encode timed app captures at 60 fps
+        if: ${{ !cancelled() && hashFiles('windows/out/demo/frames.json') != '' }}
         shell: pwsh
         run: |
           python -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0 Pillow==12.1.1
@@ -26,7 +35,7 @@ jobs:
         run: |
           Get-Content windows/out/evidence/results.json
           Set-Content -Path windows/out/evidence/source.txt -Value $env:GITHUB_SHA
-          Compress-Archive -Path windows/out/evidence/* -DestinationPath Windows-Checks.zip
+          Compress-Archive -Path windows/out/evidence/*.png,windows/out/evidence/*.json,windows/out/evidence/source.txt -DestinationPath Windows-Checks.zip
           if (Test-Path windows/out/ProseWindows.exe) {
             Compress-Archive -Path windows/out/README.md,windows/out/ProseWindows.exe -DestinationPath Prose-Windows-Lab.zip
           }

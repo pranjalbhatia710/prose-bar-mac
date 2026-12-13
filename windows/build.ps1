@@ -1,5 +1,6 @@
 [CmdletBinding()]
-param([switch] $Test, [switch] $Demo)
+param([switch] $Test, [switch] $Demo, [switch] $Accent, [switch] $InstallWhisper)
+if ($InstallWhisper -and !$Accent) { throw 'Use -InstallWhisper with -Accent only for the disposable runner benchmark.' }
 $ErrorActionPreference = 'Stop'
 $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 if (!(Test-Path "$framework\csc.exe")) {
@@ -14,7 +15,8 @@ New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
 # The desktop runtime may omit speech on Windows Server. Keep manual review usable.
 $refs = @('/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Drawing.dll',
-          '/reference:System.Windows.Forms.dll', '/reference:System.Runtime.Serialization.dll')
+          '/reference:System.Windows.Forms.dll', '/reference:System.Runtime.Serialization.dll',
+          '/reference:System.IO.Compression.dll')
 $speech = @("$framework\WPF\System.Speech.dll",
             "$framework\System.Speech.dll",
             "$env:WINDIR\Microsoft.NET\assembly\GAC_MSIL\System.Speech\v4.0_4.0.0.0__31bf3856ad364e35\System.Speech.dll",
@@ -27,7 +29,8 @@ if ($speechAssembly) {
     Write-Host 'No Windows speech runtime found. Building for typed or pasted input.'
 }
 $sources = @("$PSScriptRoot\ProseWindows.cs", "$PSScriptRoot\WindowChecks.cs",
-             "$PSScriptRoot\Demo.cs", "$PSScriptRoot\SpeechProbe.cs")
+             "$PSScriptRoot\Demo.cs", "$PSScriptRoot\SpeechProbe.cs", "$PSScriptRoot\AccentBench.cs",
+             "$PSScriptRoot\LocalModel.cs", "$PSScriptRoot\WaveCapture.cs")
 & "$framework\csc.exe" /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /warn:4 /warnaserror+ @refs "/out:$exe" @sources
 if ($LASTEXITCODE -ne 0) { throw 'The Windows companion did not compile.' }
 Copy-Item -LiteralPath "$PSScriptRoot\README.md" -Destination $outDir -Force
@@ -67,4 +70,25 @@ if ($Demo) {
     }
     if (!(Test-Path -LiteralPath "$outDir\demo\frames.ffconcat")) { throw 'No capture timing file.' }
     Write-Host "Scripted native typing: $($recording.frames.Count) captures in $($recording.elapsedMs) ms."
+}
+if ($Accent) {
+    if (!$env:PROSE_ACCENT_DIR -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
+        throw 'Stage the pinned accent subset on a disposable hosted Windows runner before testing.'
+    }
+    $scores = Join-Path $outDir 'evidence\accents.json'
+    if (Test-Path -LiteralPath $scores) { Remove-Item -LiteralPath $scores -Force }
+    $mode = if ($InstallWhisper) { '--accent-whisper' } else { '--accent' }
+    $process = Start-Process -FilePath $exe -WorkingDirectory $outDir -ArgumentList $mode -PassThru
+    if (!$process.WaitForExit(690000)) {
+        $process.Kill()
+        throw 'Accent check exceeded its 11.5 minute limit.'
+    }
+    if (!(Test-Path -LiteralPath $scores)) { throw "No accent report, exit code $($process.ExitCode)." }
+    $pairs = Get-Content -LiteralPath $scores -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($engine in $pairs.engines) {
+        Write-Host "$($engine.engine) edits $($engine.wordEdits)/$($engine.referenceWords), swapped $($engine.swappedEdits), missing $($engine.missingFinals), p50 $($engine.p50Ms) ms, p95 $($engine.p95Ms) ms."
+    }
+    if ($process.ExitCode -ne 0 -or $pairs.status -ne 'complete') {
+        throw "Accent status $($pairs.status). $($pairs.failure) See evidence/accents.json."
+    }
 }

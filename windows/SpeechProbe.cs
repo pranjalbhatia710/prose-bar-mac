@@ -110,7 +110,7 @@ namespace ProseWindows
             detail = "Read each transcript and word-edit count. Measured does not imply correct.";
         }
 
-        private static void MeasureTake(Writer window, RecognizerInfo recognizer, MemoryStream wave, ProbeTake take)
+        internal static void MeasureTake(Writer window, RecognizerInfo recognizer, MemoryStream wave, ProbeTake take)
         {
             const string original = "Replace this sentence.";
             window.Body.Text = original;
@@ -142,6 +142,7 @@ namespace ProseWindows
             finally { window.TestCommand(Keys.Escape); }
         }
 
+#endif
         private static List<string> Words(string text)
         {
             List<string> tokens = new List<string>();
@@ -150,7 +151,7 @@ namespace ProseWindows
             return tokens;
         }
 
-        private static void Score(ProbeTake take)
+        internal static void Score(ProbeTake take)
         {
             List<string> a = Words(take.reference), b = Words(take.transcript);
             int[,] edits = new int[a.Count + 1, b.Count + 1];
@@ -166,6 +167,5 @@ namespace ProseWindows
             take.expectedNot = a.Contains("not");
             take.heardNot = b.Contains("not");
         }
-#endif
     }
 }

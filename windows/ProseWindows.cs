@@ -17,11 +17,17 @@ namespace ProseWindows
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            if (args.Length == 1 && (args[0] == "--test" || args[0] == "--demo"))
+            if (args.Length == 1 && (args[0] == "--test" || args[0] == "--demo" ||
+                args[0] == "--accent" || args[0] == "--accent-whisper"))
             {
                 FixtureInput filter = new FixtureInput();
                 Application.AddMessageFilter(filter);
-                try { return args[0] == "--test" ? WindowChecks.Run() : Demo.Run(); }
+                try
+                {
+                    if (args[0] == "--accent" || args[0] == "--accent-whisper")
+                        return AccentBench.Run(args[0] == "--accent-whisper");
+                    return args[0] == "--test" ? WindowChecks.Run() : Demo.Run();
+                }
                 finally { Application.RemoveMessageFilter(filter); }
             }
             using (Workspace workspace = new Workspace())
@@ -180,7 +186,7 @@ namespace ProseWindows
         }
     }
 
-    internal sealed class Writer : Form
+    internal sealed partial class Writer : Form
     {
         internal readonly Panel Surface = new Panel();
         internal readonly TargetBox Heading = new TargetBox();
@@ -577,6 +583,20 @@ namespace ProseWindows
             return true;
         }
 
+        internal void AppendRecognized(string words)
+        {
+            if (String.IsNullOrWhiteSpace(words))
+            {
+                Say("No words captured. Your draft is unchanged.", true);
+                return;
+            }
+            string prefix = Review.TextLength > 0 && !Char.IsWhiteSpace(Review.Text[Review.TextLength - 1])
+                ? " " : "";
+            Review.AppendText(prefix + words);
+            Say(HasTarget ? "Read it back before you insert. Ctrl+Enter confirms." :
+                "Draft ready. Set a target with F2 or copy it.", false);
+        }
+
         internal void TestCommand(Keys keys)
         {
             Message command = Message.Create(Native.GetFocus(), 0x100, new IntPtr((int)(keys & Keys.KeyCode)), IntPtr.Zero);
@@ -681,16 +701,7 @@ namespace ProseWindows
                     RecognitionState = result.Error != null ? result.Error.GetType().Name :
                         result.Cancelled ? "cancelled" : String.IsNullOrWhiteSpace(words) ? "no-words" : "recognized";
                     StopSpeech(true);
-                    if (String.IsNullOrWhiteSpace(words))
-                    {
-                        Say("No words captured. Your draft is unchanged.", true);
-                        return;
-                    }
-                    string prefix = Review.TextLength > 0 && !Char.IsWhiteSpace(Review.Text[Review.TextLength - 1])
-                        ? " " : "";
-                    Review.AppendText(prefix + words);
-                    Say(HasTarget ? "Read it back before you insert. Ctrl+Enter confirms." :
-                        "Draft ready. Set a target with F2 or copy it.", false);
+                    AppendRecognized(words);
                 });
             }
             catch (InvalidOperationException) { /* Window closed during recognition. */ }
