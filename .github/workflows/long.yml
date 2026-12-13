@@ -38,6 +38,10 @@ on:
         description: Compare serial versus default final decoding when switching back to a short reply
         type: boolean
         default: false
+      lead:
+        description: Test an optional first prediction during speech, with either compact length
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -95,6 +99,7 @@ jobs:
           COMBINED: ${{ inputs.combined }}
           RESIDENCY: ${{ inputs.residency }}
           SWITCHES: ${{ inputs.switches }}
+          LEAD: ${{ inputs.lead }}
         run: |
           set -euo pipefail
           order=(prior extended)
@@ -113,6 +118,10 @@ jobs:
             export PROSE_SWITCHES=1
             order=(parallel serial)
             if [[ "$(sw_vers -productVersion)" = 15.* ]]; then order=(serial parallel); fi
+          fi
+          if [[ "$LEAD" == true ]]; then
+            order=(lead wider)
+            if [[ "$(sw_vers -productVersion)" = 15.* ]]; then order=(wider lead); fi
           fi
           rc=0
           for name in "${order[@]}"; do

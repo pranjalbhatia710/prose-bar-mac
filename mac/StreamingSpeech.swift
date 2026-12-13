@@ -28,6 +28,9 @@ import CoreML
     private var loadingFromDisk = false
     private var warming: Task<Void,Never>?
     private var waitingTakes = 0
+    #if PROSE_LONG_TEST
+    var previousLength:Int?
+    #endif
     private var folder:URL { ProseAccount.folder.appendingPathComponent("Speech",isDirectory:true) }
     private(set) var precision = false
     private var revision = 0
@@ -81,7 +84,7 @@ import CoreML
 
     // Exercise the final decoder outside the first spoken take. Synthetic
     // silence has private state and no transcript can be published from it.
-    private nonisolated static func warm(_ manager:AsrManager) async throws {
+    nonisolated static func warm(_ manager:AsrManager) async throws {
         try Task.checkCancellation()
         var state = try TdtDecoderState(decoderLayers:await manager.decoderLayerCount)
         _ = try await manager.transcribe([Float](repeating:0,count:24_000),decoderState:&state)
@@ -281,6 +284,9 @@ import CoreML
 
     func unload() {
         guard !leased else { return }
+        #if PROSE_LONG_TEST
+        previousLength = nil
+        #endif
         revision &+= 1
         warming?.cancel()
         warming = nil
@@ -498,6 +504,9 @@ import CoreML
                         // Drain every queued sample into it, without making that
                         // result wait behind preview frames nobody will see.
                         if stopping { continue }
+                        #if PROSE_LONG_TEST
+                        completedWindows.anticipate(take,pair:pair,previous:SpeechModel.shared.previousLength)
+                        #endif
                         if let worker = pair.prefixPass {
                             completedWindows.offer(take,worker:worker,stream:engine)
                         }
@@ -562,6 +571,9 @@ import CoreML
                     }
                     #endif
                     try Task.checkCancellation()
+                    #if PROSE_LONG_TEST
+                    SpeechModel.shared.previousLength = result.frames
+                    #endif
                     text = result.words
                     take.removeAll(keepingCapacity:false)
                 } else {
@@ -618,6 +630,9 @@ import CoreML
             do { try await Task.sleep(for:.seconds(deadline)) } catch { return }
             guard let self, !closed else { return }
             lastPhase = "app-timeout-" + lastPhase
+            if ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted" {
+                print("Recognition deadline",lastPhase,"worker busy",completedWindows.isRunning)
+            }
             complete(last,"Only a partial transcript arrived. Check the last words.")
         }
     }

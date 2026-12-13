@@ -274,7 +274,13 @@ import SwiftUI
             if reading || fast {
                 guard let timing = model.resultTime,
                       model.copiedAndHidden ? timing.insertionMs != nil : timing.insertionMs == nil
-                else { throw PadCheck.Failure("Missing result or insertion timing") }
+                else {
+                    print("Recording diagnostics",name,"stage",model.stage,"elapsed",model.elapsed,
+                          "final",model.fixtureTiming?.samples ?? -1,"ready",model.resultTime?.readyMs ?? -1,
+                          "insert",model.resultTime?.insertionMs ?? -1,"hidden",model.copiedAndHidden,
+                          "message",model.message)
+                    throw PadCheck.Failure("Missing result or insertion timing")
+                }
                 film.latency = timing
                 film.decoder = model.fixtureTiming
                 if long {

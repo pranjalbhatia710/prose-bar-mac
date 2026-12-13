@@ -13,6 +13,41 @@ import Foundation
     private var cache:BatchWindowReuseContext?
     var isRunning:Bool { task != nil }
 
+    #if PROSE_LONG_TEST
+    private var primedReply = false, primedFull = false
+    private var checkSignalAt = 1_600
+
+    // If a shape is cold, move its first prediction into live audio.
+    // Use silence instead of trying to predict unspoken words. Share the
+    // single worker fence with completed windows and with the real final.
+    func anticipate(_ samples:[Float], pair:SpeechModel.Engines, previous:Int?) {
+        guard ShortEncoder.anticipate, task == nil, samples.count >= checkSignalAt,
+              let compact = pair.compact?.short, let full = pair.prefixPass else { return }
+        let reply = ShortEncoder.fits(samples.count,frames:compact.frames)
+        if reply {
+            guard previous == 188, !primedReply else { return }
+        } else {
+            guard (previous != 188 || primedReply), !primedFull else { return }
+        }
+        checkSignalAt = samples.count + 1_600
+        guard StreamingSpeech.hasSignal(samples) else { return }
+        if reply { primedReply = true } else { primedFull = true }
+        let decoder = reply ? compact.recognizer : full
+        let stream = pair.stream
+        let count = samples.count
+        task = Task(priority:.userInitiated) { @MainActor [weak self] in
+            defer { self?.task = nil }
+            do {
+                try await SpeechModel.shared.waitForFinalDecoder(stream)
+                let start = ProcessInfo.processInfo.systemUptime
+                try await SpeechModel.warm(decoder)
+                print("ANTICIPATE",reply ? compact.frames : 188,"at",count,"ms",
+                      Int(1000*(ProcessInfo.processInfo.systemUptime-start)))
+            } catch { /* A real result must still be computed. */ }
+        }
+    }
+    #endif
+
     nonisolated static func finalDecoder(_ models:AsrModels) -> AsrManager {
         #if PROSE_LONG_TEST
         if ProcessInfo.processInfo.environment["PROSE_SERIAL"] == "1" {
