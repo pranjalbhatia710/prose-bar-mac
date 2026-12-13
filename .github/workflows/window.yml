@@ -10,6 +10,10 @@ on:
         description: Compare resident memory with one decoder per process
         type: boolean
         default: false
+      additional:
+        description: Check final text on different fixed public turns without the app preview
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -18,6 +22,11 @@ jobs:
     runs-on: ${{ inputs.earlier && 'macos-15' || 'macos-26' }}
     timeout-minutes: 20
     steps:
+      - name: Validate the requested experiment
+        if: ${{ inputs.resident && inputs.additional }}
+        run: |
+          echo "Choose one experiment per job" >&2
+          exit 2
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
@@ -48,14 +57,26 @@ jobs:
           echo 'cddf196aef59a82d875e4d84615f0fd0407f722ec332ee71641c2f41ab75b96b  Prose-pace.wav' | shasum -a 256 -c -
       - name: Alternate the order of full and reduced windows on the same samples
         if: ${{ !inputs.resident }}
-        timeout-minutes: 9
+        timeout-minutes: 13
+        env:
+          ADDITIONAL: ${{ inputs.additional }}
         run: |
           set -euo pipefail
           export PROSE_ACCENT_DIR="$RUNNER_TEMP/accents"
           export PROSE_WINDOW_REPORT="$RUNNER_TEMP/encoder-results.json"
           trap 'rm -rf "$PROSE_ACCENT_DIR"' EXIT
-          python3 benchmarks/fetch_accents.py "$PROSE_ACCENT_DIR"
-          "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --window-check
+          if [[ "$ADDITIONAL" == true ]]; then
+            python3 -B benchmarks/independent.py stage
+          else
+            python3 -B benchmarks/fetch_accents.py "$PROSE_ACCENT_DIR"
+          fi
+          result=0
+          "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --window-check || result=$?
+          if [[ "$ADDITIONAL" == true ]]; then
+            test -s "$PROSE_WINDOW_REPORT"
+            python3 -B benchmarks/independent.py score
+          fi
+          exit "$result"
       - name: Isolate each decoder with one warm-up followed by seven measurements
         if: ${{ inputs.resident }}
         timeout-minutes: 12

@@ -1,0 +1,50 @@
+name: Counterbalance the same recordings on the two Mac builds
+on:
+  workflow_dispatch:
+    inputs:
+      earlier:
+        description: Use macOS 15
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  test:
+    if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
+    runs-on: ${{ inputs.earlier && 'macos-15' || 'macos-26' }}
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      # Only the download step needs access to the owner's unpublished draft.
+      - name: Download both unchanged disk images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          sw_vers
+          mkdir "$RUNNER_TEMP/paired"
+          cd "$RUNNER_TEMP/paired"
+          mkdir old new
+          gh release download v0.6.0 -p Prose-Bar.dmg --dir old
+          gh release download v0.6.1 -p Prose-Bar.dmg --dir new
+          echo 'd7136bcf0a47e932e60f57d36c5f1548ff4a275b74ff3d5a992d877f4be2cb1d  old/Prose-Bar.dmg' | shasum -a 256 -c -
+          echo '16f6d4a91d385e5be38a5a763bff17f95813f9295f3463952bd7e585038ff2ad  new/Prose-Bar.dmg' | shasum -a 256 -c -
+      - name: Check and run only the signed copies in the temporary directory
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/paired"
+          mount=$(mktemp -d /private/tmp/ProsePair.XXXXXX)
+          trap 'hdiutil detach -quiet "$mount" 2>/dev/null || true; rmdir "$mount"; rm -rf "$RUNNER_TEMP/paired/fixed"' EXIT
+          for version in old new; do
+            hdiutil attach -quiet -nobrowse -noautoopen -readonly -mountpoint "$mount" "$version/Prose-Bar.dmg"
+            app="$mount/Install Prose.app/Contents/Helpers/Prose Bar.app"
+            ditto "$app" "$version/Prose Bar.app"
+            diff -qr "$app" "$version/Prose Bar.app"
+            codesign --verify --strict "$version/Prose Bar.app"
+            hdiutil detach -quiet "$mount"
+          done
+          python3 -B "$GITHUB_WORKSPACE/benchmarks/crossover.py"
