@@ -382,7 +382,7 @@ final class BarPanel: NSPanel {
             }
         } else {
             if state.streaming && SpeechModel.shared.precision {
-                Task { try? await SpeechModel.shared.prepare(installedOnly:true) }
+                Task { await SpeechModel.shared.prepareAtLaunch() }
             }
             show()
         }

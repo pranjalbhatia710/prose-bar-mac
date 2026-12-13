@@ -21,6 +21,8 @@ import CoreML
     private var engines: Engines?
     private var loading: Task<Engines, Error>?
     private var loadingFromDisk = false
+    private var warming: Task<Void,Never>?
+    private var waitingTakes = 0
     private var folder:URL { ProseAccount.folder.appendingPathComponent("Speech",isDirectory:true) }
     private(set) var precision = false
     private var revision = 0
@@ -95,9 +97,7 @@ import CoreML
                     guard wantsFinalPass else { throw Failure.unavailable }
                     async let live = Self.openPreview(directory)
                     async let final = Self.openFinal(directory)
-                    let pair = try await Engines(stream:live,finalPass:final)
-                    if preheat, let manager = pair.finalPass { try await Self.warm(manager) }
-                    return pair
+                    return try await Engines(stream:live,finalPass:final)
                 }
                 #if PROSE_TIMING_BUILD
                 let size: StreamingChunkSize = TimingVariant.small ? .ms160 : .ms320
@@ -173,12 +173,46 @@ import CoreML
         }
     }
 
+    // The input source can get a hotkey during launch. Open both local
+    // engines first. Keep an optional silent prediction out of the shared
+    // load task, so it cannot delay the first live words or trip the input
+    // watchdog. The fixture can park that prediction just before it starts.
+    func prepareAtLaunch(beforeWarm:(@MainActor () async throws -> Void)? = nil) async {
+        let token = revision
+        guard precision, engines == nil else { return }
+        do { try await prepare(installedOnly:true,preheat:false) }
+        catch { return }
+        guard token == revision, !Task.isCancelled, !leased, waitingTakes == 0,
+              warming == nil, let manager = engines?.finalPass else { return }
+        let prediction = Task { @MainActor in
+            do {
+                try await beforeWarm?()
+                try Task.checkCancellation()
+                try await Self.warm(manager)
+            } catch { /* A real take can cancel this optional warm-up. */ }
+        }
+        warming = prediction
+        await prediction.value
+        if token == revision { warming = nil }
+    }
+
     func acquire(installedOnly:Bool = false) async throws -> Engines {
+        waitingTakes += 1
+        defer { waitingTakes -= 1 }
+        warming?.cancel()
         try await prepare(installedOnly:installedOnly,preheat:false)
         try Task.checkCancellation()
         guard !leased, let engines else { throw Failure.busy }
         leased = true
         return engines
+    }
+
+    func waitForFinalDecoder(_ stream:StreamingEouAsrManager) async throws {
+        // Core ML may have started work before cancellation. Never share a
+        // decoder with a still-running inference, even on an immediate Stop.
+        if let warming { await warming.value }
+        try Task.checkCancellation()
+        guard leased, engines?.stream === stream else { throw Failure.unavailable }
     }
 
     func release(_ engine: StreamingEouAsrManager, afterFailure: Bool) {
@@ -190,6 +224,8 @@ import CoreML
     func unload() {
         guard !leased else { return }
         revision &+= 1
+        warming?.cancel()
+        warming = nil
         loading?.cancel()
         loading = nil
         engines = nil
@@ -397,7 +433,7 @@ import CoreML
                     let beforeReset = ProcessInfo.processInfo.systemUptime
                     #endif
                     await engine.reset()
-                    try Task.checkCancellation()
+                    try await SpeechModel.shared.waitForFinalDecoder(engine)
                     var state = try TdtDecoderState(decoderLayers:await finalPass.decoderLayerCount)
                     #if PROSE_TIMING_BUILD
                     let beforeDecode = ProcessInfo.processInfo.systemUptime

@@ -205,6 +205,7 @@ jobs:
           shasum -a 256 -c Prose-Bar.dmg.sha256
           printf '%s\n' "$GITHUB_SHA" > build-commit.txt
           assets=(Prose-Bar.dmg Prose-Bar.dmg.sha256 build-commit.txt Speech-Results.json speed.json precision.json edacc-0.json edacc-1.json)
+          if [[ -s resume.txt ]]; then assets+=(resume.txt); fi
           if [[ -f Holdout-Results.json ]]; then
             assets+=(Holdout-Results.json holdout-0.json holdout-1.json)
           fi

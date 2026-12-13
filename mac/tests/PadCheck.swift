@@ -151,6 +151,42 @@ import AppKit
         print("PASS  Queued and repeated keys rejected, fresh approval succeeds in Pad and panel")
     }
 
+    private static func wrap(_ pad:ProsePad) throws {
+        guard let ticket = ProsePad.capture(), ticket.emptyField,
+              let caret = ticket.validatedCaretRect(), let screen = pad.window?.screen?.visibleFrame
+        else { throw Failure("No empty native caret for the wrap control") }
+        let sentence = "Ask Zoë and Rene\u{301}e about the revised drawings by noon on Tuesday."
+        let height = pad.field.visibleRect.height-10
+        var old:PadInk?
+        pad.beginListening()
+        defer { pad.endListening() }
+        for value in [String(sentence.prefix(20)),sentence,String(sentence.prefix(23)),sentence] {
+            guard let ink = PadInk(text:value,anchor:caret,screen:screen,empty:true,width:330,
+                                   height:height,previous:old),
+                  pad.follow(ink), ink.hiddenRows == 0, ink.rows.isEmpty == (value != sentence),
+                  (ink.rows.joined()+ink.tail.text).utf8.elementsEqual(value.utf8),
+                  pad.field.string.isEmpty, pad.field.undoManager?.canUndo != true
+            else { throw Failure("Wrapped or shortened partial disappeared or touched the editor") }
+            old = ink
+        }
+        let many = String(repeating:sentence+" ",count:10) + "Final words."
+        guard let clipped = PadInk(text:many,anchor:caret,screen:screen,empty:true,width:330,
+                                   height:height,previous:old),
+              clipped.hiddenRows > 0, many.hasSuffix(clipped.rows.joined()+clipped.tail.text),
+              clipped.source == many, pad.follow(clipped), pad.field.string.isEmpty else {
+            throw Failure("Longer dictation hid the most recent words")
+        }
+        for unsafe in ["hello\nworld","hello\tworld","a مرحبا","abc\u{0000}def"] {
+            guard PadInk(text:unsafe,anchor:caret,screen:screen,empty:true,width:330,
+                         height:height,previous:nil) == nil else { throw Failure("Unverified row direction or bounds") }
+        }
+        guard PadInk(text:sentence,anchor:caret,screen:screen,empty:false,width:330,
+                     height:height,previous:nil) == nil else { throw Failure("Covered an existing draft") }
+        pad.textViewDidChangeSelection(Notification(name:NSTextView.didChangeSelectionNotification,object:pad.field))
+        guard pad.liveInk == nil && pad.field.string.isEmpty else { throw Failure("Stale wrapped preview") }
+        print("PASS  Same-line, wrapped, shortened and scrolling previews kept the native draft empty")
+    }
+
     static func run() async -> Bool {
         let board = NSPasteboard.withUniqueName()
         let model = BarState(pasteboard:board)
@@ -160,6 +196,8 @@ import AppKit
         defer { pad.window?.close(); board.releaseGlobally() }
         do {
             try await ready(pad)
+            try await wait(0.08)
+            try wrap(pad)
             try await styles(pad)
             pad.select(.slack)
             pad.review()

@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import SwiftUI
 
 // Scratch space, deliberately separate from every real correspondent's voice.
@@ -11,6 +12,61 @@ extension Channel {
         case .slack: return ["sentence case","use contractions","add final periods"]
         case .social: return ["keep casing","as written","keep punctuation"]
         }
+    }
+}
+
+// The empty scratchpad owns every pixel of its writing area. A full partial
+// replaces the last partial atomically, with the animated mark only on the
+// final row. Other apps and nonempty fields keep their single-line guards.
+struct PadInk {
+    let rows:[String]
+    let tail:InkLine
+    let step:CGFloat
+    let hiddenRows:Int
+    let source:String
+
+    init?(text:String,anchor:NSRect,screen:NSRect,empty:Bool,width:CGFloat,height:CGFloat,previous:PadInk?) {
+        guard width.isFinite, height.isFinite, (12...29).contains(anchor.height),
+              width > 64, height >= anchor.height + 8 else { return nil }
+        let gap = ceil(anchor.height+5)
+        let capacity = max(1,Int(floor((min(8192,height)-anchor.height-8)/gap))+1)
+        var lines = [String]()
+        if empty && !text.isEmpty {
+            guard text.utf8.prefix(4097).count <= 4096,
+                  text.rangeOfCharacter(from:.controlCharacters) == nil,
+                  !text.contains(where:{ $0.isNewline }) else { return nil }
+            let font = NSFont.systemFont(ofSize:min(20,max(11,(anchor.height*0.81).rounded())))
+            let body = NSAttributedString(string:text,attributes:[.font:font])
+            let wrap = CTTypesetterCreateWithAttributedString(body)
+            var location = 0
+            while location < body.length {
+                let count = CTTypesetterSuggestLineBreak(wrap,location,Double(width-40))
+                guard count > 0, let range = Range(NSRange(location:location,length:count),in:text)
+                else { return nil }
+                let portion = String(text[range])
+                let run = CTTypesetterCreateLine(wrap,CFRange(location:location,length:count))
+                for glyphs in CTLineGetGlyphRuns(run) as NSArray {
+                    if CTRunGetStatus(glyphs as! CTRun).contains(.rightToLeft) { return nil }
+                }
+                guard CTLineGetTypographicBounds(run,nil,nil,nil) <= Double(width) else { return nil }
+                lines.append(portion)
+                location += count
+            }
+        } else {
+            lines = [text]
+        }
+        guard let last = lines.popLast() else { return nil }
+        let skip = max(0,lines.count+1-capacity)
+        let old = previous.flatMap { prior in
+            prior.hiddenRows + prior.rows.count == lines.count ? prior.tail : nil
+        }
+        guard let lastLine = InkLine(text:last,anchor:anchor,visible:screen,empty:empty,
+                                     previous:old,availableWidth:width) else { return nil }
+        rows = Array(lines.dropFirst(skip))
+        tail = lastLine
+        step = gap
+        hiddenRows = skip
+        source = text
     }
 }
 
@@ -33,7 +89,8 @@ extension Channel {
     @Published private(set) var empty = true
     @Published private(set) var undoable = false
     @Published private(set) var live = false
-    @Published private(set) var liveLine: InkLine?
+    @Published private(set) var liveInk: PadInk?
+    var liveLine:InkLine? { liveInk?.tail }
     @Published private(set) var visibleEdit = false
     private var displayedAt:TimeInterval?
     weak var state: BarState?
@@ -129,11 +186,15 @@ extension Channel {
     func textViewDidChangeSelection(_ notification:Notification) {
         // Stop displaying provisional text as soon as this caret moves.
         // The original editor ticket independently rejects the actual write.
-        if live && liveLine != nil { liveLine = nil }
+        if liveInk != nil { liveInk = nil }
     }
 
     func windowDidResignKey(_ notification:Notification) {
-        if liveLine != nil { liveLine = nil }
+        if liveInk != nil { liveInk = nil }
+    }
+
+    func windowDidResize(_ notification:Notification) {
+        if live, let state { layoutLive(state) }
     }
 
     static func capture() -> Insertion? {
@@ -153,12 +214,14 @@ extension Channel {
     @discardableResult func layoutLive(_ model:BarState) -> Bool {
         guard state === model else { return false }
         guard model.recording else { endListening(); return false }
+        if live, model.stage == .requesting, window?.isKeyWindow == true { return true }
         guard live, let target = model.destination, target.atEnd,
               let caret = model.markCaret, let visible = window?.screen?.visibleFrame,
-              let line = InkLine(text:model.original,anchor:caret,visible:visible,
-                                 empty:target.emptyField,previous:liveLine,availableWidth:field.visibleRect.width),
-              follow(line) else {
-            if liveLine != nil { liveLine = nil }
+              let ink = PadInk(text:model.original,anchor:caret,screen:visible,
+                               empty:target.emptyField && field.string.isEmpty,
+                               width:field.visibleRect.width,height:field.visibleRect.height-10,previous:liveInk),
+              follow(ink) else {
+            if liveInk != nil { liveInk = nil }
             return false
         }
         return true
@@ -166,7 +229,7 @@ extension Channel {
 
     func endListening() {
         if live { live = false }
-        if liveLine != nil { liveLine = nil }
+        if liveInk != nil { liveInk = nil }
     }
 
     func didTransfer(_ result:String) {
@@ -176,13 +239,16 @@ extension Channel {
 
     // The Pad knows the real bounds of its own editor. Render the preview at
     // the actual caret, clipped to those bounds. Never type partial words.
-    func follow(_ line:InkLine) -> Bool {
+    func follow(_ ink:PadInk) -> Bool {
         guard live, let window, window.isKeyWindow, field.window === window,
               window.firstResponder === field else { return false }
+        let line = ink.tail
+        guard !line.emptyField || field.string.isEmpty else { return false }
         let rect = field.convert(window.convertFromScreen(line.frame),from:nil)
-        guard rect.minX >= -1, rect.minY >= -1, rect.maxY <= field.bounds.height + 1,
+        guard rect.minX >= field.visibleRect.minX-1, rect.minY >= field.visibleRect.minY-1,
+              rect.maxY + ink.step*CGFloat(ink.rows.count) <= field.visibleRect.maxY+1,
               rect.minX + line.glide.end + 28 <= field.visibleRect.maxX else { return false }
-        liveLine = line
+        liveInk = ink
         return true
     }
 
@@ -331,10 +397,25 @@ private struct PadView: View {
                         .font(.system(size:20)).foregroundStyle(.tertiary)
                         .padding(.top,7).padding(.leading,2).allowsHitTesting(false)
                 }
-                if let line = pad.liveLine, pad.live, model.recording {
-                    let p = pad.offset(for:line)
-                    InkAtCaret(model:model,line:line)
-                        .offset(x:p.x,y:p.y).allowsHitTesting(false)
+                if let ink = pad.liveInk, pad.live, model.recording {
+                    let p = pad.offset(for:ink.tail)
+                    let depth = ink.step*CGFloat(ink.rows.count)
+                    if !ink.rows.isEmpty {
+                        Canvas { g, _ in
+                            for (i,row) in ink.rows.enumerated() {
+                                let letters = Text(verbatim:row).font(.system(size:ink.tail.pointSize))
+                                    .foregroundColor(.primary)
+                                g.draw(letters,at:CGPoint(x:0,y:ink.tail.frame.height/2+ink.step*CGFloat(i)-0.35),
+                                       anchor:.leading)
+                            }
+                        }
+                        .frame(width:ink.tail.frame.width,height:depth)
+                        .background(Color(nsColor:.textBackgroundColor))
+                        .offset(x:p.x,y:p.y).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                    InkAtCaret(model:model,line:ink.tail)
+                        .offset(x:p.x,y:p.y+depth).allowsHitTesting(false)
+                        .accessibilityValue(ink.source)
                 }
                 if let item = pad.preview {
                     PadSweep(item:item) { pad.reveal(item) }.id(item.version)

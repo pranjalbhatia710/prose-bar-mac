@@ -8,7 +8,7 @@ import Foundation
     private static var now:TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     private enum Trial:String {
-        case restart, warm, queuedStop, overflow
+        case restart, warm, queuedStop, overflow, duringWarmup
     }
 
     private static func check(_ trial:Trial, _ packets:[AVAudioPCMBuffer]) async -> Bool {
@@ -71,8 +71,9 @@ import Foundation
         if trial == .overflow {
             ok = issue != nil && words.isEmpty && partial == nil
         } else {
-            ok = issue == nil && exact && beforeReady == (trial != .warm) &&
-                (trial != .warm || partial != nil)
+            let alreadyOpen = trial == .warm || trial == .duringWarmup
+            ok = issue == nil && exact && beforeReady == !alreadyOpen &&
+                (!alreadyOpen || partial != nil) && (trial != .duringWarmup || input-began < 0.5)
         }
         print(ok ? "PASS " : "FAIL ", "Local reopen",trial.rawValue,
               "input ms",Int((input-began)*1000), "first live ms",partial.map { Int(($0-input)*1000) } ?? -1,
@@ -94,6 +95,23 @@ import Foundation
         for trial in [Trial.restart,.warm,.queuedStop,.overflow] {
             if !(await check(trial,packets)) { return false }
         }
-        return true
+        // A hotkey during a blocked launch prediction must reach the real
+        // input path well before the four-second startup watchdog. The
+        // public clip and both actual engines are identical to the warm run.
+        let model = SpeechModel.shared
+        model.unload()
+        let signal = AsyncStream<Void>.makeStream(bufferingPolicy:.bufferingOldest(1))
+        let launch = Task { @MainActor in
+            await model.prepareAtLaunch {
+                signal.continuation.yield(())
+                try await Task.sleep(for:.seconds(5))
+            }
+            signal.continuation.finish()
+        }
+        var iterator = signal.stream.makeAsyncIterator()
+        guard await iterator.next() != nil else { await launch.value; return false }
+        let ok = await check(.duringWarmup, packets)
+        await launch.value
+        return ok
     }
 }
