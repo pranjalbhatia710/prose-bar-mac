@@ -55,7 +55,9 @@ def prepare(dest):
     data = source.fetch(f"{source.SET}/{source.SET}.jsonl", source.INDEX, 125_000)
     rows = {row["id"]:row for row in map(json.loads, data.splitlines())}
     chosen = plan(rows)
-    print("Locked selection", len(chosen), hashlib.sha256("\n".join(chosen).encode()).hexdigest(), flush=True)
+    lock = hashlib.sha256("\n".join(chosen).encode()).hexdigest()
+    check(lock == "1eb5fab9640f3f2459267dea4680b4028a51337f9c946430370b3a00eebc6b88", "Selection changed")
+    print("Locked selection", len(chosen), lock, flush=True)
     # Resolve the SHA-256 pointers at the exact commit used for the index.
     url = source.BASE.replace("co/datasets/", "co/api/datasets/").replace("/resolve/", "/tree/")
     with urlopen(f"{url}/{source.SET}/audio?limit=1000", timeout=20) as response:
@@ -99,12 +101,22 @@ def score(dest, output):
     values = dict(clips=len(rows), identical=exact, words=sum(r["referenceWords"] for r in rows),
                   fullErrors=sum(r["baselineErrors"] for r in rows),
                   shortErrors=sum(r["candidateErrors"] for r in rows),
+                  routedErrors=sum(r["routedErrors"] for r in rows),
+                  fullEmpty=sum(r["fullEmpty"] for r in rows),
+                  shortEmpty=sum(r["shortEmpty"] for r in rows),
+                  routedEmpty=sum(r["routedEmpty"] for r in rows),
+                  sameTrimmed=sum(r["sameTrimmedText"] for r in rows),
+                  sameWords=sum(r["sameWords"] for r in rows),
+                  routedIdentical=sum(r["routedIdentical"] for r in rows),
+                  worse=sum(r["routedErrors"] > r["baselineErrors"] for r in rows),
+                  improved=sum(r["routedErrors"] < r["baselineErrors"] for r in rows),
                   fullP50Ms=round(sorted(r["baselineMs"] for r in rows)[rank]),
                   shortP50Ms=round(sorted(r["candidateMs"] for r in rows)[rank]),
                   maxSamples=max(r["samples"] for r in rows),
                   atLeastFourSeconds=sum(r["samples"] >= 64000 for r in rows))
     print("ADDITIONAL", json.dumps(values, sort_keys=True))
-    check(exact == len(rows) and values["fullErrors"] == values["shortErrors"], "Transcript changed")
+    check(exact == len(rows) and values["fullErrors"] == values["shortErrors"]
+          and not values["fullEmpty"] and not values["shortEmpty"], "Changed or missing transcript")
 
 
 if __name__ == "__main__":

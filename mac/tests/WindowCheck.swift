@@ -17,8 +17,11 @@ import Foundation
         let identical:Bool
         let baselineMs,candidateMs:Double
         let candidateFirst:Bool
+        let fullEmpty,shortEmpty,sameTrimmedText,sameWords:Bool
+        let routedIdentical,routedEmpty:Bool
+        let routedFrames,routedErrors:Int
     }
-    enum Problem:Error { case missing, empty, wrong }
+    enum Problem:Error { case missing, wrong }
     static func run() async -> Bool {
         let env = ProcessInfo.processInfo.environment
         guard env["RUNNER_ENVIRONMENT"] == "github-hosted", let path = env["RUNNER_TEMP"],
@@ -112,14 +115,38 @@ import Foundation
                 let a = try await pass(first ? candidate : manager)
                 let b = try await pass(first ? manager : candidate)
                 let full = first ? b : a, short = first ? a : b
-                guard !full.0.isEmpty, !short.0.isEmpty else { throw Problem.empty }
+                // Finish every comparison even on missing speech. Score a
+                // blank as all words deleted and keep the strict failure.
+                let original = full.0.trimmingCharacters(in:.whitespacesAndNewlines)
+                let reduced = short.0.trimmingCharacters(in:.whitespacesAndNewlines)
+                let exact = full.0.utf8.elementsEqual(short.0.utf8)
+                let sameWords = DictationMetrics.words(original) == DictationMetrics.words(reduced)
+                var routed = reduced
+                var frames = window?.frames ?? 188
+                if !exact || original.isEmpty || reduced.isEmpty {
+                    // Verify the release fallback, including both engines
+                    // producing no speech. No transcript leaves the runner.
+                    let replay = try await ShortEncoder.recognize(audio,using:window,otherwise:manager)
+                    routed = replay.words
+                    frames = replay.frames
+                    let repeatFull = try await pass(manager)
+                    print("DISCREPANCY",clip.id,"samples",audio.count,
+                          "baselineEmpty",original.isEmpty,"candidateEmpty",reduced.isEmpty,
+                          "sameTrimmed",original.utf8.elementsEqual(reduced.utf8),"sameWords",sameWords,
+                          "fullRepeat",repeatFull.0.utf8.elementsEqual(full.0.utf8),
+                          "routedFrames",frames,"routedIdentical",original.utf8.elementsEqual(routed.utf8))
+                }
                 let count = clip.reference.split(whereSeparator: { $0.isWhitespace }).count
                 func edits(_ text:String) -> Int {
                     Int(((DictationMetrics.wordErrorRate(reference:clip.reference,transcript:text) ?? 1)*Double(count)).rounded())
                 }
                 let row = Trial(name:clip.id,frames:window?.frames ?? 188,samples:audio.count,referenceWords:count,
-                    baselineErrors:edits(full.0),candidateErrors:edits(short.0),identical:full.0.utf8.elementsEqual(short.0.utf8),
-                    baselineMs:full.1,candidateMs:short.1,candidateFirst:first)
+                    baselineErrors:edits(full.0),candidateErrors:edits(short.0),identical:exact,
+                    baselineMs:full.1,candidateMs:short.1,candidateFirst:first,
+                    fullEmpty:original.isEmpty,shortEmpty:reduced.isEmpty,
+                    sameTrimmedText:original.utf8.elementsEqual(reduced.utf8),sameWords:sameWords,
+                    routedIdentical:original.utf8.elementsEqual(routed.utf8),routedEmpty:routed.isEmpty,
+                    routedFrames:frames,routedErrors:edits(routed))
                 trials.append(row)
                 print("PAIR",index,row.name,row.frames,"baseline",Int(row.baselineMs),"short",Int(row.candidateMs),
                       "errors",row.baselineErrors,row.candidateErrors,"identical",row.identical)
@@ -127,7 +154,9 @@ import Foundation
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
             try encoder.encode(trials).write(to:URL(fileURLWithPath:output),options:.atomic)
-            return trials.allSatisfy { $0.identical && $0.candidateErrors == $0.baselineErrors } && trials.count == 10 + manifest.clips.count
+            return trials.allSatisfy {
+                $0.identical && !$0.fullEmpty && !$0.shortEmpty && $0.candidateErrors == $0.baselineErrors
+            } && trials.count == 10 + manifest.clips.count
         } catch {
             print("Window check failed",String(describing:error).prefix(500))
             return false
