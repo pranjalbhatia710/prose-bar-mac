@@ -173,6 +173,30 @@ def measure(folder, corpus, worker=None, report=None):
         report.write_text(json.dumps(record,indent=2)+"\n")
     print(json.dumps(record))
     check(totals["missing"] == 0 and totals["errors"] < totals["swapped"], "Missing or unaligned finals")
+    return record
+
+
+def compare_threads(folder, corpus):
+    """Only the throwaway copies differ. Never apply a runtime environment override."""
+    csc = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    source = Path(__file__).resolve().with_name("ProseDecoder.cs").read_text(encoding="utf-8")
+    pattern = r"cfg\.ModelConfig\.NumThreads = Math\.Max\(1, Math\.Min\(\d+, Environment\.ProcessorCount\)\);"
+    check(len(re.findall(pattern, source)) == 1, "Expected one decoder CPU setting")
+    workers = {}
+    for n in range(1, 5):
+        altered = re.sub(pattern, f"cfg.ModelConfig.NumThreads = {n};", source)
+        variant = folder / ("Trial" + str(n) + ".cs")
+        variant.write_text(altered, encoding="utf-8")
+        exe = variant.with_suffix(".exe")
+        sp.run([csc, "/nologo", "/target:exe", "/platform:x64", "/warnaserror+", "/optimize+",
+                "/reference:sherpa-onnx.dll", "/out:" + exe.name, variant], cwd=folder, check=True)
+        workers[n] = exe
+    print("PROCESSORS", os.cpu_count())
+    for n in [4, 1, 3, 2, 2, 3, 1, 4]:
+        record = measure(folder, corpus, workers[n])
+        print("THREADS", n, json.dumps(dict(setup=record["setupMs"],
+               p50=round(record["p50"]), p95=round(record["p95"]),
+               errors=record["totals"]["errors"], exact=record["exact"])), flush=True)
 
 
 if __name__ == "__main__":
@@ -197,4 +221,7 @@ if __name__ == "__main__":
         sys.exit(0)
     with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as tmp:
         build(Path(tmp))
-        measure(Path(tmp), Path(sys.argv[1]))
+        if len(sys.argv) == 3 and sys.argv[2] == "--compare-threads":
+            compare_threads(Path(tmp), Path(sys.argv[1]))
+        else:
+            measure(Path(tmp), Path(sys.argv[1]))

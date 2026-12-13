@@ -1,6 +1,11 @@
 name: Windows Parakeet experiment
 on:
   workflow_dispatch:
+    inputs:
+      threads:
+        description: Compare one to four CPU threads on the same 16 development turns in both orders
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -14,12 +19,18 @@ jobs:
           persist-credentials: false
       - name: Measure Parakeet TDT v3 INT8 in a persistent local CPU worker
         shell: pwsh
+        env:
+          THREADS: ${{ inputs.threads }}
         run: |
           $folder = Join-Path $env:RUNNER_TEMP 'prose-accents'
           python benchmarks/fetch_accents.py $folder
           if ($LASTEXITCODE -ne 0) { throw 'EdAcc setup failed.' }
           try {
-            python -u benchmarks/win-local/check.py $folder
+            if ($env:THREADS -eq 'true') {
+              python -u benchmarks/win-local/check.py $folder --compare-threads
+            } else {
+              python -u benchmarks/win-local/check.py $folder
+            }
             if ($LASTEXITCODE -ne 0) { throw 'Parakeet experiment failed.' }
           } finally {
             Remove-Item -LiteralPath $folder -Recurse -Force
