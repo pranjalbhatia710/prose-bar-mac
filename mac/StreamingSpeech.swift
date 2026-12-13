@@ -50,7 +50,8 @@ import CoreML
         try Task.checkCancellation()
         let window = try await ShortEncoder.available(models,at:location,allowBuild:false)
         let pending = window == nil || (ShortEncoder.extended && window?.medium == nil)
-        return (AsrManager(models:models),CompletedWindows.worker(models),window,pending ? models : nil)
+        let active = window?.sharedFull ?? models
+        return (AsrManager(models:active),CompletedWindows.worker(active),window,pending ? models : nil)
     }
 
     private nonisolated static func openPreview(_ directory:URL) async throws -> StreamingEouAsrManager {
@@ -162,14 +163,17 @@ import CoreML
                     }
                     #else
                     if !compareV2 {
-                        prefixPass = CompletedWindows.worker(models)
                         compact = try await ShortEncoder.available(models,at:location,allowBuild:true)
+                        let active = compact?.sharedFull ?? models
+                        prefixPass = CompletedWindows.worker(active)
+                        if compact?.sharedFull != nil { finalPass = AsrManager(models:active) }
                     }
                     if preheat, let manager = finalPass {
                         #if PROSE_LONG_TEST
                         let policy = ProcessInfo.processInfo.environment["PROSE_DURATION"] ?? ""
                         let preparing = ProcessInfo.processInfo.systemUptime
-                        if ["prime","triple"].contains(policy) {
+                        if policy == "combined" && compact?.sharedFull == nil { throw Failure.unavailable }
+                        if ["prime","triple","combined"].contains(policy) {
                             try await Self.warm(manager)
                             if let medium = compact?.medium { try await Self.warm(medium.recognizer) }
                         }
@@ -226,7 +230,13 @@ import CoreML
             let location = folder.appendingPathComponent(Repo.parakeetV3.folderName,isDirectory:true)
             let window = try? await ShortEncoder.available(models,at:location,allowBuild:true)
             guard token == revision else { return }
-            if let window { engines?.compact = window }
+            if let window {
+                engines?.compact = window
+                if let shared = window.sharedFull {
+                    engines?.finalPass = AsrManager(models:shared)
+                    engines?.prefixPass = CompletedWindows.worker(shared)
+                }
+            }
         }
         guard token == revision, !Task.isCancelled, !leased, waitingTakes == 0,
               warming == nil, let manager = engines?.compact?.short.recognizer ?? engines?.finalPass else { return }

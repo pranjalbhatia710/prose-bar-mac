@@ -22,6 +22,10 @@ on:
         description: Compare two and three resident graphs after preparing the large one
         type: boolean
         default: false
+      combined:
+        description: Use one compiled asset with the same 64, 112 and 188 position functions
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -58,6 +62,9 @@ jobs:
           source "$RUNNER_TEMP/convert/bin/activate"
           python -m pip install -q --only-binary=:all: coremltools==9.0
           python benchmarks/short_encoder.py "$RUNNER_TEMP/graphs" 64 112
+          if [[ "${{ inputs.combined }}" == true ]]; then
+            python benchmarks/functions.py graph "$RUNNER_TEMP/graphs"
+          fi
           deactivate
           PROSE_LONG_TEST=1 bash mac/build.sh --package-only
       - name: Compare 112 positions with 188 on complete readings
@@ -73,6 +80,7 @@ jobs:
           PROSE_PRECISION: '1'
           STEADY: ${{ inputs.steady }}
           PRIME: ${{ inputs.prime }}
+          COMBINED: ${{ inputs.combined }}
         run: |
           set -euo pipefail
           order=(prior extended)
@@ -82,6 +90,7 @@ jobs:
             order=(prime triple)
             if [[ "$(sw_vers -productVersion)" = 15.* ]]; then order=(triple prime); fi
           fi
+          if [[ "$COMBINED" == true ]]; then order=(combined); fi
           rc=0
           for name in "${order[@]}"; do
             echo "START BLOCK $name"

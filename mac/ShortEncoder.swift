@@ -60,13 +60,20 @@ enum ShortEncoder {
     }
 
     static func prepare(_ models:AsrModels, at root:URL, allowBuild:Bool = true, frames:[Int] = ShortEncoder.frames) async throws -> [Window] {
+        let built = try await load(models,at:root,allowBuild:allowBuild,frames:frames,combined:false)
+        return zip(frames,built).map { Window(frames:$0,recognizer:AsrManager(models:$1)) }
+    }
+
+    private static func load(_ models:AsrModels, at root:URL, allowBuild:Bool, frames:[Int],
+                             combined:Bool) async throws -> [AsrModels] {
         guard let assets = Bundle.main.resourceURL?.appendingPathComponent("ShortWindows") else {
             throw Problem.resources
         }
         let manager = FileManager.default
         let weights = root.appendingPathComponent("Encoder.mlmodelc/weights/weight.bin")
         let folder = try cache(at:root)
-        let missing = frames.filter { !manager.fileExists(atPath:folder.appendingPathComponent("Window\($0).mlmodelc").path) }
+        let resources = combined ? ["Shared1"] : frames.map { String($0) }
+        let missing = resources.filter { !manager.fileExists(atPath:folder.appendingPathComponent("Window\($0).mlmodelc").path) }
         if !missing.isEmpty {
             guard allowBuild, manager.fileExists(atPath:assets.appendingPathComponent("Manifest.json").path) else {
                 throw Problem.resources
@@ -99,7 +106,8 @@ enum ShortEncoder {
         }
         return try frames.map { n in
             try Task.checkCancellation()
-            let location = folder.appendingPathComponent("Window\(n).mlmodelc")
+            let name = combined ? "Shared1" : String(n)
+            let location = folder.appendingPathComponent("Window\(name).mlmodelc")
             // Refuse a stale window if a model repair replaced the source file.
             let linked = location.appendingPathComponent("weights/weight.bin")
             let original = try manager.attributesOfItem(atPath:weights.path)
@@ -108,7 +116,14 @@ enum ShortEncoder {
                   let disk = original[.systemNumber] as? NSNumber,
                   file == cached[.systemFileNumber] as? NSNumber,
                   disk == cached[.systemNumber] as? NSNumber else { throw Problem.weights }
-            let encoder = try MLModel(contentsOf:location,configuration:models.configuration)
+            let configuration:MLModelConfiguration
+            if combined {
+                guard #available(macOS 15.0,*) else { throw Problem.schema }
+                configuration = MLModelConfiguration()
+                configuration.computeUnits = models.configuration.computeUnits
+                configuration.functionName = "enc_\(n)"
+            } else { configuration = models.configuration }
+            let encoder = try MLModel(contentsOf:location,configuration:configuration)
             let input = encoder.modelDescription.inputDescriptionsByName["mel"]?.multiArrayConstraint?.shape
             let output = encoder.modelDescription.outputDescriptionsByName["encoder"]?.multiArrayConstraint?.shape
             guard input?.map(\.intValue) == [1,128,1501], output?.map(\.intValue) == [1,1024,n] else {
@@ -117,13 +132,14 @@ enum ShortEncoder {
             let reduced = AsrModels(encoder:encoder,preprocessor:models.preprocessor,
                 decoder:models.decoder,joint:models.joint,ctcHead:models.ctcHead,
                 configuration:models.configuration,vocabulary:models.vocabulary,version:models.version)
-            return Window(frames:n,recognizer:AsrManager(models:reduced))
+            return reduced
         }
     }
 
     struct Windows {
         let short:Window
         let medium:Window?
+        var sharedFull:AsrModels?
         func select(_ count:Int) -> Window? {
             if fits(count,frames:short.frames) { return short }
             guard let medium, fits(count,frames:medium.frames) else { return nil }
@@ -137,6 +153,11 @@ enum ShortEncoder {
         #else
         do {
             #if PROSE_LONG_TEST
+            if ProcessInfo.processInfo.environment["PROSE_DURATION"] == "combined" {
+                let pack = try await load(models,at:root,allowBuild:allowBuild,frames:[64,112,188],combined:true)
+                return Windows(short:Window(frames:64,recognizer:AsrManager(models:pack[0])),
+                               medium:Window(frames:112,recognizer:AsrManager(models:pack[1])),sharedFull:pack[2])
+            }
             if ["steady","prime"].contains(ProcessInfo.processInfo.environment["PROSE_DURATION"] ?? "") {
                 guard let one = try await prepare(models,at:root,allowBuild:allowBuild,
                                                   frames:[mediumFrames]).first else { return nil }

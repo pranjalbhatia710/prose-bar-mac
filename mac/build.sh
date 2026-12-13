@@ -85,6 +85,9 @@ if [[ -n "${PROSE_WINDOWS_DIR:-}" ]]; then
     if [[ "${PROSE_WINDOW_TEST:-}" != 1 ]]; then
         cp "$PROSE_WINDOWS_DIR/Encoder112.mlmodel" "$graphs/"
     fi
+    if [[ -f "$PROSE_WINDOWS_DIR/EncoderShared1.mlmodel" ]]; then
+        cp "$PROSE_WINDOWS_DIR/EncoderShared1.mlmodel" "$graphs/"
+    fi
     if [[ "${PROSE_WINDOW_TEST:-}" = 1 ]]; then
         cp "$PROSE_WINDOWS_DIR/Encoder40.mlmodel" "$graphs/"
     fi

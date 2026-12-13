@@ -36,7 +36,7 @@ def compile_asset(name,data):
     os.link(core/"weights/weight.bin",weights)
 
 
-def assemble():
+def assemble(export=None):
     raw = get("Data/com.apple.CoreML/model.mlmodel",GRAPH)
     models = {n:Model_pb2.Model.FromString(raw if n==188 else specialize(raw,n)) for n in counts}
     group = Model_pb2.Model.FromString(raw)
@@ -54,6 +54,10 @@ def assemble():
         func.output.extend(model.description.output)
         program.functions[name].CopyFrom(model.mlProgram.functions["main"])
     meta.defaultFunctionName = "enc_188"
+    if export:
+        export.write_bytes(group.SerializeToString(deterministic=True))
+        print("Combined graph",hashlib.sha256(export.read_bytes()).hexdigest())
+        return
     compile_asset("all",group.SerializeToString(deterministic=True))
     for n,model in models.items():
         compile_asset(n,model.SerializeToString(deterministic=True))
@@ -94,5 +98,7 @@ if __name__ == "__main__":
     checked(os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted","Hosted runs only")
     if sys.argv[1]=="build":
         assemble()
+    elif sys.argv[1]=="graph":
+        assemble(Path(sys.argv[2])/"EncoderShared1.mlmodel")
     else:
         measure(sys.argv[1]=="multi")
