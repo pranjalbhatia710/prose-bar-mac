@@ -33,6 +33,16 @@ enum APIPathCheck {
         let bounds = NSRect(x:0,y:0,width:600,height:200)
         let live = InkLine(text:"I might",anchor:caret,visible:bounds,empty:true,previous:nil)
         check(live?.frame.minX == caret.minX && live?.frame.midY == caret.midY,"missed baseline")
+        let liveSpeech = String(repeating:"A confirmed time is ",count:12) + "noon on Tuesday."
+        let panned = InkLine(text:liveSpeech,anchor:caret,visible:bounds,empty:true,previous:live,followEnd:true)
+        check(panned?.frame == live?.frame && panned?.text == liveSpeech &&
+              (panned?.pan.end ?? 0) > 0 && (panned?.glide.end ?? 336) <= 306,"lost live tail or moved the caret")
+        let back = InkLine(text:"Tuesday",anchor:caret,visible:bounds,empty:true,previous:panned,followEnd:true)
+        check(back?.pan.end == 0 && back?.frame == live?.frame,"shorter revision left a scrolled line")
+        for value in ["first\nsecond","مرحبا",String(repeating:"z",count:4097)] {
+            check(InkLine(text:value,anchor:caret,visible:bounds,empty:false,previous:live,followEnd:true) == nil,
+                  "unsupported line evaded the rolling preview guard")
+        }
         for value in ["first\nsecond","مرحبا",String(repeating:"coffee ",count:40)] {
             check(InkLine(text:value,anchor:caret,visible:bounds,empty:false,previous:nil) == nil,
                   "unsafe inline layout")

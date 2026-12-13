@@ -40,6 +40,7 @@ struct FirstReviewPaint: NSViewRepresentable {
 // contains the exact original, including its Unicode and whitespace.
 struct PadSweep: View {
     let item: InkPreview
+    let caption:String
     let reveal: () -> Void
     private let result: AttributedString
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -48,8 +49,9 @@ struct PadSweep: View {
     @State private var complete = false
     @State private var start: TimeInterval?
 
-    init(item:InkPreview, reveal:@escaping ()->Void) {
+    init(item:InkPreview, caption:String = "Suggested edit", reveal:@escaping ()->Void) {
         self.item = item
+        self.caption = caption
         self.reveal = reveal
         var result = AttributedString(item.after)
         for span in InkDelta.ranges(from:item.before,to:item.after) where span.length > 0 {
@@ -70,7 +72,7 @@ struct PadSweep: View {
                     .font(.system(size:20)).lineSpacing(3)
                     .frame(maxWidth:.infinity,alignment:.topLeading)
                     .fixedSize(horizontal:false,vertical:true)
-                    .accessibilityLabel("Suggested edit").accessibilityValue(item.after)
+                    .accessibilityLabel(caption).accessibilityValue(item.after)
                     .background(FirstReviewPaint {
                         // On a cold window layout can cost more than the sweep.
                         // Start both approval and motion at the first visible

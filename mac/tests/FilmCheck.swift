@@ -303,13 +303,37 @@ import SwiftUI
                       board.string(forType:.string) == "UNTOUCHED",
                       (long ? !words.isEmpty : DictationMetrics.wordErrorRate(reference:phrase,transcript:words) == 0)
                 else { throw PadCheck.Failure("Unexpected review state or wrong final transcript") }
+                // Wait for AppKit to paint the real held transcript, not
+                // merely for the recognizer callback or a timer to fire.
+                guard let held = pad.transcript, held.after.utf8.elementsEqual(words.utf8),
+                      !pad.comparingLive, !pad.targetLost else {
+                    throw PadCheck.Failure("The final transcript was not in the Pad")
+                }
+                for _ in 0..<60 {
+                    if pad.visibleEdit { break }
+                    try await PadCheck.wait(0.01)
+                }
+                guard pad.visibleEdit else { throw PadCheck.Failure("The transcript was never drawn") }
+                func key(_ t:TimeInterval, repeatKey:Bool = false) throws -> NSEvent {
+                    guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,
+                        timestamp:t,windowNumber:window.windowNumber,context:nil,
+                        characters:"\r",charactersIgnoringModifiers:"\r",isARepeat:repeatKey,keyCode:36)
+                    else { throw PadCheck.Failure("Missing confirmation event") }
+                    return event
+                }
+                NSApp.sendEvent(try key(0.01))
+                NSApp.sendEvent(try key(ProcessInfo.processInfo.systemUptime,repeatKey:true))
+                guard pad.field.string == initial, !model.copiedAndHidden, board.string(forType:.string) == "UNTOUCHED"
+                else { throw PadCheck.Failure("Queued or repeated Return approved a transcript") }
                 film.scene = "checked"
                 try await PadCheck.wait(1.1)
-                guard model.canUse, model.proposal == words, pad.field.string == initial else {
+                guard model.canUse, model.proposal == words, pad.field.string == initial, pad.visibleEdit,
+                      pad.transcript?.version == held.version else {
                     throw PadCheck.Failure("Draft or target changed while checking the result")
                 }
-                model.deliver()
-                print("PASS ",name,"held for review until scripted confirmation")
+                NSApp.sendEvent(try key(ProcessInfo.processInfo.systemUptime))
+                guard pad.transcript == nil else { throw PadCheck.Failure("Review did not clear") }
+                print("PASS ",name,"painted the final in Pad, ignored queued and repeated Return, then accepted ⌘Return")
             }
             guard model.copiedAndHidden, long ? !words.isEmpty :
                 DictationMetrics.wordErrorRate(reference:phrase,transcript:words) == 0 else {

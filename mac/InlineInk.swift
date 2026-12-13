@@ -71,12 +71,14 @@ struct InkLine {
     let text: String
     let pointSize: CGFloat
     let glide: InkGlide
+    let pan: InkGlide
     let emptyField: Bool
     init?(text: String, anchor c: NSRect, visible: NSRect, empty: Bool,
           previous: InkLine?, now: Double = ProcessInfo.processInfo.systemUptime,
-          availableWidth:CGFloat = 336) {
+          availableWidth:CGFloat = 336, followEnd:Bool = false) {
+        let limit = followEnd ? 4096 : 512
         guard (12...29).contains(c.size.height), (0...4).contains(c.size.width),
-              text.utf8.prefix(513).count <= 512,
+              text.utf8.prefix(limit+1).count <= limit,
               text.rangeOfCharacter(from:.controlCharacters) == nil,
               !text.contains(where: { $0.isNewline }) else { return nil }
         let size = min(20,max(11,(c.height * 0.81).rounded()))
@@ -90,14 +92,20 @@ struct InkLine {
         // A clear fixed canvas prevents window resize animation on each word.
         let canvas = NSRect(x:c.minX,y:c.midY-height/2,
                             width:min(availableWidth,floor(visible.maxX - c.minX)),height:height)
-        guard advance.isFinite, advance >= 0, advance+30 <= canvas.width,
+        guard advance.isFinite, advance >= 0,
+              advance+30 <= canvas.width || (followEnd && canvas.width >= 144),
               visible.contains(canvas) else { return nil }
         self.text = text
         frame = canvas
         anchor = c
         pointSize = size
         emptyField = empty
-        glide = InkGlide(to:advance,at:now,from:previous?.glide)
+        // Keep the mark in the same transparent strip even after long
+        // dictation. Only move a drawing, never the host caret or text.
+        let stop = min(advance,canvas.width-30)
+        let old = previous.flatMap { $0.frame == canvas ? $0 : nil }
+        glide = InkGlide(to:stop,at:now,from:old?.glide)
+        pan = InkGlide(to:advance-stop,at:now,from:old?.pan)
     }
 }
 
@@ -135,12 +143,16 @@ struct InkAtCaret: View {
         InkTimeline(paused:still) { now in
             let reading = line.glide.sample(now)
             let edge = still ? line.glide.end : reading.0
-            let lift = still ? 0 : min(1,abs(reading.1)/530)
+            let moving = line.pan.sample(now)
+            let offset = still ? line.pan.end : min(line.pan.end,moving.0)
+            let lift = still ? 0 : min(1,(abs(reading.1)+abs(moving.1))/530)
             let voice = !still && model.stage == .listening ? model.meter.levels(at:now) : [0,0,0]
             let energy = still ? 0 : model.replyMotion.energy(at:now)
             let pulse = energy*sin(model.replyMotion.position(at:now)*0.35)
             let tint = inkTint(scheme)
             let face = Text(verbatim:line.text).font(.system(size:line.pointSize)).foregroundColor(.primary)
+            let checking = model.stage == .finishing && !still
+            let phase = now * 10
             Canvas { g, size in
                 let y = size.height/2, x = edge+14
                 // Cover only the placeholder on the insertion line in an empty field.
@@ -150,16 +162,25 @@ struct InkAtCaret: View {
                     g.fill(Path(strip),with:.color(Color(nsColor:.textBackgroundColor)))
                 }
                 var letters = g
-                letters.clip(to:Path(CGRect(x:0,y:0,width:edge+1,height:size.height)))
-                letters.draw(face, at:CGPoint(x:0,y:y-0.35), anchor:.leading)
-                inkStroke(&g,x-5-0.8*lift,y-1.5*voice[0]-lift+pulse,11.5+4.5*voice[0],tint.opacity(0.85))
-                inkStroke(&g,x+5+0.8*lift,y+1.5*voice[2]+lift-pulse,11.5+4.5*voice[2],tint.opacity(0.85))
-                inkStroke(&g,x,y-1.7*lift-pulse,15+5.5*voice[1]-energy*2,tint)
+                let inset = offset > 0.5 ? line.pointSize+2 : 0
+                letters.clip(to:Path(CGRect(x:inset,y:0,width:max(0,edge+1-inset),height:size.height)))
+                letters.draw(face, at:CGPoint(x:-offset,y:y-0.35), anchor:.leading)
+                if inset > 0 {
+                    g.draw(Text("…").font(.system(size:line.pointSize)).foregroundColor(.secondary),
+                           at:CGPoint(x:0,y:y-0.35),anchor:.leading)
+                }
+                let left = checking ? 1.7*sin(phase) : 0.0
+                let middle = checking ? 1.7*sin(phase-1.05) : 0.0
+                let right = checking ? 1.7*sin(phase-2.10) : 0.0
+                inkStroke(&g,x-5-0.8*lift,y-1.5*voice[0]-lift+pulse-left,11.5+4.5*voice[0],tint.opacity(0.85))
+                inkStroke(&g,x+5+0.8*lift,y+1.5*voice[2]+lift-pulse-right,11.5+4.5*voice[2],tint.opacity(0.85))
+                inkStroke(&g,x,y-1.7*lift-pulse-middle,15+5.5*voice[1]-energy*2,tint)
             }
         }
         .frame(width:line.frame.width,height:line.frame.height)
         .accessibilityElement()
-        .accessibilityLabel(model.stage == .sending ? "Writing with Prose" : "Dictation preview")
+        .accessibilityLabel(model.stage == .sending ? "Writing with Prose" :
+                            model.stage == .finishing ? "Checking transcript" : "Dictation preview")
         .accessibilityValue(line.text)
         .accessibilityAction(named:Text("Cancel")) {
             if model.stage == .sending { model.cancelAPI() } else { model.hide() }

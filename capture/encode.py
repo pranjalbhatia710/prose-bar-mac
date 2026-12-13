@@ -322,7 +322,7 @@ def render(src, target):
                                           fill="#1D2949",anchor="mm")
                 if scene not in scenes:
                     scenes[scene] = i
-                if (scene not in saved and scene in ("inserted","applied","deadline","message-inserted","email-refused","email-style","finish","voice-review","voice-approved","quick-review","quick-paste")):
+                if (scene not in saved and scene in ("checked","inserted","applied","deadline","message-inserted","email-refused","email-style","finish","voice-review","voice-approved","quick-review","quick-paste")):
                     out.save(target.with_name(target.stem+"-"+scene+".png"))
                     saved.add(scene)
                 raw = out.tobytes()

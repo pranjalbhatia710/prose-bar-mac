@@ -85,6 +85,9 @@ struct PadInk {
     private(set) var scroll = NSScrollView()
     @Published private(set) var style = Channel.messages
     @Published private(set) var preview: InkPreview?
+    @Published private(set) var transcript: InkPreview?
+    @Published private(set) var comparingLive = false
+    @Published private(set) var targetLost = false
     @Published private(set) var notice = ""
     @Published private(set) var empty = true
     @Published private(set) var undoable = false
@@ -158,6 +161,7 @@ struct PadInk {
     }
 
     func windowWillClose(_ notification:Notification) {
+        clearTranscript()
         state?.closePadSession()
         appliedEdit = nil
         clearPreview()
@@ -171,6 +175,7 @@ struct PadInk {
     }
 
     func textDidChange(_ notification:Notification) {
+        if transcript != nil && state?.inTransfer != true { targetLost = true }
         appliedEdit = nil
         clearPreview()
         empty = field.string.isEmpty
@@ -183,20 +188,28 @@ struct PadInk {
     }
 
     func listen() {
-        guard !live, preview == nil, window?.isKeyWindow == true,
+        guard !live, preview == nil, transcript == nil, window?.isKeyWindow == true,
               let state, state.canBegin, window?.makeFirstResponder(field) == true else { return }
         notice = ""
         state.begin()
     }
 
     func textViewDidChangeSelection(_ notification:Notification) {
+        if transcript != nil && state?.inTransfer != true { targetLost = true }
         // Stop displaying provisional text as soon as this caret moves.
         // The original editor ticket independently rejects the actual write.
         if liveInk != nil { liveInk = nil }
     }
 
     func windowDidResignKey(_ notification:Notification) {
+        if transcript != nil { targetLost = true }
         if liveInk != nil { liveInk = nil }
+    }
+
+    func textView(_ textView:NSTextView, shouldChangeTextIn range:NSRange, replacementString:String?) -> Bool {
+        // Leave the original caret intact under the comparison. The checked
+        // transfer still has to pass NativeEditor's independent revision test.
+        transcript == nil || state?.inTransfer == true
     }
 
     func windowDidResize(_ notification:Notification) {
@@ -205,7 +218,7 @@ struct PadInk {
 
     static func capture() -> Insertion? {
         if shared.window?.isKeyWindow == true {
-            guard shared.preview == nil, let editor = shared.editor else { return nil }
+            guard shared.preview == nil, shared.transcript == nil, let editor = shared.editor else { return nil }
             return Insertion(editor)
         }
         guard let external = ProseInputController.front else { return nil }
@@ -219,6 +232,18 @@ struct PadInk {
     }
     @discardableResult func layoutLive(_ model:BarState) -> Bool {
         guard state === model else { return false }
+        if (live || transcript != nil), let item = model.padTranscript,
+           window?.isVisible == true, preview == nil {
+            endListening()
+            if transcript?.version != item.version {
+                clearTranscript()
+                targetLost = model.destination?.hasCurrentAnchor != true || window?.isKeyWindow != true ||
+                    window?.firstResponder !== field || !field.string.isEmpty
+                transcript = item
+            }
+            return true
+        }
+        if transcript != nil { clearTranscript() }
         guard model.recording else { endListening(); return false }
         if live, model.stage == .requesting, window?.isKeyWindow == true { return true }
         guard live, let target = model.destination, target.atEnd,
@@ -239,6 +264,7 @@ struct PadInk {
     }
 
     func didTransfer(_ result:String) {
+        clearTranscript()
         guard window?.isKeyWindow == true, preview == nil else { return }
         notice = result
     }
@@ -265,13 +291,14 @@ struct PadInk {
     }
 
     func select(_ channel:Channel) {
-        guard style != channel, !live else { return }
+        guard style != channel, !live, transcript == nil else { return }
         style = channel
         if preview != nil { review() }
         else { notice = ""; window?.makeFirstResponder(field) }
     }
 
     func sample() {
+        guard transcript == nil else { return }
         guard !live, preview == nil, field.string.isEmpty, window?.isKeyWindow == true else { return }
         window?.makeFirstResponder(field)
         field.insertText(Self.example,replacementRange:NSRange(location:0,length:0))
@@ -279,6 +306,7 @@ struct PadInk {
     }
 
     func review() {
+        guard transcript == nil else { return }
         guard !live, window?.isKeyWindow == true, !field.hasMarkedText(), !field.string.isEmpty else { return }
         let original = field.string
         guard original.utf16.count <= 3000 else { notice = "Review up to 3,000 characters at a time."; return }
@@ -305,9 +333,46 @@ struct PadInk {
     }
 
     func reveal(_ item:InkPreview) {
-        guard preview?.version == item.version, !visibleEdit else { return }
+        guard (preview?.version == item.version || transcript?.version == item.version),
+              !comparingLive, !visibleEdit else { return }
         displayedAt = ProcessInfo.processInfo.systemUptime
         visibleEdit = true
+    }
+
+    private func clearTranscript() {
+        guard transcript != nil else { return }
+        transcript = nil
+        comparingLive = false
+        targetLost = false
+        displayedAt = nil
+        visibleEdit = false
+    }
+
+    func compareTranscript(_ item:InkPreview) {
+        guard transcript?.version == item.version, state?.inTransfer == false else { return }
+        displayedAt = nil
+        visibleEdit = false
+        comparingLive.toggle()
+    }
+
+    func discardTranscript(_ item:InkPreview) {
+        guard transcript?.version == item.version, state?.inTransfer == false else { return }
+        clearTranscript()
+        state?.hide()
+        window?.makeFirstResponder(field)
+    }
+
+    func acceptTranscript(_ item:InkPreview) {
+        guard let state, window?.isKeyWindow == true, !comparingLive, visibleEdit,
+              state.canUse, transcript?.version == item.version,
+              let final = state.padTranscript, final.version == item.version,
+              final.after.utf8.elementsEqual(item.after.utf8) else { return }
+        if targetLost { state.copy() } else { state.deliver() }
+        // A failed transfer must leave the words accessible in full review.
+        if !state.copiedAndHidden {
+            clearTranscript()
+            state.resized?()
+        }
     }
 
     // A second keydown may have been queued before the replacement appeared.
@@ -318,6 +383,10 @@ struct PadInk {
               let window, window.isKeyWindow,
               event.window === window || event.windowNumber == 0 else { return false }
         if event.isARepeat { return true }
+        if let held = transcript {
+            if let displayedAt, event.timestamp >= displayedAt { acceptTranscript(held) }
+            return true
+        }
         guard let item = preview else { return false }
         if let displayedAt, event.timestamp >= displayedAt { apply(item) }
         return true
@@ -372,6 +441,7 @@ struct PadInk {
     }
 
     func undo() {
+        guard transcript == nil else { return }
         guard !live, preview == nil, let window, window.isKeyWindow, field.window === window,
               window.makeFirstResponder(field), !field.hasMarkedText(), field.isEditable,
               let manager = field.undoManager, manager.canUndo else { return }
@@ -418,15 +488,26 @@ private struct PadView: View {
                 Picker("Style",selection:Binding(get:{pad.style},set:{pad.select($0)})) {
                     ForEach([Channel.messages,.email,.slack],id:\.self) { Text($0.label).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden().frame(width:286)
-                    .disabled(pad.live)
+                    .disabled(pad.live || pad.transcript != nil)
             }.padding(.bottom,21)
             Divider()
             HStack(spacing:6) {
-                Text(pad.preview != nil ? "Suggested edit" : "Draft").fontWeight(.medium)
+                Text(pad.transcript != nil ? (pad.comparingLive ? "Live words" : "Final transcript") :
+                     (pad.preview != nil ? "Suggested edit" : "Draft")).fontWeight(.medium)
                 Spacer()
-                if pad.live {
-                    Text(model.stage == .finishing ? "Finishing…" : model.stage == .requesting ? "Starting…" : "Listening")
-                        .foregroundStyle(blue)
+                if let item = pad.transcript {
+                    if item.before != item.after {
+                        Button(pad.comparingLive ? "Show final transcript" : "Compare live words") {
+                            pad.compareTranscript(item)
+                        }.buttonStyle(.plain).foregroundStyle(blue)
+                    } else {
+                        Text("Waiting for your approval")
+                    }
+                } else if pad.live {
+                    HStack(spacing:6) {
+                        Text(model.stage == .finishing ? "Checking words…" : model.stage == .requesting ? "Starting…" : "Listening")
+                        Text(String(format:"%d:%02d",model.elapsed/60,model.elapsed%60)).monospacedDigit()
+                    }.foregroundStyle(blue)
                 } else {
                     Text(pad.preview == nil ? "Cleared when you close this window" : "Your draft is unchanged")
                 }
@@ -434,9 +515,10 @@ private struct PadView: View {
             .font(.system(size:12)).foregroundStyle(.secondary).padding(.top,22).padding(.bottom,6)
             ZStack(alignment:.topLeading) {
                 PadEditor(view:pad.scroll)
-                    .opacity(pad.preview == nil ? 1 : 0).allowsHitTesting(pad.preview == nil)
-                    .accessibilityHidden(pad.preview != nil)
-                if pad.empty && !pad.live {
+                    .opacity(pad.preview == nil && pad.transcript == nil ? 1 : 0)
+                    .allowsHitTesting(pad.preview == nil && pad.transcript == nil)
+                    .accessibilityHidden(pad.preview != nil || pad.transcript != nil)
+                if pad.empty && !pad.live && pad.transcript == nil {
                     Text("Type, paste or dictate a sentence…")
                         .font(.system(size:20)).foregroundStyle(.tertiary)
                         .padding(.top,7).padding(.leading,2).allowsHitTesting(false)
@@ -461,13 +543,34 @@ private struct PadView: View {
                         .offset(x:p.x,y:p.y+depth).allowsHitTesting(false)
                         .accessibilityValue(ink.source)
                 }
-                if let item = pad.preview {
+                if let item = pad.transcript {
+                    if pad.comparingLive {
+                        ScrollView {
+                            Text(verbatim:item.before).font(.system(size:20)).lineSpacing(3)
+                                .frame(maxWidth:.infinity,alignment:.topLeading)
+                                .fixedSize(horizontal:false,vertical:true).padding(.top,7)
+                        }.accessibilityLabel("Live transcript for comparison only")
+                    } else {
+                        PadSweep(item:item,caption:"Final transcript") { pad.reveal(item) }.id(item.version)
+                    }
+                } else if let item = pad.preview {
                     PadSweep(item:item) { pad.reveal(item) }.id(item.version)
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).clipped()
             Divider()
             HStack(spacing:16) {
-                if let item = pad.preview {
+                if let item = pad.transcript {
+                    Button("Discard") { pad.discardTranscript(item) }
+                        .help("Discard this dictation and leave the draft untouched")
+                    Text(pad.comparingLive ? "Only the final transcript can be inserted." :
+                         pad.targetLost ? "The original caret moved. Copy to paste it yourself." :
+                         model.message.isEmpty ? "Check the wording before inserting." : model.message)
+                        .font(.system(size:12)).foregroundStyle(.secondary).lineLimit(3)
+                    Spacer(minLength:4)
+                    Button(pad.targetLost ? "Copy  ⌘↩" : "Insert  ⌘↩") { pad.acceptTranscript(item) }
+                        .buttonStyle(.borderedProminent).disabled(!pad.visibleEdit || !model.canUse || pad.comparingLive)
+                        .help("Insert the final transcript if the caret is unchanged. Otherwise copy it.")
+                } else if let item = pad.preview {
                     Button("Keep original") { pad.keep() }.keyboardShortcut(.cancelAction)
                     Spacer()
                     Button("Apply edit") { pad.apply(item) }
@@ -489,8 +592,8 @@ private struct PadView: View {
                     } label: {
                         HStack(spacing:7) {
                             Image(systemName: pad.live ? "stop.fill" : "mic.fill")
-                            Text(pad.live ? "Stop" : "Dictate")
-                            if model.availableShortcut { Text("⌥⇧Space").foregroundStyle(.white.opacity(0.84)) }
+                            Text(pad.live ? (model.stage == .finishing ? "Checking" : "Stop") : "Dictate")
+                            if model.availableShortcut && !pad.live { Text("⌥⇧Space").foregroundStyle(.white.opacity(0.84)) }
                         }
                     }.buttonStyle(.borderedProminent)
                         .disabled(pad.live ? model.stage == .finishing : !model.canBegin)

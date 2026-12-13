@@ -163,6 +163,16 @@ enum Channel: String, CaseIterable {
     }
     @Published private(set) var destination: Insertion?
     private var fromPad = false
+    // Preserve the live reading only for this local comparison. It must
+    // never become the text we insert, a reference, or a learned example.
+    private var liveComparison:String?
+    var padTranscript:InkPreview? {
+        guard fromPad, hasRawSpeech, stage == .review, !copiedAndHidden, !inTransfer,
+              !decidingDelivery, !inlineTyping, !fromAPI, warning.isEmpty, hasText,
+              destination?.emptyField == true, proposal.utf8.elementsEqual(original.utf8),
+              liveComparison != nil || reviewFirst else { return nil }
+        return InkPreview(version:editVersion,before:liveComparison ?? original,after:proposal,anchor:nil)
+    }
     private var slowStart = false
     private var capturedCaret: NSRect?
     private var lostCaret = false
@@ -305,6 +315,7 @@ enum Channel: String, CaseIterable {
         preserveSpeechCorrections = false
         countedVoice.removeAll()
         fromPad = false
+        liveComparison = nil
         slowStart = false
         copiedAndHidden = false
         timer?.invalidate()
@@ -424,6 +435,7 @@ enum Channel: String, CaseIterable {
     func finishedSpeech(_ words:String, issue:String?, explicitlyStopped:Bool) {
         guard recording else { return }
         let disagreement = issue == nil ? SpeechAgreement.review(preview:original,final:words) : nil
+        if fromPad, disagreement != nil { liveComparison = original }
         if issue == nil { metrics.final(); hasRawSpeech = true }
         preserveSpeechCorrections = verbatim || disagreement != nil
         original = words
@@ -714,6 +726,7 @@ enum Channel: String, CaseIterable {
         switch outcome {
         case .inserted:
             metrics.delivered(inserted:true)
+            liveComparison = nil
             copiedAndHidden = true
             message = "Inserted in \(target.label)."
             if fromPad { ProsePad.shared.didTransfer("Inserted.") }
@@ -744,6 +757,7 @@ enum Channel: String, CaseIterable {
         }
         copiedAndHidden = true
         destination = nil
+        liveComparison = nil
         metrics.delivered(inserted:false)
         message = "Copied. Paste with ⌘V."
         if fromPad { ProsePad.shared.didTransfer("Copied. Paste with ⌘V.") }

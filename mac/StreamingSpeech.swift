@@ -434,8 +434,12 @@ import CoreML
         latencyActivity = ProcessInfo.processInfo.beginActivity(
             options:[.userInitiatedAllowingIdleSystemSleep,.latencyCritical],reason:"Process live dictation")
         started = true
-        if let fixture { fixture(input.continuation) }
-        else {
+        if let fixture {
+            // Match a real input opening. A slow first model prediction
+            // says nothing about whether capture itself began on time.
+            level(0)
+            fixture(input.continuation)
+        } else {
             // SpeechInput has already checked the microphone permission.
             try openMicrophone(level:level)
             level(0)

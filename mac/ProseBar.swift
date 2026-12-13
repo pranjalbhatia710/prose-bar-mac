@@ -436,6 +436,10 @@ final class BarPanel: NSPanel {
         notice = nil
         state.didShow()
         layout()
+        if ProsePad.shared.transcript != nil {
+            ProsePad.shared.window?.makeKeyAndOrderFront(nil)
+            return
+        }
         if ProsePad.shared.liveLine != nil && state.recording { return }
         if (state.showsMark && !state.inlineTyping) || state.stage == .check { panel.orderFrontRegardless() }
         else { panel.makeKeyAndOrderFront(nil) }
@@ -529,7 +533,7 @@ final class BarPanel: NSPanel {
         if state.availableShortcut, let caret = state.markCaret, let target = state.destination, target.atEnd,
            let screen = NSScreen.screens.first(where: { $0.visibleFrame.contains(NSPoint(x:caret.midX,y:caret.midY)) }),
            let line = InkLine(text:state.original,anchor:caret,visible:screen.visibleFrame,
-                              empty:target.emptyField,previous:state.ink) {
+                              empty:target.emptyField,previous:state.ink,followEnd:true) {
             markScreen = screen
             anchored = true
             motion.stop()
