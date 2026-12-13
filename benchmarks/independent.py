@@ -83,6 +83,8 @@ def prepare(dest, medium=False):
     if medium:
         chosen = further(rows, earlier)
         lock = hashlib.sha256("\n".join(chosen).encode()).hexdigest()
+        check(len(chosen) == 19 and lock == "65617da9fdc45196ccf6d9338c57c1af7445e5bc152994f87a6a6407e8772e44",
+              "Longer selection changed")
     print("Locked selection", len(chosen), lock, flush=True)
     # Resolve the SHA-256 pointers at the exact commit used for the index.
     url = source.BASE.replace("co/datasets/", "co/api/datasets/").replace("/resolve/", "/tree/")
@@ -162,4 +164,4 @@ if __name__ == "__main__":
     elif sys.argv[1:] == ["score"]:
         score(target, Path(env["PROSE_WINDOW_REPORT"]))
     else:
-        raise ValueError("Expected stage or score")
+        raise ValueError("Expected stage, medium or score")

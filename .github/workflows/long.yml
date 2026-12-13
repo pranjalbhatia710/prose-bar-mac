@@ -18,6 +18,10 @@ on:
         description: Compare additional EdAcc recordings beyond the earlier cutoff
         type: boolean
         default: false
+      prime:
+        description: Compare two and three resident graphs after preparing the large one
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -68,11 +72,16 @@ jobs:
         env:
           PROSE_PRECISION: '1'
           STEADY: ${{ inputs.steady }}
+          PRIME: ${{ inputs.prime }}
         run: |
           set -euo pipefail
           order=(prior extended)
           if [[ "$(sw_vers -productVersion)" = 15.* ]]; then order=(extended prior); fi
           if [[ "$STEADY" == true ]]; then order=(steady); fi
+          if [[ "$PRIME" == true ]]; then
+            order=(prime triple)
+            if [[ "$(sw_vers -productVersion)" = 15.* ]]; then order=(triple prime); fi
+          fi
           rc=0
           for name in "${order[@]}"; do
             echo "START BLOCK $name"

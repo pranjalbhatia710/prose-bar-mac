@@ -166,9 +166,15 @@ import CoreML
                         compact = try await ShortEncoder.available(models,at:location,allowBuild:true)
                     }
                     if preheat, let manager = finalPass {
-                        // Prime only the common path. Running both final
-                        // graphs at setup added work and coincided with
-                        // late previews on both small hosted machines.
+                        #if PROSE_LONG_TEST
+                        let policy = ProcessInfo.processInfo.environment["PROSE_DURATION"] ?? ""
+                        let preparing = ProcessInfo.processInfo.systemUptime
+                        if ["prime","triple"].contains(policy) {
+                            try await Self.warm(manager)
+                            if let medium = compact?.medium { try await Self.warm(medium.recognizer) }
+                        }
+                        print("WARM",policy,"extra preparation ms",Int(1000*(ProcessInfo.processInfo.systemUptime-preparing)))
+                        #endif
                         if let short = compact {
                             do { try await Self.warm(short.short.recognizer) }
                             catch {
