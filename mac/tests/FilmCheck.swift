@@ -22,6 +22,7 @@ import SwiftUI
     private var lastFile = ""
     private var task:Task<Void,Never>?
     private var failure:Error?
+    private var samples = 0
     var scene:String
     var now:Double { ProcessInfo.processInfo.systemUptime }
     init(window:NSWindow,root:URL,name:String,label:String,scene:String) throws {
@@ -35,13 +36,18 @@ import SwiftUI
     func start() {
         began = now
         task = Task { @MainActor [weak self] in
+            let activity = ProcessInfo.processInfo.beginActivity(
+                options:[.userInitiatedAllowingIdleSystemSleep,.latencyCritical],
+                reason:"Sample Prose's own animated views at the clocked presentation time")
+            defer { ProcessInfo.processInfo.endActivity(activity) }
             var tick = 0
             while let self, !Task.isCancelled {
                 do {
                     guard self.now - self.began < 45 else { throw PadCheck.Failure("Recording timeout") }
                     try autoreleasepool { try self.capture() }
                     tick = max(tick+1,Int((self.now-self.began)*60)+1)
-                    try await Task.sleep(for:.seconds(max(0.001,self.began+Double(tick)/60-self.now)))
+                    try await Task.sleep(for:.seconds(max(0.001,self.began+Double(tick)/60-self.now)),
+                                         tolerance:.milliseconds(1))
                 } catch {
                     if !Task.isCancelled { self.failure = error }
                     break
@@ -51,6 +57,7 @@ import SwiftUI
     }
     func cancel() { task?.cancel(); task = nil }
     private func capture() throws {
+        samples += 1
         let instant = Int(1000*(now-began))
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
@@ -77,7 +84,7 @@ import SwiftUI
         let report = Recording(passed:true,source:"Time-stamped AppKit content-view capture on a hosted Apple silicon Mac. Scripted controls. No microphone, user data, external editor, desktop capture or cloud inference.",
                                label:label,frames:frames,elapsedMs:Int(1000*(now-began)))
         try JSONEncoder().encode(report).write(to:folder.appendingPathComponent("frames.json"))
-        print("Recorded",folder.lastPathComponent,frames.count,"frame changes,",report.elapsedMs,"ms")
+        print("Recorded",folder.lastPathComponent,frames.count,"frame changes,",samples,"samples,",report.elapsedMs,"ms")
     }
 }
 
@@ -181,7 +188,9 @@ import SwiftUI
             }
             let words = model.original
             print("Synthetic demo","move",move,"partial visible",watchedInline,"final",words.debugDescription,model.message)
-            guard model.copiedAndHidden, !words.isEmpty else { throw PadCheck.Failure("Dictation did not finish") }
+            guard model.copiedAndHidden, DictationMetrics.wordErrorRate(reference:phrase,transcript:words) == 0 else {
+                throw PadCheck.Failure("Speech demo did not finish with the exact normalized reference")
+            }
             if !move {
                 guard watchedInline, pad.field.string == words,
                       board.string(forType:.string) == "UNTOUCHED" else { throw PadCheck.Failure("Unverified inline insertion") }
@@ -219,17 +228,19 @@ import SwiftUI
         let board = NSPasteboard.withUniqueName()
         let model = BarState(pasteboard:board)
         let pad = ProsePad.shared
+        print("Hosted Reduce Motion", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              "Recording the normal-motion variant in Prose Pad only")
         defer { pad.window?.close(); board.releaseGlobally() }
         var okay = true
         do { try await setup(model,root) }
         catch { print("FAIL  Setup recording",error.localizedDescription); okay = false }
-        pad.show(state:model)
+        pad.show(state:model,fullMotionFilm:true)
         do {
             try await PadCheck.ready(pad)
             try await styles(pad,root)
         } catch { print("FAIL  Style recording",error.localizedDescription); okay = false }
         pad.window?.close()
-        pad.show(state:model)
+        pad.show(state:model,fullMotionFilm:true)
         do {
             try await PadCheck.ready(pad)
             try await speak(pad,model,root,board)

@@ -2,6 +2,18 @@ import AppKit
 import CoreText
 import SwiftUI
 
+// Only the isolated recording fixture requests the full-motion variant. The
+// normal app always follows the writer's Reduce Motion setting.
+private struct FilmMotionKey: EnvironmentKey {
+    static let defaultValue = false
+}
+extension EnvironmentValues {
+    var fullMotionFilm:Bool {
+        get { self[FilmMotionKey.self] }
+        set { self[FilmMotionKey.self] = newValue }
+    }
+}
+
 // A keyboard accessory can remain in the background while its editor has
 // focus. Advance visual state on a monotonic clock even without an active
 // application display link. Skip missed ticks rather than lagging behind a take.
@@ -114,7 +126,9 @@ func inkTint(_ scheme: ColorScheme) -> Color {
 struct InkAtCaret: View {
     @ObservedObject var model: BarState
     let line: InkLine
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.fullMotionFilm) private var fullMotionFilm
+    private var still:Bool { reduced && !fullMotionFilm }
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -277,8 +291,12 @@ struct InkSweepMask: Shape {
     let phase: Double
     let incoming: Bool
     let lanes: Int
+    static func bands(_ height:CGFloat) -> Int {
+        min(3,max(1,Int((height/26).rounded())))
+    }
     func path(in bounds:CGRect) -> Path {
         var path = Path()
+        let lanes = self.lanes > 0 ? self.lanes : Self.bands(bounds.height)
         let h = bounds.height/CGFloat(lanes)
         for i in 0..<lanes {
             let lane = lanes == 1 ? 1 : (lanes == 2 ? i*2 : i)

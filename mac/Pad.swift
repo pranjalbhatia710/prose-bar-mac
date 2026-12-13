@@ -66,7 +66,7 @@ extension Channel {
         scroll.documentView = field
     }
 
-    func show(state:BarState) {
+    func show(state:BarState, fullMotionFilm:Bool = false) {
         self.state = state
         if window == nil {
             let win = NSWindow(contentRect:NSRect(x:0,y:0,width:650,height:364),
@@ -79,7 +79,8 @@ extension Channel {
             win.isMovableByWindowBackground = true
             win.minSize = NSSize(width:600,height:342)
             win.delegate = self
-            let content = NSHostingView(rootView:PadView(pad:self, model:state))
+            let content = NSHostingView(rootView:PadView(pad:self, model:state)
+                .environment(\.fullMotionFilm,fullMotionFilm))
             // Switching from writing to review must not resize the window
             // around the intrinsic width of a different set of buttons.
             content.sizingOptions = []

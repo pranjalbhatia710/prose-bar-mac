@@ -5,7 +5,9 @@ import AppKit
         var errorDescription: String?
         init(_ note:String) { errorDescription = note }
     }
-    static func wait(_ seconds:Double) async throws { try await Task.sleep(for:.seconds(seconds)) }
+    static func wait(_ seconds:Double) async throws {
+        try await Task.sleep(for:.seconds(seconds),tolerance:.milliseconds(1))
+    }
 
     static func ready(_ pad:ProsePad) async throws {
         for tick in 0..<80 {

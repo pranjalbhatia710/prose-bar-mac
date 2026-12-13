@@ -75,7 +75,7 @@ struct DictationMetrics {
     }
 
     // Preserve internal apostrophes (we'll ≠ well), ignoring surrounding quotes.
-    private static func words(_ text: String) -> [String]? {
+    static func words(_ text: String) -> [String]? {
         guard text.utf8.count <= 8192 else { return nil }
         var tokens = [String]()
         var word = ""

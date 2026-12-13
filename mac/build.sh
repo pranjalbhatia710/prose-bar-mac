@@ -56,7 +56,7 @@ cp Boundary.h "$pkg/Sources/ClientBoundary/include/"
 cp KeyboardChoice.swift Insertion.swift Pad.swift PadSweep.swift ProseSettings.swift Setup.swift Account.swift Voice.swift \
     ProseBar.swift Mascot.swift DictationBar.swift InlineInk.swift InkDelta.swift \
     Writing.swift ModernSpeech.swift StreamingSpeech.swift Vocabulary.swift LiveCheck.swift \
-    DictationMetrics.swift SpeechInput.swift Target.swift ProseConnector.swift \
+    DictationMetrics.swift SpeechAgreement.swift SpeechInput.swift Target.swift ProseConnector.swift \
     tests/SelectionCheck.swift tests/InputClientCheck.swift tests/DirectAdversary.swift \
     tests/APIPathCheck.swift tests/VoiceCheck.swift tests/StreamingCheck.swift \
     tests/SpeedCheck.swift tests/AccentCheck.swift tests/PadCheck.swift tests/FilmCheck.swift "$pkg/Sources/ProseBar/"

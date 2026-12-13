@@ -255,6 +255,7 @@ enum Channel: String, CaseIterable {
     private let mic = SpeechInput()
     private var metrics = DictationMetrics()
     private var hasRawSpeech = false
+    private var preserveSpeechCorrections = false
     func showTiming() {
         metrics.present(transcript:hasRawSpeech && hasText ? original : nil)
     }
@@ -299,6 +300,7 @@ enum Channel: String, CaseIterable {
         lostCaret = false
         ink = nil
         hasRawSpeech = false
+        preserveSpeechCorrections = false
         countedVoice.removeAll()
         fromPad = false
         slowStart = false
@@ -419,8 +421,19 @@ enum Channel: String, CaseIterable {
     // microphone or timeout leaves the text visible for correction.
     func finishedSpeech(_ words:String, issue:String?, explicitlyStopped:Bool) {
         guard recording else { return }
+        let disagreement = issue == nil ? SpeechAgreement.review(preview:original,final:words) : nil
         if issue == nil { metrics.final(); hasRawSpeech = true }
+        preserveSpeechCorrections = verbatim || disagreement != nil
         original = words
+        if let disagreement {
+            proposal = words
+            warning = ""
+            fromAPI = false
+            message = disagreement
+            stage = .review
+            metrics.ready()
+            return
+        }
         // Dictation only. Never wait for style rules or a remote rewrite here.
         if verbatim {
             proposal = words
@@ -471,9 +484,17 @@ enum Channel: String, CaseIterable {
         if previous == nil || fromAPI { remember() }
         hasRawSpeech = false
         original = text
+        if preserveSpeechCorrections {
+            proposal = text
+            fromAPI = false
+            warning = ""
+            message = "Using your corrected words."
+            return
+        }
         regenerate()
     }
     func regenerate() {
+        preserveSpeechCorrections = false
         message = ""
         fromAPI = false
         let style = fromPad && voiceCard.styles.allSatisfy({ $0 == 0 }) ? channel.practiceStyle : voiceCard.tokens

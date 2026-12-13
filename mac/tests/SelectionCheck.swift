@@ -258,8 +258,46 @@ enum SelectionCheck {
                   model.proposal.utf8.elementsEqual(spoken.utf8) && !model.message.isEmpty &&
                   clipboard.string(forType:.string) == "UNCHANGED",
                   "interrupted or timed-out verbatim draft changed or delivered")
+            let corrected = String(spoken.dropLast()) + "!"
+            model.update(corrected)
+            check(model.proposal.utf8.elementsEqual(corrected.utf8) &&
+                  model.original.utf8.elementsEqual(corrected.utf8) && model.stage == .review &&
+                  view.string == "RED SUN" && hides == 0 && clipboard.string(forType:.string) == "UNCHANGED",
+                  "correcting one character in verbatim mode enabled rewriting")
         }
-        print("PASS  Interrupted and timed-out verbatim takes preserve every byte in review")
+        print("PASS  Verbatim interruptions, timeouts and one-character corrections preserve every byte")
+        for (early,final) in [("I can’t commit Friday","I can commit Friday."),
+                              ("I can commit Friday","I can't commit Friday."),
+                              ("I can","I cannot attend"),
+                              ("I might attend","I will attend."),
+                              ("Due by noon on Tuesday","Due by noon on Thursday."),
+                              ("Call at six","Call at seven."),
+                              ("I will not sign","I will sign.")] {
+            for asSpoken in [true,false] {
+                startAtCursor()
+                model.verbatim = asSpoken
+                model.useAPIForSpeech = !asSpoken
+                model.original = early
+                model.finishedSpeech(final,issue:nil,explicitlyStopped:true)
+                check(model.proposal == final && model.stage == .review && model.canUse &&
+                      model.message.contains("Check") && model.preview == nil && model.approved == nil &&
+                      view.string == "RED SUN" && hides == 0 && clipboard.string(forType:.string) == "UNCHANGED",
+                      "speech disagreement escaped review")
+            }
+        }
+        model.useAPIForSpeech = false
+        model.verbatim = true
+        for (early,final) in [("i can commit friday","I can commit Friday."),
+                              ("I'll come at six","I will come at 6."),
+                              ("i might be free","I might be free Friday after six."),
+                              ("I can't","I cannot attend.")] {
+            startAtCursor()
+            model.original = early
+            model.finishedSpeech(final,issue:nil,explicitlyStopped:true)
+            check(view.string == "RED "+final+"SUN" && hides == 1 &&
+                  clipboard.string(forType:.string) == "UNCHANGED","benign completion delayed or altered")
+        }
+        print("PASS  14 meaning reversals held before insertion or network use, four benign completions went straight through")
         model.verbatim = false
         startAtCursor()
         model.channel = .email

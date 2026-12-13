@@ -91,10 +91,16 @@ import SwiftUI
                     // Pace in-memory speech by frame duration. Stop flushes the
                     // same queue as a real take, including the final short chunk.
                     feed = Task { @MainActor in
+                        var next = clock()
                         for pcm in samples {
+                            next += Double(pcm.frameLength)/pcm.format.sampleRate
+                            let delay = next-clock()
                             do {
-                                try await Task.sleep(for:.seconds(Double(pcm.frameLength)/pcm.format.sampleRate))
+                                if delay > 0 {
+                                    try await Task.sleep(for:.seconds(delay),tolerance:.milliseconds(1))
+                                }
                             } catch { return }
+                            if Task.isCancelled { return }
                             StreamingSpeech.enqueue(pcm,sink)
                         }
                         if moved { field.setSelectedRange(NSRange(location:4,length:3)) }
