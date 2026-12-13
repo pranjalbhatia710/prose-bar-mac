@@ -16,7 +16,8 @@ import CoreML
     @Published private(set) var phase = Phase.unloaded
     struct Engines {
         let stream: StreamingEouAsrManager
-        var finalPass: ShortEncoder.Decoder?
+        let finalPass: AsrManager?
+        var compact: ShortEncoder.Window?
         var pendingUpgrade: AsrModels?
     }
     private var engines: Engines?
@@ -40,15 +41,14 @@ import CoreML
 
     // Setup is the only path allowed to fetch weights. Starting Prose or
     // taking a second dictation after Escape only opens installed files.
-    private nonisolated static func openFinal(_ directory:URL) async throws -> (ShortEncoder.Decoder,AsrModels?) {
+    private nonisolated static func openFinal(_ directory:URL) async throws -> (AsrManager,ShortEncoder.Window?,AsrModels?) {
         let location = directory.appendingPathComponent(Repo.parakeetV3.folderName,isDirectory:true)
         guard AsrModels.modelsExist(at:location,version:.v3) else { throw Failure.unavailable }
         try Task.checkCancellation()
         let models = try AsrModels.loadLocal(from:location,version:.v3)
         try Task.checkCancellation()
         let window = try await ShortEncoder.available(models,at:location,allowBuild:false)
-        if let window { return (window,nil) }
-        return (ShortEncoder.Decoder(full:AsrManager(models:models)),models)
+        return (AsrManager(models:models),window,window == nil ? models : nil)
     }
 
     private nonisolated static func openPreview(_ directory:URL) async throws -> StreamingEouAsrManager {
@@ -99,8 +99,8 @@ import CoreML
                 if installedOnly {
                     guard wantsFinalPass else { throw Failure.unavailable }
                     async let live = Self.openPreview(directory)
-                    let (final,pending) = try await Self.openFinal(directory)
-                    return try await Engines(stream:live,finalPass:final,pendingUpgrade:pending)
+                    let (final,window,pending) = try await Self.openFinal(directory)
+                    return try await Engines(stream:live,finalPass:final,compact:window,pendingUpgrade:pending)
                 }
                 #if PROSE_TIMING_BUILD
                 let size: StreamingChunkSize = TimingVariant.small ? .ms160 : .ms320
@@ -117,7 +117,8 @@ import CoreML
                 try await engine.processBufferedAudio()
                 await engine.reset()
                 try Task.checkCancellation()
-                var finalPass: ShortEncoder.Decoder?
+                var finalPass: AsrManager?
+                var compact: ShortEncoder.Window?
                 if wantsFinalPass {
                     #if PROSE_TIMING_BUILD
                     let test = ProcessInfo.processInfo.environment["PROSE_COMPARE_FINAL"] ?? "standard"
@@ -148,31 +149,29 @@ import CoreML
                     let models = try await AsrModels.downloadAndLoad(to:location, version:.v3, encoderPrecision:encoding)
                     #endif
                     try Task.checkCancellation()
+                    finalPass = AsrManager(models:models)
                     #if PROSE_TIMING_BUILD
-                    finalPass = ShortEncoder.Decoder(full:AsrManager(models:models))
                     print("Encoder windows",models.encoderLadder.map(\.seconds))
-                    if TimingVariant.preheat, let manager = finalPass?.first {
+                    if TimingVariant.preheat, let manager = finalPass {
                         let clock = ProcessInfo.processInfo.systemUptime
                         try await Self.warm(manager)
                         print("TDT silence preheat ms",Int(1000*(ProcessInfo.processInfo.systemUptime-clock)))
                     }
                     #else
                     if !compareV2 {
-                        finalPass = try await ShortEncoder.available(models,at:location,allowBuild:true)
+                        compact = try await ShortEncoder.available(models,at:location,allowBuild:true)
                     }
-                    if finalPass == nil { finalPass = ShortEncoder.Decoder(full:AsrManager(models:models)) }
-                    if preheat, let active = finalPass {
-                        do {
-                            // Prime each frequent shape here during setup.
-                            // Launch-time warmup only needs the shortest.
-                            if let wider = active.wider { try await Self.warm(wider.open(72)) }
-                            try await Self.warm(active.first)
-                        } catch {
-                            try Task.checkCancellation()
-                            guard active.wider != nil else { throw error }
-                            let fallback = AsrManager(models:models)
-                            finalPass = ShortEncoder.Decoder(full:fallback)
-                            try await Self.warm(fallback)
+                    if preheat, let manager = finalPass {
+                        // At install, pay the first-call cost on both paths,
+                        // with the common short path last. Never compile a
+                        // graph or load a wider model during an active take.
+                        try await Self.warm(manager)
+                        if let short = compact {
+                            do { try await Self.warm(short.recognizer) }
+                            catch {
+                                try Task.checkCancellation()
+                                compact = nil
+                            }
                         }
                         // A first install can spend a minute fetching the
                         // second model. Prime the actual preview path again
@@ -184,7 +183,7 @@ import CoreML
                     }
                     #endif
                 }
-                return Engines(stream:engine, finalPass:finalPass)
+                return Engines(stream:engine, finalPass:finalPass, compact:compact)
             }
             loading = job
         }
@@ -217,10 +216,10 @@ import CoreML
             let location = folder.appendingPathComponent(Repo.parakeetV3.folderName,isDirectory:true)
             let window = try? await ShortEncoder.available(models,at:location,allowBuild:true)
             guard token == revision else { return }
-            if let window { engines?.finalPass = window }
+            engines?.compact = window
         }
         guard token == revision, !Task.isCancelled, !leased, waitingTakes == 0,
-              warming == nil, let manager = engines?.finalPass?.first else { return }
+              warming == nil, let manager = engines?.compact?.recognizer ?? engines?.finalPass else { return }
         let prediction = Task { @MainActor in
             do {
                 try await beforeWarm?()
@@ -297,6 +296,7 @@ import CoreML
         let drainMs,setupMs,decodeMs:Double
     }
     private(set) var trace:FinalTrace?
+    private(set) var lastPhase = "input"
 
     // The full-take recognizer already needs mono 16 kHz PCM. Reuse those
     // exact samples for live words and only cross to the streaming actor
@@ -456,9 +456,6 @@ import CoreML
                 let converter = pair.finalPass == nil ? nil : AudioConverter()
                 var take = [Float]()
                 var preview = PreviewPackets()
-                var prepared = ShortEncoder.shippingFrames
-                var nextWindow: Task<Void,Never>?
-                defer { nextWindow?.cancel() }
                 for try await pcm in input.stream {
                     try Task.checkCancellation()
                     if fixture != nil && DispatchTime.now() >= nextMeter && !stopping {
@@ -474,17 +471,6 @@ import CoreML
                         // Drain every queued sample into it, without making that
                         // result wait behind preview frames nobody will see.
                         if stopping { continue }
-                        // Open the next shape as soon as the audio outgrows
-                        // the current one. No partial transcript, guessed end
-                        // point or discarded samples enter the final pass.
-                        if let wider = pair.finalPass?.wider {
-                            let next = ShortEncoder.shape(for:take.count)
-                            if next > prepared {
-                                nextWindow?.cancel()
-                                prepared = next
-                                nextWindow = Task { _ = try? await wider.open(next) }
-                            }
-                        }
                         #if !PROSE_TIMING_BUILD
                         guard let batch = try preview.drain(take) else { continue }
                         livePacket = batch
@@ -517,6 +503,7 @@ import CoreML
                 let text:String
                 if let finalPass = pair.finalPass {
                     let drained = ProcessInfo.processInfo.systemUptime
+                    if fixture != nil { lastPhase = "drained" }
                     // A blank *partial* must not discard audio before the
                     // independent model hears it. Reject empty/quiet takes
                     // before inference, and never submit a partial as final.
@@ -527,8 +514,10 @@ import CoreML
                     await engine.reset()
                     try await SpeechModel.shared.waitForFinalDecoder(engine)
                     let beforeDecode = ProcessInfo.processInfo.systemUptime
-                    let result = try await finalPass.recognize(take)
+                    if fixture != nil { lastPhase = "decode" }
+                    let result = try await ShortEncoder.recognize(take,using:pair.compact,otherwise:finalPass)
                     if let stopRequested, fixture != nil {
+                        lastPhase = "decoded"
                         trace = FinalTrace(samples:take.count,encoderFrames:result.frames,
                             drainMs:1000*(drained-stopRequested),setupMs:1000*(beforeDecode-drained),
                             decodeMs:1000*(ProcessInfo.processInfo.systemUptime-beforeDecode))
@@ -593,6 +582,7 @@ import CoreML
         timeout = Task { @MainActor [weak self] in
             do { try await Task.sleep(for:.seconds(deadline)) } catch { return }
             guard let self, !closed else { return }
+            lastPhase = "app-timeout-" + lastPhase
             complete(last,"Only a partial transcript arrived. Check the last words.")
         }
     }

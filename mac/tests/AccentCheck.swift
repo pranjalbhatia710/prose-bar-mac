@@ -93,6 +93,10 @@ enum TimingVariant {
         let stopToFinalMs: Double?
         let maxFeedLagMs: Double
         let failure: String?
+        let elapsedMs: Double
+        let afterStopMs: Double?
+        let lastPhase: String
+        let exceededOriginalDeadline: Bool
         let timing: StreamingSpeech.FinalTrace?
         var matchesFullWindow: Bool? = nil
     }
@@ -123,7 +127,7 @@ enum TimingVariant {
                     result = continuation
                     watchdog = Task { @MainActor in
                         do { try await Task.sleep(for: .seconds(13)) } catch { return }
-                        end(failure: "timeout")
+                        end(failure: "feed-timeout")
                     }
                     started = AccentCheck.now
                     stream.start(partial: { [self] words in
@@ -158,6 +162,14 @@ enum TimingVariant {
                 StreamingSpeech.enqueue(packet, sink)
             }
             stopped = AccentCheck.now
+            // The 13 s feed guard used to leave only 5.28 s for the
+            // longest clip. Measure the same deadline separately for each
+            // file. The app still enforces 8 s from Stop on every take.
+            watchdog?.cancel()
+            watchdog = Task { @MainActor in
+                do { try await Task.sleep(for:.seconds(10)) } catch { return }
+                end(failure:"callback-timeout")
+            }
             stream.finish()
         }
 
@@ -176,6 +188,12 @@ enum TimingVariant {
                 ? DictationMetrics.wordErrorRate(reference: clip.reference, transcript: words) : nil
             let issue: String? = failure ?? (rate == nil ? "noScore" : nil)
             let stopMs = issue == nil ? stopped.map { (finished - $0) * 1000 } : nil
+            let elapsed = (finished - started)*1000
+            let waited = stopped.map { (finished - $0)*1000 }
+            if issue != nil || elapsed > 13_000 {
+                print("REPLAY",clip.id,issue ?? "late",stream.lastPhase,"elapsed",Int(elapsed),
+                      "after Stop",Int(waited ?? -1))
+            }
             let count = Double(clip.referenceWords)
             let errors = Int(((rate ?? 1) * count).rounded())
             // Negative control. Score the same output against the other turn
@@ -193,7 +211,8 @@ enum TimingVariant {
                 previewErrors: Int(((DictationMetrics.wordErrorRate(reference: clip.reference,
                     transcript: lastPreview) ?? 1) * count).rounded()),
                 reviewFlag: SpeechAgreement.review(preview:lastPreview,final:words) != nil, stopToFinalMs: stopMs,
-                maxFeedLagMs: maxLagMs, failure: issue, timing: stream.trace))
+                maxFeedLagMs: maxLagMs, failure: issue, elapsedMs:elapsed, afterStopMs:waited,
+                lastPhase:stream.lastPhase,exceededOriginalDeadline:elapsed > 13_000,timing: stream.trace))
         }
     }
 

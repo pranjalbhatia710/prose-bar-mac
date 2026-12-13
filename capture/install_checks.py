@@ -95,7 +95,7 @@ def paired(root):
             require(len(phases) == 4 and {p[0] for p in phases} == set(trials)-{"overflow"},
                     "Missing per-take measurements")
             for step, count, frames, feed, drain, setup, decode in phases:
-                require(count == "39119" and frames == "40", "Incomplete take or unexpected shape")
+                require(count == "39119" and frames == "64", "Incomplete take or unexpected shape")
                 trials[step].update(samples=int(count), encoderFrames=int(frames), feedLagMs=int(feed),
                                     drainMs=int(drain), setupMs=int(setup), decodeMs=int(decode))
                 require(-1 <= trials[step]["stopMs"]-int(drain)-int(setup)-int(decode) <= 400,
@@ -136,7 +136,7 @@ def compare_turns(root, version):
                 right["errors"] <= left["errors"], "Unmatched or regressed speech turn")
         def extract(row):
             return {key:row.get(key) for key in ("firstLivePartialMs","stopToFinalMs","errors","reviewFlag",
-                                                 "maxFeedLagMs","timing","matchesFullWindow")}
+                                                 "maxFeedLagMs","timing","matchesFullWindow","exceededOriginalDeadline")}
         points.append(dict(id=left["id"], audioMs=left["audioMs"], old=extract(left), new=extract(right)))
     def summary(group):
         ordered = sorted(row["stopToFinalMs"] for row in group)
@@ -150,6 +150,7 @@ def compare_turns(root, version):
     print("CONVERSATIONS",json.dumps(result))
     result["turns"] = points
     result["development"] = [dict(id=t["id"],errors=t["errors"],exactParity=t["matchesFullWindow"],
+                                  exceededOriginalDeadline=t["exceededOriginalDeadline"],
                                   timing=t["timing"]) for t in secondary]
     return result
 

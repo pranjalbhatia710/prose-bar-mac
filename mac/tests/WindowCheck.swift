@@ -37,7 +37,7 @@ import Foundation
                     _ = try await ShortEncoder.prepare(original,at:location)
                     return true
                 }
-                guard let n = Int(mode), [40,72,188].contains(n) else { return false }
+                guard let n = Int(mode), [40,64,188].contains(n) else { return false }
                 let manager = FileManager.default
                 let folder = temp.appendingPathComponent(UUID().uuidString)
                 try manager.createDirectory(at:folder,withIntermediateDirectories:false)
@@ -100,7 +100,7 @@ import Foundation
                 let audio = Array(UnsafeBufferPointer(start:p,count:Int(buf.frameLength)))
                 if clip.id == publicReading.id && audio.count != 39119 { throw Problem.wrong }
                 if clip.id == fast.id && audio.count != 73561 { throw Problem.wrong }
-                let window = windows.first { $0.frames == ShortEncoder.shape(for:audio.count) }
+                let window = windows.first { $0.frames == ShortEncoder.shippingFrames && ShortEncoder.fits(audio.count,frames:$0.frames) }
                 func pass(_ engine:AsrManager) async throws -> (String,Double) {
                     var state = try TdtDecoderState(decoderLayers:await engine.decoderLayerCount)
                     let t = now()

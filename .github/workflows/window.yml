@@ -34,7 +34,7 @@ jobs:
           /usr/bin/python3 -m venv "$RUNNER_TEMP/convert"
           source "$RUNNER_TEMP/convert/bin/activate"
           python -m pip install -q --only-binary=:all: coremltools==9.0
-          python benchmarks/short_encoder.py "$RUNNER_TEMP/graphs" 40 72
+          python benchmarks/short_encoder.py "$RUNNER_TEMP/graphs" 40 64
           deactivate
           PROSE_WINDOW_TEST=1 bash mac/build.sh --package-only
       - name: Pin human and synthetic reference audio
@@ -65,11 +65,11 @@ jobs:
           app="mac/build/Prose Bar.app/Contents/MacOS/ProseBar"
           sysctl hw.memsize hw.ncpu
           PROSE_ONE_WINDOW=prepare "$app" --window-check
-          for n in 188 72 40; do
+          for n in 188 64 40; do
             PROSE_ONE_WINDOW=$n /usr/bin/time -l "$app" --window-check
           done
           PROSE_CPU_ONLY=1 PROSE_ONE_WINDOW=40 /usr/bin/time -l "$app" --window-check
           VECLIB_MAXIMUM_THREADS=1 PROSE_ONE_WINDOW=40 /usr/bin/time -l "$app" --window-check
-          for n in 40 72 188; do
+          for n in 40 64 188; do
             PROSE_ONE_WINDOW=$n /usr/bin/time -l "$app" --window-check
           done

@@ -9,7 +9,7 @@ from tour import ROOT, SHA, SOURCES, digest, inspect, make, read, require
 
 PRIOR = "86975f6b8b640da8b123be98ce255cf166ad09bd6418ae73710714a35c632aaf"
 def shape(count):
-    return 40 if count <= 47360 else (72 if count <= 88320 else 188)
+    return 64 if count <= 78080 else 188
 
 
 def checks():
@@ -30,7 +30,7 @@ def checks():
         for row in comparison["runs"]:
             check_reopening(row["trials"])
             if row["build"] == "new":
-                require(all(t["encoderFrames"] == 40 and t["samples"] == 39119
+                require(all(t["encoderFrames"] == 64 and t["samples"] == 39119
                             for k,t in row["trials"].items() if k != "overflow"), "Wrong window")
         warm = {v:[t["trials"]["warm"]["stopMs"] for t in comparison["runs"] if t["build"] == v]
                 for v in ("old","new")}
@@ -45,9 +45,9 @@ def checks():
     require(len(runs) == 2, "Two separate installs required")
     resume = (ROOT / "resume.txt").read_text()
     reopening(resume)
-    for count in (47360,47361,88320,88321):
+    for count in (78080,78081):
         require(f"BOUNDARY {count} frames {shape(count)} exact true" in resume, "Missing routing test")
-    require(resume.count("Forced compact decoder failure recovered identical") == 2, "Missing recovery tests")
+    require(resume.count("Forced compact decoder failure recovered identical") == 1, "Missing recovery tests")
     report = read("Speech-Results.json")
     require(report["commit"] == SHA and all(digest(ROOT/name) == report["sha256"][name]
             for name in ("edacc-0.json","edacc-1.json","speed.json","precision.json")), "Speech report mismatch")
