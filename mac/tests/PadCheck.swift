@@ -9,7 +9,7 @@ import AppKit
         try await Task.sleep(for:.seconds(seconds),tolerance:.milliseconds(1))
     }
 
-    private static func key(_ window:NSWindow, at time:TimeInterval,
+    static func key(_ window:NSWindow, at time:TimeInterval,
                             repeatKey:Bool = false, up:Bool = false) throws -> NSEvent {
         guard let event = NSEvent.keyEvent(
             with:up ? .keyUp : .keyDown,location:.zero,modifierFlags:.command,

@@ -116,7 +116,7 @@ def film():
     SOURCES["passage"] = ("LibriSpeech-1272-128104-0009.wav",292640,
                           "f91fae94e75d6e831eede05bff930beab5300cfc484a806ea196df2d6f219e19")
     clips = {}
-    for name in ("reading","pace","setup","styles","speech","passage"):
+    for name in ("reading","pace","setup","styles","speech","passage","compare"):
         stem = "Prose-" + name
         item = read(stem+".json")
         require(item["fps"] == 60 and item["distinct"] >= 3 and item["outputFrames"] > 60 and
@@ -151,14 +151,14 @@ def package():
     files = ["build-commit.txt","resume.txt","Prose-Bar.dmg.sha256","Mac-Results.json","Speech-Results.json",
              "speed.json","precision.json","edacc-0.json","edacc-1.json","holdout-0.json","holdout-1.json",
              "Holdout-Results.json",*MAC_RECEIPTS,"Passages-macOS-15.json","Passages-macOS-26.json"]
-    files.extend(f"Prose-{name}.json" for name in ("reading","pace","styles","speech","setup","tour","passage"))
+    files.extend(f"Prose-{name}.json" for name in ("reading","pace","styles","speech","setup","tour","passage","compare"))
     with zipfile.ZipFile(ROOT/"Prose-Checks.zip","w",compression=zipfile.ZIP_DEFLATED) as archive:
         for name in files:
             archive.write(ROOT/name,name)
     with zipfile.ZipFile(ROOT/"Prose-Checks.zip") as archive:
         require(archive.testzip() is None and set(archive.namelist()) == set(files), "Evidence archive")
     public = ["Prose-Bar.dmg","Prose-Checks.zip","LibriSpeech-1272-128104-0009.wav"]
-    public.extend(f"Prose-{name}.mp4" for name in ("reading","pace","styles","speech","setup","tour","passage"))
+    public.extend(f"Prose-{name}.mp4" for name in ("reading","pace","styles","speech","setup","tour","passage","compare"))
     (ROOT/"SHA256SUMS").write_text("".join(digest(ROOT/name)+"  "+name+"\n" for name in public))
 
 

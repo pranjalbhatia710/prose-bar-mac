@@ -135,7 +135,7 @@ jobs:
           export PATH="$RUNNER_TEMP/film/bin:$PATH"
           python -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0 Pillow==12.3.0
           rc=0
-          for name in speech styles setup reading pace passage; do
+          for name in speech styles setup reading pace passage compare; do
             if ! python capture/encode.py "$RUNNER_TEMP/native-films/$name" "dist/Prose-$name.mp4"; then
               rm -f "dist/Prose-$name.mp4" "dist/Prose-$name.json"
               rc=1

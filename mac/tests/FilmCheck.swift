@@ -109,6 +109,56 @@ import SwiftUI
 }
 
 @MainActor enum FilmCheck {
+    // A controlled pair of transcript callbacks exercises the actual
+    // floating review. No decoder measurement and no external field here.
+    private static func compare(_ root:URL) async throws {
+        let board = NSPasteboard.withUniqueName()
+        let state = BarState(pasteboard:board)
+        let panel = BarPanel(model:state)
+        defer { panel.orderOut(nil); board.releaseGlobally() }
+        state.hidePanel = { [weak panel] in panel?.orderOut(nil) }
+        let count = board.changeCount
+        state.stage = .finishing
+        state.original = "I can send it by Friday"
+        let final = "I can’t send it by Friday."
+        state.finishedSpeech(final,issue:nil,explicitlyStopped:true)
+        guard let first = state.preview, first.transcriptWarning != nil,
+              first.after == final, state.destination == nil else {
+            throw PadCheck.Failure("Missing compact comparison")
+        }
+        panel.setContentSize(NSSize(width:InkPreview.width,height:first.height))
+        panel.center()
+        panel.makeKeyAndOrderFront(nil)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let film = try ViewRecorder(window:panel,root:root,name:"compare",
+            label:"Scripted transcripts  /  no microphone",scene:"check-negative")
+        film.start()
+        defer { film.cancel() }
+        try await PadCheck.wait(1.8)
+        guard panel.isKeyWindow, state.canUse else { throw PadCheck.Failure("Comparison not visible") }
+        state.comparePreview(first)
+        film.scene = "see-live"
+        try await PadCheck.wait(1.75)
+        guard let live = state.preview, live.showingLive, !state.canUse,
+              panel.handleCopyKey(try PadCheck.key(panel,at:film.now)),
+              panel.handleCopyKey(try PadCheck.key(panel,at:film.now,up:true)),
+              board.changeCount == count else { throw PadCheck.Failure("The live text could leave review") }
+        state.comparePreview(live)
+        film.scene = "see-final"
+        try await PadCheck.wait(1.65)
+        guard state.canUse, state.preview?.showingLive == false, state.proposal == final,
+              panel.handleCopyKey(try PadCheck.key(panel,at:film.now)), state.returnHeld,
+              board.changeCount == count else { throw PadCheck.Failure("Unexpected transfer on key down") }
+        film.scene = "confirm-copy"
+        try await PadCheck.wait(0.38)
+        try film.finish()
+        guard panel.handleCopyKey(try PadCheck.key(panel,at:film.now,up:true)),
+              board.string(forType:.string) == final, !panel.isVisible else {
+            throw PadCheck.Failure("Command Return did not copy the displayed final and hide")
+        }
+        print("PASS  Compact film compared a negative and copied only the final on a fresh key release")
+    }
+
     private static func setup(_ model:BarState, _ root:URL) async throws {
         let wizard = FirstRun(state:model)
         wizard.precision = SpeechModel.shared.precision
@@ -471,6 +521,9 @@ import SwiftUI
             try await PadCheck.ready(pad)
             try await speak(pad,model,root,board,reading:true,long:true)
         } catch { print("FAIL  Long recording",error.localizedDescription); okay = false }
+        pad.window?.close()
+        do { try await compare(root) }
+        catch { print("FAIL  Compact recording",error.localizedDescription); okay = false }
         return okay
     }
 }

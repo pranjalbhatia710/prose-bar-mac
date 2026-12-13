@@ -24,6 +24,10 @@ TITLES = {
     "checked": "The two passes differ. Scripted approval follows.",
     "compare-live": "The live version stays read-only",
     "compare-final": "Back to the final transcript for approval",
+    "check-negative": "The final transcript changed “can” to “can’t”",
+    "see-live": "Compare the live words. Copy stays off.",
+    "see-final": "Read the final wording before using it",
+    "confirm-copy": "Release ⌘Return to copy and hide",
     "voice-speaking": "A synthetic voice supplies the audio",
     "voice-decoding": "Parakeet checks the full recording",
     "voice-review": "Read the transcript before inserting",
@@ -188,6 +192,8 @@ def render(src, target):
     width, height = (1200, 1024) if win else (1440, 944)
     if src.name == "quick":
         width, height = 1200, 840
+    if src.name == "compare":
+        width, height = 1152, 650
     # A real resizable window can gain a few pixels when controls change.
     # Keep a fixed scale and preserve every pixel, including the edges.
     sizes = set()
@@ -328,7 +334,8 @@ def render(src, target):
                     out.save(target.with_name(target.stem+"-"+scene+".png"))
                     saved.add(scene)
                 raw = out.tobytes()
-            if scene in ("messages", "email", "listening", "wrapped", "compare-live", "compare-final") and scene not in saved:
+            if scene in ("messages", "email", "listening", "wrapped", "compare-live", "compare-final",
+                         "check-negative", "see-live", "see-final") and scene not in saved:
                 if i - scenes[scene] >= (110 if scene == "listening" else 14):
                     out.save(target.with_name(target.stem+"-"+scene+".png"))
                     saved.add(scene)
@@ -344,6 +351,11 @@ def render(src, target):
                   nativeSizes=sorted(sizes), sha256=hashlib.sha256(target.read_bytes()).hexdigest())
     if audit:
         record["wholeSentences"] = audit
+    if src.name == "compare":
+        if not scenes["check-negative"] < scenes["see-live"] < scenes["see-final"] < scenes["confirm-copy"]:
+            raise ValueError("Missing comparison or approval")
+        record.update(input="Scripted transcript callbacks. No microphone or speech timing.",
+                      output="Private test pasteboard")
     if measured:
         ready = scenes.get("checked", scenes.get("inserted"))
         latency = measured.get("insertionMs",measured["readyMs"])

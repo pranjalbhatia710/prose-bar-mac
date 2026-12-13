@@ -28,7 +28,7 @@ on:
         type: boolean
         default: false
       film:
-        description: Capture and verify only the native long reading
+        description: Check the long reading and in-place transcript comparison on film
         type: boolean
         default: false
       residency:
@@ -195,6 +195,8 @@ jobs:
           python -m pip install --only-binary=:all: -q imageio-ffmpeg==0.6.0 Pillow==12.3.0
           python -m py_compile capture/*.py
           python capture/encode.py "$RUNNER_TEMP/native-films/passage" "$RUNNER_TEMP/Prose-passage.mp4"
+          python capture/encode.py "$RUNNER_TEMP/native-films/compare" "$RUNNER_TEMP/Prose-compare.mp4"
+          python capture/encode.py "$RUNNER_TEMP/native-films/pace" "$RUNNER_TEMP/Prose-pace.mp4"
           PYTHONPATH=capture python -c 'import os, pathlib, audit_frames; audit_frames.inspect(pathlib.Path(os.environ["RUNNER_TEMP"]),"Prose-passage")'
       - name: Compare completed-window reuse against full replays
         if: ${{ !cancelled() && (steps.medium.outcome == 'success' || steps.medium.outcome == 'failure') }}
