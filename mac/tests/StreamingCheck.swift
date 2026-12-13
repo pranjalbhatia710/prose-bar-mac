@@ -64,6 +64,9 @@ import SwiftUI
         } catch { return false }
         withExtendedLifetime(speaker) {}
         guard !samples.isEmpty else { return false }
+        let durations = samples.map { Double($0.frameLength)/$0.format.sampleRate }
+        print("Synthetic PCM ms",Int(durations.reduce(0,+)*1000),
+              "longest packet ms",Int((durations.max() ?? 0)*1000))
 
         let field = NSTextView(frame:NSRect(x:0,y:0,width:450,height:100))
         let panel = NSPanel(contentRect:field.frame, styleMask:[.nonactivatingPanel,.titled],
@@ -90,6 +93,7 @@ import SwiftUI
             let start = clock()
             var partial: TimeInterval?
             var stopped: TimeInterval?
+            var lag: TimeInterval = 0
             var feed: Task<Void,Never>?
             let (words,issue): (String,String?) = await withCheckedContinuation { continuation in
                 stream.start(partial:{ _ in
@@ -108,6 +112,7 @@ import SwiftUI
                                 }
                             } catch { return }
                             if Task.isCancelled { return }
+                            lag = max(lag,clock()-next)
                             StreamingSpeech.enqueue(pcm,sink)
                         }
                         if moved { field.setSelectedRange(NSRange(location:4,length:3)) }
@@ -119,6 +124,7 @@ import SwiftUI
                 })
             }
             feed?.cancel()
+            print("Feed lag ms",Int(lag*1000),"Stop to completion ms",stopped.map { Int((clock()-$0)*1000) } ?? -1)
             // This path only ever decodes the built-in, synthetic test clip.
             print("Synthetic packets", samples.count, "first partial ms", partial.map { Int(($0-start)*1000) } ?? -1,
                   "stop ms", stopped.map { Int(($0-start)*1000) } ?? -1, "heard", words.debugDescription)

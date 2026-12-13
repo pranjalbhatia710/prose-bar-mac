@@ -61,7 +61,13 @@ cp KeyboardChoice.swift Insertion.swift Pad.swift PadSweep.swift ProseSettings.s
     tests/APIPathCheck.swift tests/VoiceCheck.swift tests/StreamingCheck.swift \
     tests/SpeedCheck.swift tests/AccentCheck.swift tests/PadCheck.swift tests/FilmCheck.swift "$pkg/Sources/ProseBar/"
 # Compile C separately as a module so the Swift package works without an Xcode project.
-swift build --package-path "$pkg" --configuration release --jobs 2 --product ProseBar
+args=(--package-path "$pkg" --configuration release --jobs 2 --product ProseBar)
+# Only the disposable timing build includes selectable preview controls.
+if [[ "${PROSE_TIMING_BUILD:-}" = 1 ]]; then
+    [[ "${RUNNER_ENVIRONMENT:-}" = github-hosted && "$run_checks" = 0 ]] || exit 2
+    args+=(-Xswiftc -DPROSE_TIMING_BUILD)
+fi
+swift build "${args[@]}"
 bin=$(swift build --package-path "$pkg" --configuration release --show-bin-path)
 cp "$bin/ProseBar" "$app/Contents/MacOS/ProseBar"
 audio="$pkg/.build/checkouts/FluidAudio"

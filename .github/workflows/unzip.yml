@@ -1,6 +1,11 @@
 name: Open the release ZIP in a fresh Windows account
 on:
   workflow_dispatch:
+    inputs:
+      expected_build:
+        description: Full Windows commit to preflight, blank to require this exact release revision
+        type: string
+        required: false
 permissions:
   contents: write
 jobs:
@@ -29,12 +34,16 @@ jobs:
           cat sums
       - name: Unpack to a non-ASCII path, launch normally and exercise the extracted decoder
         shell: pwsh
+        env:
+          EXPECTED_BUILD: ${{ inputs.expected_build }}
         run: |
           $ErrorActionPreference = 'Stop'
           $checks = Join-Path $env:RUNNER_TEMP 'Prose build checks'
           Expand-Archive -LiteralPath Windows-Checks.zip -DestinationPath $checks
           $revision = (Get-Content (Join-Path $checks 'source.txt') -Raw).Trim()
-          if ($revision -cne $env:GITHUB_SHA) { throw 'Release revision mismatch' }
+          $expected = if ($env:EXPECTED_BUILD) { $env:EXPECTED_BUILD } else { $env:GITHUB_SHA }
+          if ($expected -cnotmatch '^[a-f0-9]{40}$' -or $revision -cne $expected) { throw 'Release revision mismatch' }
+          Write-Host "Testing Windows archive from $revision"
           $homeDir = Join-Path $env:RUNNER_TEMP 'Prose release — Jo'
           $env:PROSE_ACCENT_DIR = Join-Path $env:RUNNER_TEMP 'separate-prose-accents'
           python benchmarks/fetch_accents.py $env:PROSE_ACCENT_DIR

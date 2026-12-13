@@ -1,6 +1,18 @@
 import AVFoundation
 import Foundation
 
+#if PROSE_TIMING_BUILD
+// Excluded from the shipping binary. Only the causal decoder's left
+// context and stride can vary. The final pass always sees the raw take.
+enum TimingVariant {
+    static let variant = ProcessInfo.processInfo.environment["PROSE_PREVIEW"] ?? "control"
+    static let small = variant == "short" || variant == "short-warm"
+    static let padding:Double = variant == "shift" ? 0.48 : (variant == "early" ? 0.24 : 0.32)
+    static let preheat = variant == "short-warm" || variant == "warm"
+    static let trace = CommandLine.arguments.contains("--stream-check")
+}
+#endif
+
 // Explicit --accent-check on a hosted runner. Only test-set audio enters the
 // real recognizer. References are used for scoring after the final callback.
 @MainActor enum AccentCheck {
@@ -74,6 +86,9 @@ import Foundation
         let wordErrorRate: Double
         let swappedReferenceErrors: Int
         let firstLivePartialMs: Double?
+        let firstWordCorrect: Bool
+        let previewErrors: Int
+        let reviewFlag: Bool
         let stopToFinalMs: Double?
         let maxFeedLagMs: Double
         let failure: String?
@@ -89,6 +104,8 @@ import Foundation
         var started: TimeInterval = 0
         var stopped: TimeInterval?
         var firstPartialMs: Double?
+        var firstWord: String?
+        var lastPreview = ""
         var maxLagMs = 0.0
 
         init(_ fixture: Fixture, other: Clip) {
@@ -108,7 +125,9 @@ import Foundation
                     stream.start(partial: { [self] words in
                         if stopped == nil, firstPartialMs == nil, !words.isEmpty {
                             firstPartialMs = (AccentCheck.now - started) * 1000
+                            firstWord = DictationMetrics.words(words)?.first
                         }
+                        if stopped == nil && !words.isEmpty { lastPreview = words }
                     }, level: { _ in }, fixture: { [self] sink in
                         let origin = AccentCheck.now
                         producer = Task { @MainActor in await feed(sink, origin: origin) }
@@ -164,7 +183,11 @@ import Foundation
                 wpm: count * 60 / fixture.seconds, audioMs: fixture.seconds * 1000,
                 referenceWords: clip.referenceWords, errors: errors, wordErrorRate: Double(errors) / count,
                 swappedReferenceErrors: swappedErrors,
-                firstLivePartialMs: firstPartialMs, stopToFinalMs: stopMs,
+                firstLivePartialMs: firstPartialMs,
+                firstWordCorrect: firstWord != nil && firstWord == DictationMetrics.words(clip.reference)?.first,
+                previewErrors: Int(((DictationMetrics.wordErrorRate(reference: clip.reference,
+                    transcript: lastPreview) ?? 1) * count).rounded()),
+                reviewFlag: SpeechAgreement.review(preview:lastPreview,final:words) != nil, stopToFinalMs: stopMs,
                 maxFeedLagMs: maxLagMs, failure: issue))
         }
     }

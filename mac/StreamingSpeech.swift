@@ -42,7 +42,12 @@ import Foundation
             let wantsFinalPass = precision
             job = Task {
                 try Task.checkCancellation()
-                let engine = StreamingEouAsrManager(chunkSize:.ms320, eouDebounceMs:320)
+                #if PROSE_TIMING_BUILD
+                let size: StreamingChunkSize = TimingVariant.small ? .ms160 : .ms320
+                #else
+                let size: StreamingChunkSize = .ms320
+                #endif
+                let engine = StreamingEouAsrManager(chunkSize:size, eouDebounceMs:320)
                 try await engine.loadModels(to:directory)
                 try Task.checkCancellation()
                 // A 320 ms hop needs a complete 10,080-sample first window.
@@ -65,6 +70,15 @@ import Foundation
                     let models = try await AsrModels.downloadAndLoad(to:location, version:.v3, encoderPrecision:encoding)
                     try Task.checkCancellation()
                     finalPass = AsrManager(models:models)
+                    #if PROSE_TIMING_BUILD
+                    print("Encoder windows",models.encoderLadder.map(\.seconds))
+                    if TimingVariant.preheat, let manager = finalPass {
+                        let clock = ProcessInfo.processInfo.systemUptime
+                        var state = try TdtDecoderState(decoderLayers:await manager.decoderLayerCount)
+                        _ = try await manager.transcribe([Float](repeating:0,count:24_000),decoderState:&state)
+                        print("TDT silence preheat ms",Int(1000*(ProcessInfo.processInfo.systemUptime-clock)))
+                    }
+                    #endif
                 }
                 return Engines(stream:engine, finalPass:finalPass)
             }
@@ -224,7 +238,11 @@ import Foundation
                 // The causal encoder needs left context. Without it a speaker
                 // who starts immediately can lose the first word. Warm only
                 // the streaming decoder while incoming microphone audio queues.
+                #if PROSE_TIMING_BUILD
+                await engine.injectSilence(TimingVariant.padding)
+                #else
                 await engine.injectSilence(0.32)
+                #endif
                 try await engine.processBufferedAudio()
                 var nextMeter = DispatchTime.now()
                 let converter = pair.finalPass == nil ? nil : AudioConverter()
@@ -244,9 +262,21 @@ import Foundation
                         // result wait behind preview frames nobody will see.
                         if stopping { continue }
                     }
+                    #if PROSE_TIMING_BUILD
+                    let predictionStart = ProcessInfo.processInfo.systemUptime
+                    #endif
                     _ = try await engine.process(audioBuffer:pcm)
                     if await engine.eouDetected { try await engine.rearm(keepTranscript:true) }
                     let text = await engine.getPartialTranscript().trimmingCharacters(in:.whitespacesAndNewlines)
+                    #if PROSE_TIMING_BUILD
+                    if TimingVariant.trace {
+                        let now = ProcessInfo.processInfo.systemUptime
+                        if now - predictionStart > 0.005 || text != last {
+                            print("Preview frame",take.count/16,"ms, spent",Int(1000*(now-predictionStart)),
+                                  "ms, text length",text.count,"after Stop",stopping)
+                        }
+                    }
+                    #endif
                     guard !closed else { return }
                     if !(stopping && checksCompleteTake) && !text.isEmpty && text != last {
                         last = text
@@ -262,10 +292,22 @@ import Foundation
                     // independent model hears it. Reject empty/quiet takes
                     // before inference, and never submit a partial as final.
                     guard Self.hasSignal(take) else { last = ""; throw Failure.empty }
+                    #if PROSE_TIMING_BUILD
+                    let beforeReset = ProcessInfo.processInfo.systemUptime
+                    #endif
                     await engine.reset()
                     try Task.checkCancellation()
                     var state = try TdtDecoderState(decoderLayers:await finalPass.decoderLayerCount)
+                    #if PROSE_TIMING_BUILD
+                    let beforeDecode = ProcessInfo.processInfo.systemUptime
+                    #endif
                     let result = try await finalPass.transcribe(take,decoderState:&state)
+                    #if PROSE_TIMING_BUILD
+                    if TimingVariant.trace {
+                        print("TDT PCM ms",take.count/16,"reset ms",Int(1000*(beforeDecode-beforeReset)),
+                              "decode ms",Int(1000*(ProcessInfo.processInfo.systemUptime-beforeDecode)))
+                    }
+                    #endif
                     try Task.checkCancellation()
                     text = result.text.trimmingCharacters(in:.whitespacesAndNewlines)
                     take.removeAll(keepingCapacity:false)

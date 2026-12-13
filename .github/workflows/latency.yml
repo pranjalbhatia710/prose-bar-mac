@@ -1,0 +1,61 @@
+name: Compare live speech timing on public recordings
+on:
+  workflow_dispatch:
+    inputs:
+      earlier:
+        description: Check just the short phrase on macOS 15
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  experiment:
+    if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
+    runs-on: ${{ inputs.earlier && 'macos-15' || 'macos-26' }}
+    timeout-minutes: 22
+    env:
+      PROSE_PRECISION: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Compile separate timing probe with no release access
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          sw_vers
+          if [[ "$(sw_vers -productVersion)" = 15.* ]]; then
+            xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+            test -x "$xcode/Contents/Developer/usr/bin/xcodebuild"
+            export DEVELOPER_DIR="$xcode/Contents/Developer"
+          fi
+          swift --version
+          PROSE_TIMING_BUILD=1 bash mac/build.sh --package-only
+      - name: Compare short turns and trace time from audio to delivery
+        run: |
+          set -euo pipefail
+          passed=0
+          for variant in control shift early short short-warm warm; do
+            echo "TIMING $variant"
+            if PROSE_PREVIEW="$variant" "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --stream-check; then
+              passed=$((passed+1))
+            else
+              echo "::warning::Short phrase failed for $variant"
+            fi
+          done
+          test "$passed" -gt 0
+      - name: Compare preview coverage and accuracy on the fixed development speakers
+        if: ${{ !cancelled() && !inputs.earlier }}
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          export PROSE_ACCENT_DIR="$RUNNER_TEMP/prose-accents"
+          trap 'rm -rf "$PROSE_ACCENT_DIR"' EXIT
+          python3 benchmarks/fetch_accents.py "$PROSE_ACCENT_DIR"
+          mkdir -p dist
+          for variant in control short shift early; do
+            echo "TIMING $variant"
+            export PROSE_ACCENT_REPORT="$PWD/dist/$variant.json"
+            PROSE_PREVIEW="$variant" "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --accent-check
+          done
+          python3 benchmarks/preview.py dist
