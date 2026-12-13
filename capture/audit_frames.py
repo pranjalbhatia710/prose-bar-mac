@@ -22,8 +22,8 @@ def inspect(folder, stem, *, negative=False, tour=None, offset=0, native_canvas=
     elif stem == "Prose-Windows-Reading":
         box = (794,55,166,654)
         segments = {"voice-review":"voice-approved"}
-    elif stem == "Prose-reading":
-        box = (1140,54,146,434)
+    elif stem in ("Prose-reading","Prose-passage"):
+        box = (1140,258 if stem == "Prose-passage" else 54,146,434)
         segments = {"inserted":"undo"}
     elif windows:
         # Exclude borders, caret and scrollbar. Review is a single line.
@@ -67,12 +67,22 @@ def inspect(folder, stem, *, negative=False, tour=None, offset=0, native_canvas=
             raise ValueError("Missing reading pause for " + scene)
         reference = glyphs(b-2,raw)
         pixels = reference.count(1)
+        if stem == "Prose-passage":
+            # The full editor is in the crop. Check the lower rows separately
+            # so a one-line render cannot masquerade as the complete reading.
+            lower = reference[box[0]*120:]
+            if lower.count(1) < 800:
+                raise ValueError("No lower lines in the uncut passage")
+            lower_target = int.from_bytes(lower, "little")
+            if any((int.from_bytes(glyphs(i,finished)[box[0]*120:],"little") ^ lower_target).bit_count()
+                   > max(240, round(0.03*lower.count(1))) for i in range(a,b)):
+                raise ValueError("The end changed after insertion")
         if pixels < 800:
             raise ValueError("Empty text strip in " + scene)
         target = int.from_bytes(reference, "little")
         changed = [(int.from_bytes(glyphs(i,finished), "little") ^ target).bit_count() for i in range(a,b)]
         # A blinking Windows insertion caret covers about 30 to 60 pixels.
-        cursor = 240 if stem == "Prose-reading" else 105 if stem.startswith("Prose-Windows") else 50
+        cursor = 240 if stem in ("Prose-reading","Prose-passage") else 105 if stem.startswith("Prose-Windows") else 50
         tolerance = max(cursor, round(0.03*pixels))
         bad = sum(n > tolerance for n in changed)
         result[scene] = {"frames": len(changed), "changedFrames": bad,

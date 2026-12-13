@@ -144,7 +144,7 @@ def render(src, target):
     win = os.environ["RUNNER_OS"] == "Windows"
     pace = src.name == "pace"
     audit = audit_suggestions(src,frames) if src.name == "styles" or (pace and not win) else None
-    if pace and not win:
+    if (pace or src.name == "passage") and not win:
         # Require physical glyphs on the second line of the actual Pad view
         # while listening, independently of the Swift layout assertions.
         seen = set()
@@ -181,7 +181,8 @@ def render(src, target):
             print("Windows signature states", scene, len(marks))
             if len(marks) < 3:
                 raise ValueError("Missing native signature motion")
-    reading = src.name == "reading"
+    passage = src.name == "passage"
+    reading = src.name == "reading" or passage
     width, height = (1200, 1024) if win else (1440, 944)
     if src.name == "quick":
         width, height = 1200, 840
@@ -232,10 +233,19 @@ def render(src, target):
         source = Path(os.environ["RUNNER_TEMP"])/("Prose-pace.wav" if pace else "LibriSpeech-1272-135031-0018.wav")
         expected = ("cddf196aef59a82d875e4d84615f0fd0407f722ec332ee71641c2f41ab75b96b" if pace else
                     "43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d")
+        if passage:
+            voice_frames = 292640
+            source = Path(os.environ["RUNNER_TEMP"])/"passages"/"book0.wav"
+            expected = "f91fae94e75d6e831eede05bff930beab5300cfc484a806ea196df2d6f219e19"
+            errors = int((src/"errors.txt").read_text())
+            if errors < 0 or start + voice_frames/16 > meta["elapsedMs"]:
+                raise ValueError("Invalid speech evidence")
         if hashlib.sha256(source.read_bytes()).hexdigest() != expected or source.stat().st_size != 44+2*voice_frames:
             raise ValueError("Unrecognized audio input")
         attribution = ("Synthetic voice • Piper, en_US-ljspeech-medium • 18 words in 4.60 seconds" if pace else
                        "LibriSpeech 1272-135031-0018, Panayotov et al. • CC BY 4.0 • openslr.org/12")
+        if passage:
+            attribution = "LibriSpeech 1272-128104-0009, Panayotov et al. • CC BY 4.0 • openslr.org/12"
         pen.text((width//2,height-24),attribution,font=font(win,16),anchor="mm",fill="#465574")
         audio = ["-i",str(source),"-map","0:v","-map","1:a",
                  "-af",f"adelay={start}:all=1,apad=whole_len={math.ceil(16000*total/fps)}",
@@ -294,6 +304,14 @@ def render(src, target):
                              "listening":"Watch the live words arrive",
                              "inserted":"Check both negatives in the final text",
                              "voice-review":"Check both negatives in Review"}.get(scene,title)
+                if passage:
+                    title = {"idle":"One uninterrupted reading",
+                             "listening":"Live words appear as the reader speaks",
+                             "wrapped":"The transcript follows the voice across lines",
+                             "stopping":"Checking the ending",
+                             "checked":"Review before insertion. Scripted approval follows.",
+                             "inserted":f"{errors} word {'error' if errors == 1 else 'errors'} against the 43-word reference",
+                             "undo":"One Undo clears the full take"}.get(scene,title)
                 if measured and scene not in ("idle","listening","wrapped","stopping"):
                     if "insertionMs" in measured:
                         badge = f"Stop to insertion   {measured['insertionMs']} ms"
@@ -332,6 +350,12 @@ def render(src, target):
         record.update(voiceStopMs=stop, latency=measured, firstResultFrame=ready)
     if motion:
         record["signatureVariants"] = motion
+    if passage:
+        phase = meta["decoder"]
+        if phase["samples"] != 292640 or min(phase["reusedWindows"],phase["uncachedWindows"]) < 1:
+            raise ValueError("Missing completed work or tail in this recording")
+        record.update(referenceErrors=errors,referenceWords=43,matchesFullReplay=True,
+                      verifiedLastWord=True,decoder=phase)
     if reading or pace:
         import array
         sound = subprocess.check_output([ff,"-v","error","-i",str(target),"-map","0:a:0",

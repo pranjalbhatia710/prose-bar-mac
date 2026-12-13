@@ -26,6 +26,10 @@ on:
         description: Use one compiled asset with the same 64, 112 and 188 position functions
         type: boolean
         default: false
+      film:
+        description: Capture and verify only the native long reading
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -68,13 +72,13 @@ jobs:
           deactivate
           PROSE_LONG_TEST=1 bash mac/build.sh --package-only
       - name: Compare 112 positions with 188 on complete readings
-        if: ${{ !inputs.paced && !inputs.further }}
+        if: ${{ !inputs.paced && !inputs.further && !inputs.film }}
         id: medium
         timeout-minutes: 9
         run: |
           /usr/bin/time -l "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --long-check
       - name: Measure the live pipeline with new routing and the previous policy
-        if: ${{ inputs.paced && !inputs.further }}
+        if: ${{ inputs.paced && !inputs.further && !inputs.film }}
         timeout-minutes: 23
         env:
           PROSE_PRECISION: '1'
@@ -109,6 +113,26 @@ jobs:
         run: |
           trap 'rm -rf "$RUNNER_TEMP/passages"' EXIT
           /usr/bin/time -l "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --long-check
+      - name: Check the uncut native window capture at the actual playback speed
+        if: ${{ inputs.film && !inputs.further }}
+        timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download v0.6.0 -p LibriSpeech-1272-135031-0018.wav -p Prose-pace.wav --dir "$RUNNER_TEMP"
+          unset GH_TOKEN
+          (cd "$RUNNER_TEMP"
+          echo '43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d  LibriSpeech-1272-135031-0018.wav' | shasum -a 256 -c -
+          echo 'cddf196aef59a82d875e4d84615f0fd0407f722ec332ee71641c2f41ab75b96b  Prose-pace.wav' | shasum -a 256 -c -)
+          PROSE_PRECISION=1 "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --stream-check
+          bash mac/tests/native-window.sh --record-check
+          python3 -m venv "$RUNNER_TEMP/video"
+          source "$RUNNER_TEMP/video/bin/activate"
+          python -m pip install --only-binary=:all: -q imageio-ffmpeg==0.6.0 Pillow==12.3.0
+          python -m py_compile capture/*.py
+          python capture/encode.py "$RUNNER_TEMP/native-films/passage" "$RUNNER_TEMP/Prose-passage.mp4"
+          PYTHONPATH=capture python -c 'import os, pathlib, audit_frames; audit_frames.inspect(pathlib.Path(os.environ["RUNNER_TEMP"]),"Prose-passage")'
       - name: Compare completed-window reuse against full replays
         if: ${{ !cancelled() && (steps.medium.outcome == 'success' || steps.medium.outcome == 'failure') }}
         timeout-minutes: 10
