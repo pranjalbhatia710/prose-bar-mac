@@ -11,6 +11,15 @@ A fresh public Apple silicon runner builds the app from an explicit file list an
 - `--accent-check` uses the [conversational protocol](../benchmarks/README.md). Two different clips from each of eight speakers run through both modes. A deliberately wrong reference swaps the two turns from the same person. `benchmarks/compare.py` verifies the denominators, pairs and control, then recomputes latency distributions. Speakers’ own descriptions are recorded in the public benchmark. The app never infers or selects an accent.
 - Run with `PROSE_PRECISION=1` to add Parakeet TDT v3 on the complete take. The same small streaming recognizer produces provisional words in both modes. Microphone noise, user reaction time, launching the app, manual approval and network editing are outside these timings.
 
+## What changed during validation
+
+The [first held-out comparison](https://github.com/pranjalbhatia710/prose-bar-mac/actions/runs/49074715818) used 24 conversational turns from 12 speakers across eight calls. Streaming alone made 78 word edits against 247 reference words. The second pass made 48. Six final turns matched exactly after text normalization. Swapping the two references per speaker raised the second-pass error count to 278. The drop was smaller for the faster turns. See the [fixed protocol](../benchmarks/holdout.md) for selection and the disputed reference. Later runs on these same clips check for regressions. They are not independent new evidence.
+
+- The [alternative encoder](https://github.com/pranjalbhatia710/prose-bar-mac/actions/runs/49076488241) increased errors from 31 to 32 across the 167 development words. It got three full turns right instead of two, but took a median 329 ms after Stop compared with 233 ms. The original encoding stays in the app.
+- [Windows endpoint padding](https://github.com/pranjalbhatia710/prose-bar-mac/actions/runs/49075995445) improved some clips and damaged others. It did not improve the number of exact matches. No padding was added to the shipped decoder.
+- A [clean Mac installation](https://github.com/pranjalbhatia710/prose-bar-mac/actions/runs/49077232561) timed out after “blue sky over” on the second take. The app refused to deliver an incomplete phrase. After Stop, the final decoder now receives all queued audio without computing more intermediate predictions. Its watchdog allows eight seconds. Normal completion returns immediately.
+- If the recognizers disagree about quantities, timing, a negative or a commitment, the Mac can hold the result for review. A missing preview or an error both models agree on can still go unnoticed. These checks never silently replace a word or train on the draft.
+
 ## Destination
 
 `bash mac/build.sh` exercises the local rules, mocked connector replies and failures, keyboard handling, insertion and undo. `--pad-check` makes the same draft take two routes in a real native editor. Approval before the edit is visible, an old approval, a changed style, a changed deadline or one differing byte after Undo fails the check.
@@ -18,6 +27,16 @@ A fresh public Apple silicon runner builds the app from an explicit file list an
 The [separate-process fixture](../mac/tests/outside/README.md) creates two real AppKit windows and a second process. It uses a controlled input transport. The last control deliberately sends the write to the wrong window **inside** the receiving app. A readback can detect that violation only after the write. Prose must withhold a success report and never retry or copy automatically. Host software that ignores the supplied range or reuses field IDs is unsuitable for direct insertion.
 
 This exercise does not verify the system input method in individual releases of Messages, Mail, Slack or browsers. A selected keyboard, a real microphone and a destination that implements the required document access need their own manual checks.
+
+## Film and review checks
+
+The [overlapping preview control](https://github.com/pranjalbhatia710/prose-bar-mac/actions/runs/49077665551) flagged 16 of 95 Messages frames and 17 of 98 Email frames where the word region differed materially from the settled version. This counts changing pixels, not the number of frames with a grammatical error.
+
+The Mac review now has one text layout and a separate signature underneath. The fixed fixture requires a single image hash for the complete sentence and at least three states of the mark. The signature strip cannot contain dark text. Windows updates one native Review field and animates only the header mark. Both apps assert exact local outputs for the full prefaced draft, the same Tuesday deadline and byte-for-byte or ordinal restoration.
+
+[The encoder](../capture/encode.py) uses native view captures and the monotonic clock. The 60 fps output repeats frames during pauses and when a hosted window draws more slowly. The [decoded check](../capture/audit_frames.py) compares dark pixels within each fixed sentence area against the settled capture, allowing compression noise and caret blinking. The [tour](../capture/tour.py) repeats the check on the actual chapters after encoding, verifies frame counts and checks the public audio in both reading scenes. It adds captions and a surround. This is a scripted exercise in the app's own views. It cannot establish physical screen refresh, hardware microphone latency or third-party compatibility.
+
+On Windows, the [separate receiver](../windows/QuickPaste.cs) runs in a second process. It checks focus return and uses the real Windows clipboard on a disposable host. Only the receiver initiates Paste and Undo. That is the user action outside Prose. The test skips occupied clipboards. The tour requires a successful run, including cleanup.
 
 ## Packaging
 
@@ -33,4 +52,4 @@ The separate hosted first-install check refuses an existing copy. It verifies th
 4. Test with a missing keyboard, denied microphone, disconnected headset, a quiet room, background speech and rapid final words. Record counts and timings only. Check names, dates, prices, negations and attribution, including cases where the model sounds confident.
 5. Use Reduce Motion and a narrow screen. The edit must stay reviewable without animation and all controls must remain reachable.
 
-The [Windows lab](../windows/README.md) uses native Windows Forms controls it owns. Its result is independent of macOS input method and Apple speech timing.
+The [Windows companion](../windows/README.md) uses native Windows Forms controls it owns. Its result is independent of macOS input method and Apple speech timing.

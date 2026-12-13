@@ -1,0 +1,71 @@
+name: Open the release ZIP in a fresh Windows account
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  install:
+    if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
+    runs-on: windows-2025
+    timeout-minutes: 11
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Download the exact ZIP, verify GitHub asset digests and source revision
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          gh release download v0.6.0 -p Prose-Windows-Lab.zip -p Windows-Checks.zip
+          gh release view v0.6.0 --json assets --jq '.assets[]|select(.name=="Prose-Windows-Lab.zip" or .name=="Windows-Checks.zip")|[.digest[7:],.name]|join("  ")' > sums
+          test "$(wc -l < sums)" = 2
+          sha256sum -c sums
+          test "$(unzip -p Windows-Checks.zip source.txt | tr -d '\r\n')" = "$GITHUB_SHA"
+          cat sums
+      - name: Unpack to a non-ASCII path, launch normally and exercise the extracted decoder
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $homeDir = Join-Path $env:RUNNER_TEMP 'Prose release — Jo'
+          $env:PROSE_ACCENT_DIR = Join-Path $env:RUNNER_TEMP 'separate-prose-accents'
+          python benchmarks/fetch_accents.py $env:PROSE_ACCENT_DIR
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned clips unavailable' }
+          Expand-Archive -LiteralPath Prose-Windows-Lab.zip -DestinationPath $homeDir
+          $app = Join-Path $homeDir 'ProseWindows.exe'
+          $env:PATH = "$env:WINDIR\System32;$env:WINDIR"
+          if (Get-Command csc.exe,dotnet.exe,git.exe,python.exe -ErrorAction SilentlyContinue) {
+            throw 'Build tools unexpectedly visible in the clean runtime'
+          }
+          $normal = Start-Process -FilePath $app -WorkingDirectory $homeDir -PassThru
+          try {
+            for ($i=0; $i -lt 80; $i++) {
+              $normal.Refresh()
+              if ($normal.HasExited) { throw 'Normal launch exited early' }
+              if ($normal.MainWindowHandle -ne 0 -and $normal.MainWindowTitle -match 'Prose') { break }
+              Start-Sleep -Milliseconds 125
+            }
+            if ($normal.MainWindowHandle -eq 0 -or $normal.MainWindowTitle -notmatch 'Prose') { throw 'No Prose window' }
+            Write-Host 'PASS normal application launch on a fresh account'
+          } finally {
+            if (!$normal.HasExited) {
+              $null = $normal.CloseMainWindow()
+              if (!$normal.WaitForExit(2500)) { $normal.Kill(); $normal.WaitForExit() }
+            }
+          }
+          foreach ($mode in '--test','--accent-parakeet') {
+            $check = Start-Process -FilePath $app -WorkingDirectory $homeDir -ArgumentList $mode -PassThru
+            if (!$check.WaitForExit(310000)) { $check.Kill(); throw 'Runtime check timeout' }
+            if ($check.ExitCode -ne 0) { throw "Extracted app failed $mode" }
+          }
+          $ui = Get-Content (Join-Path $homeDir 'evidence\results.json') -Raw | ConvertFrom-Json
+          $speech = Get-Content (Join-Path $homeDir 'evidence\accents.json') -Raw | ConvertFrom-Json
+          $final = $speech.engines[-1]
+          if (!$ui.passed -or !$ui.styleChecked -or !$speech.requiredPassed -or !$final.complete -or
+              $final.engine -ne 'parakeet' -or $final.rows.Count -ne 16 -or $final.referenceWords -ne 167 -or
+              @($final.rows | Where-Object { !$_.insertVerified -or !$_.undoVerified }).Count) {
+            throw 'Incomplete extracted ZIP coverage'
+          }
+          Write-Host "PASS ZIP with no compiler path. $($ui.checks.Count) editor checks, 16 complete turns with insertion and Undo, $($final.wordEdits)/167 word errors."

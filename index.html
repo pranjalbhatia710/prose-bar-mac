@@ -527,8 +527,11 @@ input[type="checkbox"]{flex:none;width:19px;height:19px;margin:3px 0}
         (_,sub,v)=>sub+' '+({m:'am',re:'are',ve:'have',ll:'will'})[v])
     } else if(p.contract) {
       const apostrophe=s.includes('’')?'’':"'"
+      // A lexical "will", as in "I will my house to Jo", must stay intact.
+      const futureVerb=/^(?:ask|arrive|be|bring|buy|call|check|come|confirm|cover|do|drop|email|finish|follow|get|give|go|have|help|join|keep|leave|let|look|make|meet|move|pay|pick|post|read|reply|review|run|see|send|share|show|sign|start|stay|stop|take|talk|tell|text|try|update|wait|work|write)\b/
       s=s.replace(/\b(I|i|we|We|you|You|they|They|he|He|she|She|it|It) (am|are|have|will) (?=[a-z])/g,
         (hit,sub,v,index,full)=>{
+          if(v==='will'&&!futureVerb.test(full.slice(index+hit.length)))return hit
           if(/^(?:not|to|a |an |the |no |some |any |two |one )/.test(full.slice(index+hit.length)))return hit
           if(v==='have'&&!/^(?:been|done|seen|sent|heard|made|got|[a-z]+ed)\b/.test(full.slice(index+hit.length)))return hit
           return sub+apostrophe+({am:'m',are:'re',have:'ve',will:'ll'})[v]+' '

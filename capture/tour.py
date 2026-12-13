@@ -61,6 +61,13 @@ def check(negative, preview):
         for style in ("messages","email"):
             stage = clips["styles"]["wholeSentences"][style]
             require(stage["textVariants"] == 1 and stage["signatureVariants"] >= 3, "Native text changed")
+    if not preview:
+        require(all(clips["Windows"]["signatureVariants"][key] >= 3
+                    for key in ("message-style","email-style")), "Missing Windows motion")
+        report = read("Speech-Results.json")
+        require(report["commit"] == SHA and all(digest(ROOT/name) == report["sha256"][name]
+                for name in ("edacc-0.json","edacc-1.json","speed.json","precision.json")),
+                "Inconsistent speech measurements")
     frames = {"mac":inspect(ROOT,"Prose-styles",negative=negative),
               "windows":inspect(ROOT,"Prose-Windows")}
     return clips, frames
@@ -101,7 +108,7 @@ def make(clips, frames):
     blocks.append("".join(references)+f"concat=n={len(sequence)}:v=1:a=1[v][a]")
     args.extend(["-f","ffmetadata","-i",str(text),"-filter_complex",";".join(blocks),
                  "-map","[v]","-map","[a]","-map_chapters",str(len(sequence)),"-map_metadata",str(len(sequence)),
-                 "-fps_mode","cfr","-r","60","-c:v","libx264","-threads","3","-crf","15","-preset","veryfast",
+                 "-fps_mode","cfr","-r","60","-c:v","libx264","-threads","3","-crf","12","-preset","veryfast",
                  "-pix_fmt","yuv420p","-c:a","aac","-b:a","112k","-movflags","+faststart",str(OUT)])
     subprocess.run(args, check=True,timeout=220)
     # Decode every frame, count the stream from framehash records, and require

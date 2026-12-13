@@ -1,41 +1,62 @@
-# Prose Bar for Mac
+# Prose Bar
 
-**0.6.0 source preview** · Apple silicon · English
+Dictate a draft, check the words and decide where they go. Prose uses local speech recognition. You can start with a keyboard and a blank document. No account, developer tools or API key required.
 
-Dictate into a writing app with **Option + Shift + Space**. Press the shortcut again to finish. Prose can type the final transcript directly or show edits first. It never sends a message.
+[Get the Mac installer](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/Prose-Bar.dmg) · [Get the Windows ZIP](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/Prose-Windows-Lab.zip) · [Watch the app tour](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/Prose-tour.mp4)
 
-This version includes a new local Parakeet speech path and installer. Native runtime validation is pending. There is no notarized binary in this source preview.
+**Version 0.6.0 is a preview.** The Mac apps are ad hoc signed and unnotarized. The Windows executables are unsigned. The operating system may block launch. Check the source and [release checksums](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/SHA256SUMS) before trusting a download. Keep platform protections enabled. See [Apple’s guidance](https://support.apple.com/en-us/102445) if you see a warning.
 
-## Install
+| | Mac | Windows |
+| --- | --- | --- |
+| System | Apple silicon, macOS 14 or later | x64, .NET Framework 4.8 |
+| First draft | Open Prose Pad | Open Message, Email or Notes |
+| Dictate and stop | ⌥⇧Space | F8 |
+| Review a change | ⌘Return | F6 for an opening “I will” |
+| Use the result | ⌘Return | Ctrl+Enter |
+| Undo in the editor | ⌘Z | Ctrl+Z |
+| Another app | Optional Prose keyboard at compatible carets or ⌘V | Quick Review, then Ctrl+V |
+| Speech | Live preview and a second pass on the full recording | Full recording after Stop |
 
-1. Download the source ZIP for this branch and extract it. Keep the entire folder together. The build requires macOS 14 or later and a recent Apple toolchain with Swift 6.2, macOS 26 SDK and Python 3. If your OS cannot install those tools, use the [offline browser editor](index.html) instead.
-2. Open **Install.command**. Use only a source archive you trust. If Apple’s developer tools are missing, the installer asks macOS to offer them. Once installation finishes, run **Install.command** again. The first build downloads the [pinned FluidAudio library](https://github.com/FluidInference/FluidAudio/tree/a4a2679591e9c9c2fa73c417f60c5cdc1930bdfb). It builds with two compiler jobs, signs locally and installs in your own Library. No administrator account or API key is required. If macOS blocks the script, review the source before proceeding. Do not disable Gatekeeper.
-3. Choose **Parakeet** for local streaming. The first download requires internet. English recognition runs on your Mac. Alternatively, choose Apple Speech for on-device US English with per-app vocabulary. Apple Speech requires a separate speech permission.
-4. Choose **Try microphone** and say “I might be free Friday after six.” Press Stop. Check the last words and the timing. This sample stays in setup. If the microphone is denied, open Microphone settings and enable Prose Bar. You can also skip the sample.
-5. Choose **Type what I say** to put final words straight into a verified field, or **Review local edits** to check proposed changes before applying them. Try **Prose Pad** first. Press ⌘Z in the editor to undo.
+## Start on Mac
 
-## Use another app
+1. Open **Prose-Bar.dmg**, then **Install Prose**. Click **Install**. This adds Prose Bar to your own `~/Library/Input Methods` folder and opens setup. You can also add a shortcut to your Applications folder.
+2. Choose **Parakeet** for English. The first download includes a streaming model and a final recognizer. Give it time to finish. Apple Speech is an optional on-device alternative for US English.
+3. Choose **Try microphone** and say “I might be free Friday after six.” Press **Stop**. Read it back, including “might.” The practice text stays in setup. You can skip the sample.
+4. Choose **Type what I say** to keep the final transcript, or **Review local edits** to see suggestions before applying them. Unchanged words can go straight through. Choose **Try Prose Pad** for a private scratchpad.
+5. In Prose Pad, choose **Try an example**. Pick **Messages**, then **Review edit**. Look for “by noon on Tuesday.” Choose **Apply edit** and **Undo**. Switch to **Email** and repeat. The strokes move under one complete suggestion while your draft stays untouched.
 
-In **System Settings → Keyboard → Text Input → Edit**, add Prose Bar under English, then select it in the macOS input menu. You control whether to enable the input source. Prose uses the input method client for the active document and does not record ordinary typing. Switch back to your usual input source at any time.
+## Start on Windows
 
-Click an empty caret in TextEdit, Notes, Mail or Messages. Press **⌥⇧Space**, speak, then press it again. For other apps installed directly in Applications, bring the app forward and open **Prose → Try direct insertion in [app]**. Toggle it again to remove access. Each supported field still needs to expose a stable identifier, document, caret and range. A browser is a single app for these settings. Sites do not get separate profiles.
+1. Extract **all** of the ZIP to one folder. Keep `decoder` beside **ProseWindows.exe**. Launch the executable.
+2. In the welcome screen, choose **Download and use** for Parakeet or close it to type. Use **F4** to reopen settings. The models and the microphone are optional.
+3. Click in the writing field, press **F2** to remember that position or selection, then type or use **F8** to start and stop dictation. Read the result in Review. Press **Ctrl+Enter** to insert, then **Ctrl+Z** in that field to undo.
+4. For another app, enable **Quick Review** for the session with **F4**. Keep an editor open. Switch to the other app and press **Ctrl+Alt+Space**. Use **F8** to dictate, **Ctrl+Enter** to copy and hide, then check the destination and press **Ctrl+V**. Esc hides the panel and retains the draft until you copy it, clear it or quit.
 
-If the shortcut is taken, click the three strokes to start or finish. If the input source is unavailable or a selection changes, look for **Copied** and paste with **⌘V**. If the app cannot confirm a write, check the field first. Prose won’t retry the insertion. Hosts that ignore explicit ranges or reuse field identities cannot be made safe by an input method alone. Leave opt-in off there. Avoid sensitive fields. No universal app compatibility is claimed.
+[Windows controls, model choices and privacy](windows/README.md)
 
-## Preferences and privacy
+## Use another app on Mac
 
-- **Set up Prose** reopens the three steps. Completing setup disables automatic API edits. **Type a draft** works without a microphone.
-- **My voice for this app** stores style settings separately for each app and writing channel. **Timing & accuracy** displays the last run and compares it with a reference you type. Time to delivery includes any manual review.
-- Parakeet receives audio in memory and keeps model weights on this Mac. The input source can read the active field locally to verify a write. The app does not use the field text as an API prompt. The macOS clipboard may sync with other devices.
-- Slashy is optional and off after setup. In **Dictation & Prose API**, turn off Type what I say first. Use your own key for the current session. Enabling automatic rewrites sends completed transcripts and applicable context to Slashy and may incur charges. The manual edit button can also use a separately configured local connector. Never share keys or private examples in the source folder.
-- For a controlled check, choose **Test on this Mac** in Prose. That separate test uses a temporary TextEdit document and inserts only a fixed phrase. It does not send audio or text to a provider.
+Choose **Enable & select…** during setup if you want direct insertion. If needed, add Prose Bar under English in **System Settings → Keyboard → Text Input → Edit**. Select it in the macOS input menu. This keyboard can access the current field. It ignores ordinary typing. Switch back to your usual keyboard whenever you like.
+
+Start with an empty line in a disposable TextEdit document. Notes, Mail and Messages are also on the built-in list. Press **⌥⇧Space**, speak, then press it again. For other apps installed directly in Applications, bring the app forward and open **Prose → Try direct insertion in [app]**. Toggle it again to remove access. Each supported field still needs to expose a stable identifier, document, caret and range. A browser is a single app for these settings. Sites do not get separate profiles.
+
+If the shortcut is taken, click the three strokes to start or finish. If the input source is unavailable or a selection changes, look for **Copied** and paste with **⌘V**. If the app cannot confirm a write, check the field first. Prose won’t retry the insertion. Hosts that ignore explicit ranges or reuse field identities cannot be made safe by an input method alone. Leave opt-in off there. Avoid sensitive fields. Compatibility depends on the app and the particular field.
+
+## Privacy and preferences
+
+- Setup leaves cloud editing off. Local Parakeet uses a one-time download and processes speech in memory. The Mac input method checks the active field locally before trying an insertion. The Windows app uses a local decoder process. Clipboard history or sync may retain anything you copy.
+- On Mac, **My voice for this app** stores separate settings for each app and writing channel. **Timing & accuracy** lets you compare a take against a reference. Completing setup disables automatic API edits.
+- Slashy is optional on Mac. Enabling external rewrites can send finished transcripts and selected context to Slashy and may incur charges. Use only references you have permission to share. Keep keys and private examples out of source folders. The local demonstrations use no paid service.
+- Prose never sends a message. Check names, dates, negatives and promises before sending. A recognizer can produce plausible words that change your meaning.
 
 ## Update or remove
 
-Switch away from the Prose input source and quit Prose Bar. Open the new **Install.command** to update. The installer preserves the previous app when replacing it. To remove, open **Uninstall.command** and remove the input source from Keyboard settings. The removal script preserves a recovery copy, settings and downloaded speech models. You can remove the Speech subfolder inside **~/Library/Application Support/Prose Bar** if you no longer need the model.
+On Mac, first switch away from the Prose keyboard and quit Prose Bar. Reopen **Install Prose** from the disk image and choose **Update** or **Remove…**. Removal moves the app and shortcut to recovery. Remove the keyboard in System Settings if still listed. Settings and downloaded speech models stay on disk. On Windows, close Prose and remove its extracted folder. See [model locations](windows/README.md#choose-local-speech) to reclaim space.
 
-## Verification
+## Evidence and source
 
-In a disposable Apple silicon macOS session, run `bash mac/build.sh` to build and run local editor, IMK adapter, selection race, layout, API fixture and packaging checks. The API tests use simulated transports. Run `"mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --stream-check` for a separate in-memory speech check. This downloads the Parakeet model if absent and uses a local synthetic voice. It requires a streaming partial, the expected five words, exact app insertion, and a clipboard fallback when the selection changes. It reports elapsed milliseconds. This check cannot establish conversational accuracy or performance in other apps.
+[Verification and limitations](docs/testing.md) · [Speech comparisons](benchmarks/README.md) · [Held-out protocol](benchmarks/holdout.md) · [Test reports](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/Prose-Checks.zip)
 
-For a live compatibility run on a clean Mac, confirm normal keyboard typing, an unchanged caret, a selection change, an app switch, undo, interruption and permission denial. Check the first and last word in both a cold and a warm take. Never test in a real conversation. A successful build alone does not verify any of these interactions.
+The films use timestamped captures of real app views with scripted actions. The public voice is LibriSpeech 1272-135031-0018, Panayotov et al., [CC BY 4.0](https://www.openslr.org/12/), converted from WAV to AAC. The [EdAcc](https://doi.org/10.7488/ds/7914) comparison uses separate conversational recordings. No desktop, private recordings or messages appear.
+
+To build from source, see [the Mac build](mac/build.sh), [the installer](packaging/dmg.sh) and [Windows build instructions](windows/README.md#reproduce-the-native-checks). The Mac build needs Swift 6.2, the macOS 26 SDK and Python 3. The release downloads already contain the applications.

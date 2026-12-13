@@ -46,6 +46,17 @@ namespace ProseWindows
             "Just wanted to let you know that "
         };
 
+        // "Will" can itself be a verb. Contract only before a known verb,
+        // never an arbitrary next token such as "my" in "I will my house".
+        private static readonly string[] FutureVerbs = {
+            "ask","arrive","be","bring","buy","call","check","come","confirm","cover",
+            "do","drop","email","finish","follow","get","give","go","have","help",
+            "join","keep","leave","let","look","make","meet","move","pay","pick",
+            "post","read","reply","review","run","see","send","share","show","sign",
+            "start","stay","stop","take","talk","tell","text","try","update","wait",
+            "work","write"
+        };
+
         private string SuggestStyle(string draft)
         {
             if (draft.IndexOf('\n') >= 0 || draft.IndexOf('\r') >= 0) return null;
@@ -66,9 +77,9 @@ namespace ProseWindows
                 !Char.IsLetter(draft[7])) return null;
             if (kind == 0)
             {
-                // Avoid an awkward contraction before a direct negative.
-                if (draft.Length >= 10 && String.Compare(draft, 7, "not", 0, 3, StringComparison.OrdinalIgnoreCase) == 0 &&
-                    (draft.Length == 10 || !Char.IsLetter(draft[10]))) return null;
+                int end = 7;
+                while (end < draft.Length && Char.IsLetter(draft[end])) end++;
+                if (Array.IndexOf(FutureVerbs, draft.Substring(7,end-7)) < 0) return null;
                 return draft[0] + "'ll" + draft.Substring(6);
             }
             if (kind != 1) return null;

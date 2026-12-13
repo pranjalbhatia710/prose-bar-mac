@@ -892,6 +892,10 @@ enum ProseBar {
             precondition(rules.review("We saw The The again.",channel:"messages",proposal:"We saw The The again!").1.isEmpty)
             precondition(rules.review("Pack the the tent",channel:"messages",proposal:"Pack the tent").1.isEmpty)
             print("PASS  Protected grammatical repetition, emphasis, names and digits in the local and provider paths. Punctuation and accidental articles remain editable.")
+            let lexical = rules.review("i will my house to Jo",channel:"messages",proposal:nil,
+                                       voice:Channel.messages.practiceStyle)
+            precondition(lexical.0.contains("will my house"))
+            print("PASS  Preserved will when used as the main verb.")
             let danger=rules.review("I might come Friday.",channel:"messages",proposal:"I will come Friday.")
             precondition(!danger.1.isEmpty)
             model.reset()

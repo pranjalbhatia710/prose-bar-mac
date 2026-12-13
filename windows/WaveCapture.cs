@@ -149,7 +149,16 @@ namespace ProseWindows
                 take.Append(ring,next * Block,bytes,finishing);
                 next = (next + 1) % Slots;
                 if (finishing && bytes != Block) break;
-                if (!finishing && !take.Full) Check(waveInAddBuffer(device,header,size));
+                if (!finishing && !take.Full)
+                {
+                    // The UI could have stalled since the previous tail read.
+                    // If the last outstanding buffer returned before we could
+                    // replenish it, we cannot certify continuous audio.
+                    int previousTail = (next + Slots - 2) % Slots;
+                    Check(waveInAddBuffer(device,header,size));
+                    Header previous = (Header)Marshal.PtrToStructure(headers[previousTail],typeof(Header));
+                    if ((previous.Flags & 1) != 0) throw new InvalidDataException("Possible audio gap.");
+                }
             }
         }
 
@@ -169,12 +178,21 @@ namespace ProseWindows
         {
             if (count < 6400 || count > samples.Length || count % 2 != 0)
                 throw new InvalidDataException("No complete phrase.");
-            bool audible = false;
-            for (int i = 0; i < count; i += 2)
+            // Require four active 10 ms blocks, excluding constant offsets.
+            // A single click should not be forwarded as a phrase.
+            int active = 0;
+            for (int i = 0; i + 320 <= count && active < 4; i += 320)
             {
-                if (Math.Abs((int)BitConverter.ToInt16(samples, i)) >= 128) { audible = true; break; }
+                double sum = 0, power = 0;
+                for (int j = i; j < i + 320; j += 2)
+                {
+                    double value = BitConverter.ToInt16(samples,j) / 32768.0;
+                    sum += value;
+                    power += value * value;
+                }
+                if (power - sum * sum / 160 > 160 * 0.000001) active++;
             }
-            if (!audible) throw new InvalidDataException("No audible signal.");
+            if (active < 4) throw new InvalidDataException("No sustained signal.");
             byte[] wave = new byte[count + 44];
             using (BinaryWriter output = new BinaryWriter(new MemoryStream(wave, true)))
             {

@@ -167,6 +167,14 @@ namespace ProseWindows
             try { WaveCapture.Pack(samples, 100); }
             catch (InvalidDataException) { shortTake = true; }
             Check(silent && shortTake, "Capture | Reject silent and short buffers without opening an audio device");
+            bool click = false, constant = false;
+            try { WaveCapture.Pack(samples, samples.Length); }
+            catch (InvalidDataException) { click = true; }
+            for (int i = 1; i < samples.Length; i += 2) samples[i] = 8;
+            try { WaveCapture.Pack(samples, samples.Length); }
+            catch (InvalidDataException) { constant = true; }
+            Check(click && constant, "Capture | A click or steady DC offset cannot trigger recognition");
+            for (int i = 3; i < samples.Length; i += 4) samples[i] = 0;
             using (var take = new WaveCapture.Take())
             {
                 const int block = WaveCapture.Block;
@@ -330,6 +338,7 @@ namespace ProseWindows
                 "I just wanted to let you know that I might send this",
                 "I wanted to let you know that if that works I will send it",
                 "Just wanted to let you know that I will not send it",
+                "I will my house to Jo", "I will my shares to the foundation",
                 "You said I wanted to let you know that I will send it",
                 "I wanted to let you know that “I will” is the title"
             })

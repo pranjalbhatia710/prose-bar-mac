@@ -272,6 +272,11 @@ enum SelectionCheck {
                               ("I might attend","I will attend."),
                               ("Due by noon on Tuesday","Due by noon on Thursday."),
                               ("Call at six","Call at seven."),
+                              ("Call Alex, not Sam","Do not call Alex. Call Sam."),
+                              ("Invite Jo, not Sam","Invite Jo, not Alex."),
+                              ("Pay five hundred dollars","Pay five thousand dollars."),
+                              ("Pay five thousand dollars","Pay five hundred dollars."),
+                              ("It costs thirty dollars","It costs fifty dollars."),
                               ("I will not sign","I will sign.")] {
             for asSpoken in [true,false] {
                 startAtCursor()
@@ -289,6 +294,8 @@ enum SelectionCheck {
         model.verbatim = true
         for (early,final) in [("i can commit friday","I can commit Friday."),
                               ("I'll come at six","I will come at 6."),
+                              ("Pay five hundred dollars","Pay 500 dollars."),
+                              ("I can't drive","I cannot drive."),
                               ("i might be free","I might be free Friday after six."),
                               ("I can't","I cannot attend.")] {
             startAtCursor()
@@ -297,7 +304,7 @@ enum SelectionCheck {
             check(view.string == "RED "+final+"SUN" && hides == 1 &&
                   clipboard.string(forType:.string) == "UNCHANGED","benign completion delayed or altered")
         }
-        print("PASS  14 meaning reversals held before insertion or network use, four benign completions went straight through")
+        print("PASS  24 meaning reversals held before insertion or network use, six benign completions went straight through")
         model.verbatim = false
         startAtCursor()
         model.channel = .email
