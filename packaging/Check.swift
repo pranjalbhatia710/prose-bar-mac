@@ -69,7 +69,28 @@ import Foundation
         let shortcut = try installer.addShortcut()
         try require(try installer.addShortcut().path == shortcut.path, "Duplicate shortcut")
         try require(shortcut.resolvingSymlinksInPath().path == target.resolvingSymlinksInPath().path, "Shortcut misdirected")
+        mode = .running
+        try require((try? installer.remove()) == nil, "Removed a running copy")
+        mode = .normal
+        let backup = try installer.remove()
+        _ = try Payload.verify(backup.appendingPathComponent("Prose Bar.removed"),pinned:true)
+        try require(try Payload.metadata(target) == nil && Payload.metadata(shortcut) == nil, "Dangling shortcut after removal")
+        try require(try files.destinationOfSymbolicLink(atPath:backup.appendingPathComponent("Shortcut.removed").path) == target.path,
+                    "Shortcut did not follow its app into recovery")
+        try require((try? installer.remove()) == nil, "Removed the same app twice")
+        _ = try await installer.install()
+        try files.createSymbolicLink(atPath:shortcut.path,withDestinationPath:old.path)
+        _ = try installer.remove()
+        try require(try files.destinationOfSymbolicLink(atPath:shortcut.path) == old.path, "Unrelated shortcut was moved")
         try files.removeItem(at:shortcut)
+        _ = try await installer.install()
+        try files.createDirectory(at:shortcut,withIntermediateDirectories:false)
+        let unrelated = try Payload.folder(shortcut)
+        _ = try installer.remove()
+        try require(try Payload.folder(shortcut).st_ino == unrelated.st_ino, "Unrelated app was moved")
+        try files.removeItem(at:shortcut)
+        _ = try await installer.install()
+        print("PASS  Recoverable removal, running and absent refusals, unrelated shortcut and app preserved.")
         let existing = Data("existing".utf8)
         try existing.write(to:shortcut)
         var collision = false

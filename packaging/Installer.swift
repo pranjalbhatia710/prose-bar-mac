@@ -63,9 +63,24 @@ import SwiftUI
     @Published var complete = false
     @Published var recovery: URL?
     @Published var shortcut: URL?
+    @Published var confirmingRemoval = false
+    @Published var removed = false
     let installation = Installation.currentUser()
     var upgrading: Bool { FileManager.default.fileExists(atPath: installation.target.path) }
     let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+
+    func remove() {
+        guard !busy, !complete, confirmingRemoval else { return }
+        confirmingRemoval = false
+        busy = true
+        defer { busy = false }
+        do {
+            recovery = try installation.remove()
+            failure = ""
+            removed = true
+            complete = true
+        } catch { failure = error.localizedDescription }
+    }
 
     func install() {
         guard !busy, !complete else { return }
@@ -97,12 +112,20 @@ import SwiftUI
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable().frame(width: 72, height: 72).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(state.complete ? "Prose is installed" : state.upgrading ? "Update Prose Bar" : "Install Prose Bar")
+                    Text(state.removed ? "Prose is removed" : state.confirmingRemoval ? "Remove Prose Bar?" :
+                         state.complete ? "Prose is installed" : state.upgrading ? "Update Prose Bar" : "Install Prose Bar")
                         .font(.system(size: 26, weight: .semibold))
                     Text("Version \(state.version)   ·   Apple silicon").foregroundStyle(.secondary)
                 }
             }
-            if state.complete {
+            if state.removed {
+                Text("Remove Prose Bar under Keyboard → Text Input → Edit if it still appears. Your preferences and speech models are unchanged.")
+                if let folder = state.recovery {
+                    Button("Show recovery folder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
+                }
+            } else if state.confirmingRemoval {
+                Text("Switch to another keyboard and quit Prose Bar. Your installed copy and its shortcut will move to a recovery folder in your Library. Your preferences and speech models will stay on this Mac.")
+            } else if state.complete {
                 Text("Continue in Set up Prose to choose a speech engine and try a sentence. You can eject the disk image after closing this window.")
                 HStack {
                     Button(state.shortcut == nil ? "Add shortcut to My Applications" : "Show shortcut") {
@@ -141,17 +164,25 @@ import SwiftUI
             }
             Divider()
             HStack {
+                if state.upgrading && !state.complete && !state.confirmingRemoval {
+                    Button("Remove…") { state.confirmingRemoval = true }
+                }
                 if state.busy {
                     ProgressView().controlSize(.small)
                     Text("Installing and opening setup…").foregroundStyle(.secondary)
                 }
                 Spacer()
-                if !state.complete {
-                    Button("Cancel") { NSApp.terminate(nil) }.keyboardShortcut(.cancelAction)
+                if state.confirmingRemoval {
+                    Button("Keep Prose") { state.confirmingRemoval = false }.keyboardShortcut(.cancelAction)
+                    Button("Move to recovery",role:.destructive) { state.remove() }
+                } else {
+                    if !state.complete {
+                        Button("Cancel") { NSApp.terminate(nil) }.keyboardShortcut(.cancelAction)
+                    }
+                    Button(state.complete ? "Done" : state.failure.isEmpty ? (state.upgrading ? "Update" : "Install") : "Try again") {
+                        if state.complete { NSApp.terminate(nil) } else { state.install() }
+                    }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
                 }
-                Button(state.complete ? "Done" : state.failure.isEmpty ? (state.upgrading ? "Update" : "Install") : "Try again") {
-                    if state.complete { NSApp.terminate(nil) } else { state.install() }
-                }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
             }.disabled(state.busy).controlSize(.large)
         }
         .font(.system(size: 14)).lineSpacing(3)

@@ -160,6 +160,35 @@ struct Installation {
         a?.st_dev == b?.st_dev && a?.st_ino == b?.st_ino
     }
 
+    // Move the verified bundle into a new, private, recoverable directory.
+    // A shortcut is ours only when it is an owned direct link to this path.
+    func remove() throws -> URL {
+        guard getuid() != 0, geteuid() == getuid() else {
+            throw InstallError("Open Install Prose as your regular Mac user.")
+        }
+        let build = try Payload.verifiedSource()
+        guard let old = try destination(maximum:build) else {
+            throw InstallError("No installed copy was found.")
+        }
+        let files = FileManager.default
+        let recovery = library.appendingPathComponent("Prose Removed " + UUID().uuidString,isDirectory:true)
+        try files.createDirectory(at:recovery,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        let saved = recovery.appendingPathComponent("Prose Bar.removed")
+        guard same(old,try destination(maximum:build)), renamex_np(target.path,saved.path,UInt32(RENAME_EXCL)) == 0 else {
+            throw InstallError("The installed app changed. Check Input Methods and try again.")
+        }
+        let folder = library.deletingLastPathComponent().appendingPathComponent("Applications",isDirectory:true)
+        let link = folder.appendingPathComponent(Payload.name)
+        if (try? Payload.folder(folder)) != nil, let entry = try? Payload.metadata(link),
+           entry.st_uid == getuid(), entry.st_mode & mode_t(S_IFMT) == mode_t(S_IFLNK),
+           (try? files.destinationOfSymbolicLink(atPath:link.path)) == target.path,
+           same(entry,try? Payload.metadata(link)) {
+            let held = recovery.appendingPathComponent("Shortcut.removed")
+            _ = renamex_np(link.path,held.path,UInt32(RENAME_EXCL))
+        }
+        return recovery
+    }
+
     // Keep both directories on the user's Library volume. RENAME_EXCL refuses
     // to overwrite a new arrival. RENAME_SWAP keeps the old bundle recoverable.
     func install() async throws -> URL? {

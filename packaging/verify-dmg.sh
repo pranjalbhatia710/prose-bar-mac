@@ -1,6 +1,6 @@
 #!/bin/bash
-# Exercise the exact installer shipped in the image without installing for the
-# current user. Check mode never asks Launch Services to open either app.
+# Default check mode does not install for the current user. Only --host-check
+# on a disposable hosted machine exercises a real per-user install and launch.
 set -euo pipefail
 unset CDPATH
 cd -P -- "$(dirname "$0")/.."
@@ -29,4 +29,9 @@ echo 'PASS  Mounted read-only disk image, verified both signatures.'
 "$app/Contents/MacOS/ProseInstaller" --check
 if [[ "${1:-}" = --host-check && "${RUNNER_ENVIRONMENT:-}" = github-hosted ]]; then
     "$app/Contents/MacOS/ProseInstaller" --host-check
+    if [[ "${2:-}" == --check-speech ]]; then
+        "$payload/Contents/MacOS/ProseBar" --layout-check
+        "$payload/Contents/MacOS/ProseBar" --input-check
+        "$payload/Contents/MacOS/ProseBar" --stream-check
+    fi
 fi

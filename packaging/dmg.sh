@@ -47,7 +47,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint "$app/Contents/Info.plist"
 xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -O -target arm64-apple-macosx14.0 \
-    packaging/Installer.swift packaging/Install.swift packaging/Check.swift packaging/LaunchCheck.swift \
+    packaging/Installer.swift packaging/Install.swift packaging/Check.swift packaging/LaunchCheck.swift mac/tests/SystemCheck.swift \
     -o "$app/Contents/MacOS/ProseInstaller"
 codesign --force --sign - "$app"
 codesign --verify --strict --deep "$app"

@@ -1,0 +1,35 @@
+name: Install the exact release on a clean second Mac
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  install:
+    if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Download the signed build from the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          sw_vers
+          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          gh release download v0.6.0 -p 'Prose-Bar.dmg' -p 'Prose-Bar.dmg.sha256' -p build-commit.txt --dir dist
+          cd dist
+          test "$(cat build-commit.txt)" = "$GITHUB_SHA"
+          shasum -a 256 -c Prose-Bar.dmg.sha256
+          cat Prose-Bar.dmg.sha256
+      - name: Mount, install into this fresh account, register, launch and decode locally
+        env:
+          DEVELOPER_DIR: /no-developer-tools
+          PROSE_PRECISION: '1'
+        run: |
+          set -euo pipefail
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          bash packaging/verify-dmg.sh --host-check --check-speech

@@ -52,6 +52,7 @@ import Carbon.HIToolbox
         let filter = [kTISPropertyInputSourceID as String:Payload.id] as CFDictionary
         guard let list = TISCreateInputSourceList(filter,true)?.takeRetainedValue(),
               CFArrayGetCount(list) > 0 else { throw InstallError("Registered input source was not listed.") }
+        try await SystemCheck.observe(sourceID:Payload.id)
         guard existing == readKeyboard() else { throw InstallError("Selected keyboard changed unexpectedly.") }
         print("PASS  Real install, TIS registration and listing, Launch Services opened the installed path,",line)
         guard app.terminate() else { throw InstallError("Runner app could not quit.") }
