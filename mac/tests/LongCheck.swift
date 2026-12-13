@@ -65,6 +65,26 @@ import Foundation
             let models = try await AsrModels.downloadAndLoad(to:location,version:.v3,encoderPrecision:.int8)
             let full = AsrManager(models:models)
             let mode = env["PROSE_DURATION"] ?? "paired"
+            if mode == "further" {
+                guard !manifest.isEmpty, manifest.count <= 32,
+                      let mid = try await ShortEncoder.prepare(models,at:location,frames:[112]).first
+                else { throw Failure.configuration }
+                var expected = 0
+                for (i,item) in manifest.enumerated() {
+                    let samples = try read(item,directory)
+                    guard samples.count > 78080, ShortEncoder.fits(samples.count,frames:112),
+                          let count = DictationMetrics.words(item.reference)?.count else { throw Failure.file }
+                    expected += count
+                    let first = i%2 == 1
+                    let a = try await decode(samples,first ? mid.recognizer : full)
+                    let b = try await decode(samples,first ? full : mid.recognizer)
+                    let old = first ? b : a, result = first ? a : b
+                    print("TURN",i,item.id,samples.count,count,"baseline",old.ms,"medium",result.ms)
+                    ok = check(item,old.text,result.text) && ok
+                }
+                print("FURTHER",manifest.count,"clips",expected,"words. Strict parity",ok)
+                return ok
+            }
             if mode == "reuse" {
                 let worker = AsrManager(config:ASRConfig(parallelChunkConcurrency:1),models:models)
                 // The worker processes windows serially and the last one is

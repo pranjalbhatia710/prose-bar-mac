@@ -14,6 +14,10 @@ on:
         description: Use a single warmed 112 frame graph in the paced run
         type: boolean
         default: false
+      further:
+        description: Compare additional EdAcc recordings beyond the earlier cutoff
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -31,11 +35,13 @@ jobs:
           test "$(uname -m)" = arm64
           sw_vers
           sysctl hw.memsize hw.ncpu
-          /usr/bin/python3 -m venv "$RUNNER_TEMP/reader"
-          source "$RUNNER_TEMP/reader/bin/activate"
-          python -V
-          python -m pip install --only-binary=:all: -q pyarrow==18.1.0 'numpy<2.1' imageio-ffmpeg==0.6.0
-          python -B benchmarks/passages.py
+          if [[ "${{ inputs.further }}" == true ]]; then
+            export PROSE_ACCENT_DIR="$RUNNER_TEMP/accents"
+            python3 -B benchmarks/independent.py medium
+            mv "$PROSE_ACCENT_DIR" "$RUNNER_TEMP/passages"
+          else
+            bash packaging/prepare-passages.sh
+          fi
       - name: Compile the alternate shapes and test harness
         run: |
           set -euo pipefail
@@ -51,13 +57,13 @@ jobs:
           deactivate
           PROSE_LONG_TEST=1 bash mac/build.sh --package-only
       - name: Compare 112 positions with 188 on complete readings
-        if: ${{ !inputs.paced }}
+        if: ${{ !inputs.paced && !inputs.further }}
         id: medium
         timeout-minutes: 9
         run: |
           /usr/bin/time -l "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --long-check
       - name: Measure the live pipeline with new routing and the previous policy
-        if: ${{ inputs.paced }}
+        if: ${{ inputs.paced && !inputs.further }}
         timeout-minutes: 23
         env:
           PROSE_PRECISION: '1'
@@ -77,6 +83,14 @@ jobs:
             fi
           done
           exit "$rc"
+      - name: Compare all further recordings before reporting a disagreement
+        if: ${{ inputs.further }}
+        timeout-minutes: 12
+        env:
+          PROSE_DURATION: further
+        run: |
+          trap 'rm -rf "$RUNNER_TEMP/passages"' EXIT
+          /usr/bin/time -l "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --long-check
       - name: Compare completed-window reuse against full replays
         if: ${{ !cancelled() && (steps.medium.outcome == 'success' || steps.medium.outcome == 'failure') }}
         timeout-minutes: 10

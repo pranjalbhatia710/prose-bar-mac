@@ -50,13 +50,39 @@ def plan(rows):
     return edge + others[:48]
 
 
-def prepare(dest):
+def further(rows, earlier):
+    # Deterministic, different recordings in the duration range newly
+    # routed to the 112-frame encoder. Do not select based on outcomes.
+    seen = {"edacc_" + s for s in set(source.WAV) | set(holdout.WAV)} | set(earlier)
+    previous = {tuple(holdout.tokens(rows[i])) for i in seen}
+    eligible = []
+    for name in sorted(rows, key=lambda s:hashlib.sha256(s.encode()).digest()):
+        row = rows[name]
+        words = tuple(holdout.tokens(row))
+        if (name in seen or words in previous or not 4 <= len(words) <= 42
+                or not 4.88 < row["duration"] <= 8.72
+                or not all(re.fullmatch("[a-z]+(?:'[a-z]+)*", w) for w in words)):
+            continue
+        check(re.fullmatch(r"edacc_[0-9]{2}_[0-9]{5}", name)
+              and row["source"] == "edinburghcstr/edacc (test)"
+              and row["audio_filepath"] == "audio/" + name + ".wav", "Unexpected identity")
+        previous.add(words)
+        eligible.append(name)
+    check(eligible, "No eligible longer recordings")
+    return eligible[:32]
+
+
+def prepare(dest, medium=False):
     source.DEADLINE = time.monotonic() + 240
     data = source.fetch(f"{source.SET}/{source.SET}.jsonl", source.INDEX, 125_000)
     rows = {row["id"]:row for row in map(json.loads, data.splitlines())}
     chosen = plan(rows)
     lock = hashlib.sha256("\n".join(chosen).encode()).hexdigest()
     check(lock == "1eb5fab9640f3f2459267dea4680b4028a51337f9c946430370b3a00eebc6b88", "Selection changed")
+    earlier = set(chosen)
+    if medium:
+        chosen = further(rows, earlier)
+        lock = hashlib.sha256("\n".join(chosen).encode()).hexdigest()
     print("Locked selection", len(chosen), lock, flush=True)
     # Resolve the SHA-256 pointers at the exact commit used for the index.
     url = source.BASE.replace("co/datasets/", "co/api/datasets/").replace("/resolve/", "/tree/")
@@ -69,22 +95,25 @@ def prepare(dest):
           "LFS inventory mismatch")
     files_by_digest = {pointers[f"{source.SET}/audio/{i}.wav"] for i in chosen}
     prior = set(source.WAV.values()) | set(holdout.WAV.values())
-    check(len(chosen) == len(files_by_digest) == 64 and files_by_digest.isdisjoint(prior),
+    if medium:
+        prior.update(pointers[f"{source.SET}/audio/{i}.wav"] for i in earlier)
+    check(len(chosen) == len(files_by_digest) and (medium or len(chosen) == 64) and files_by_digest.isdisjoint(prior),
           "Repeated WAV or overlap with the earlier 40 files")
     dest.mkdir(mode=0o700)
     clips = []
     for name in chosen:
         row = rows[name]
         key = source.SET + "/" + row["audio_filepath"]
-        audio = source.fetch(key, pointers[key], 200_000)
+        audio = source.fetch(key, pointers[key], 300_000 if medium else 200_000)
         path = dest / (name + ".wav")
         path.write_bytes(audio)
         with wave.open(str(path), "rb") as data:
+            n = data.getnframes()
             check(data.getnchannels() == 1 and data.getframerate() == 16000
-                  and 19200 <= data.getnframes() <= 78080
+                  and (78080 < n <= 139520 if medium else 19200 <= n <= 78080)
                   and abs(data.getnframes() / 16000 - row["duration"]) < 0.002, "PCM mismatch")
-        clips.append({"id":name,"reference":row["text"]})
-    (dest/"manifest.json").write_text(json.dumps({"clips":clips}))
+        clips.append({"id":name,"reference":row["text"],"samples":n})
+    (dest/"manifest.json").write_text(json.dumps(clips if medium else {"clips":clips}))
 
 
 def score(dest, output):
@@ -128,6 +157,8 @@ if __name__ == "__main__":
     signal.alarm(250)
     if sys.argv[1:] == ["stage"]:
         prepare(target)
+    elif sys.argv[1:] == ["medium"]:
+        prepare(target,medium=True)
     elif sys.argv[1:] == ["score"]:
         score(target, Path(env["PROSE_WINDOW_REPORT"]))
     else:
