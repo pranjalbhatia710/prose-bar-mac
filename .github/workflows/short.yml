@@ -10,6 +10,10 @@ on:
         description: Probe shared-weight routing across two lengths
         type: boolean
         default: false
+      functions:
+        description: Test all three encoder lengths in one compiled asset
+        type: boolean
+        default: false
       costs:
         description: Compare the encoder alone with and without palette compression
         type: boolean
@@ -50,6 +54,14 @@ jobs:
           curl -fsSL --retry 2 --max-time 150 'https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Encoder.mlmodelc/weights/weight.bin' -o "$file"
           printf '%s  %s\n' e2020f323703477a5b21d7c2d282c403e371afb5962e79877e3033e73ba6f421 "$file" | shasum -a 256 -c -
           cd ..
+          if [[ "${{ inputs.functions }}" == true ]]; then
+            tool="$GITHUB_WORKSPACE/benchmarks/functions.py"
+            python "$tool" build
+            for structure in separate multi multi separate; do
+              /usr/bin/time -l python "$tool" "$structure"
+            done
+            exit 0
+          fi
           if [[ "${{ inputs.shared }}" == true ]]; then
             python "$GITHUB_WORKSPACE/benchmarks/short_encoder.py" control 112
             for file in control/Encoder112.mlmodel Shared.mlmodel; do
