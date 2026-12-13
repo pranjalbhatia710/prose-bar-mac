@@ -89,8 +89,13 @@ jobs:
         timeout-minutes: 9
         run: |
           /usr/bin/time -l "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --long-check
-      - name: Measure the live pipeline with new routing and the previous policy
+      - name: Try a negative correction and focus loss in a real Pad window
         if: ${{ inputs.paced && !inputs.further && !inputs.film }}
+        id: pad
+        timeout-minutes: 2
+        run: bash mac/tests/native-window.sh --pad-check
+      - name: Measure the live pipeline with new routing and the previous policy
+        if: ${{ !cancelled() && (steps.pad.outcome == 'success' || steps.pad.outcome == 'failure') }}
         timeout-minutes: 23
         env:
           PROSE_PRECISION: '1'

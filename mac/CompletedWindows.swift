@@ -5,10 +5,13 @@ import Foundation
 /// library's exact-match cache, but has no path to the preview or the
 /// destination. Only the full-take pass performs final assembly.
 @MainActor final class CompletedWindows {
-    // One full 14.96 s window with 2 s overlap. Give the planner 720 ms
-    // of lookahead. These are opportunities, never assumed boundaries.
-    // Skip the fourth opportunity (54.56 s) just before the 55 s cap.
-    private var next = 250_880
+    // A 14.96 s window with 2 s overlap. Let the first boundary settle,
+    // then allow 240 ms beyond each nominal end so a slower machine
+    // starts earlier. The recognizer still chooses every real boundary.
+    private var opportunities = [250_880,450_560,657_920,865_280].makeIterator()
+    private var next:Int?
+    private var previousSeconds:Double?
+    init() { next = opportunities.next() }
     private var task:Task<Void,Never>?
     private var cache:BatchWindowReuseContext?
     var isRunning:Bool { task != nil }
@@ -65,13 +68,23 @@ import Foundation
     }
 
     func offer(_ samples:[Float],worker:AsrManager,stream:StreamingEouAsrManager) {
-        guard samples.count >= next, next <= 665_600, task == nil else { return }
-        repeat { next += 207_360 } while next <= samples.count
+        guard let due = next, samples.count >= due, task == nil else { return }
+        repeat { next = opportunities.next() } while (next ?? Int.max) <= samples.count
+        // Never strand an extra slow decode at the hard 55-second cap.
+        // Reserve the final opportunity for a worker with measured room.
+        if due == 865_280 {
+            guard let previousSeconds, previousSeconds < 0.60,
+                  Double(880_000-samples.count)/16_000 > previousSeconds+0.12 else { return }
+        }
         guard StreamingSpeech.hasSignal(samples) else { return }
         let context = cache ?? BatchWindowReuseContext(maximumEntries:8)
         cache = context
         task = Task(priority:.utility) { @MainActor [weak self] in
-            defer { self?.task = nil }
+            let start = ProcessInfo.processInfo.systemUptime
+            defer {
+                self?.previousSeconds = ProcessInfo.processInfo.systemUptime-start
+                self?.task = nil
+            }
             do {
                 try await SpeechModel.shared.waitForFinalDecoder(stream)
                 try Task.checkCancellation()

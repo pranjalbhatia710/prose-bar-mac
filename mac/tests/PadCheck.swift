@@ -187,6 +187,63 @@ import AppKit
         print("PASS  Same-line, wrapped, shortened and scrolling previews kept the native draft empty")
     }
 
+    // An actual empty NSTextView and an isolated pasteboard. Inject two
+    // conflicting recognizer callbacks without asking for a microphone.
+    private static func checkTranscript(_ pad:ProsePad,_ model:BarState,_ board:NSPasteboard) async throws {
+        guard let window = pad.window else { throw Failure("Missing review window") }
+        model.resized = { [weak model,weak pad] in
+            if let model { pad?.layoutLive(model) }
+        }
+        defer { model.reset(); model.resized = nil }
+        let live = "I can send it by Friday"
+        let final = "I can’t send it by Friday."
+        for lost in [true,false] {
+            model.reset()
+            try await ready(pad)
+            board.clearContents()
+            guard board.setString("BEFORE",forType:.string) else { throw Failure("No private clipboard") }
+            model.begin(typing:true)
+            guard model.destination?.emptyField == true else { throw Failure("Missing test caret") }
+            pad.beginListening()
+            model.stage = .finishing
+            model.original = live
+            let early = try key(window,at:ProcessInfo.processInfo.systemUptime)
+            model.finishedSpeech(final,issue:nil,explicitlyStopped:true)
+            guard let item = pad.transcript, item.before == live, item.after == final, !pad.visibleEdit
+            else { throw Failure("Did not preserve the comparison for review") }
+            pad.acceptTranscript(item)
+            for _ in 0..<80 {
+                if pad.visibleEdit { break }
+                try await wait(0.02)
+            }
+            guard pad.visibleEdit else { throw Failure("Missing transcript paint") }
+            NSApp.sendEvent(early)
+            pad.compareTranscript(item)
+            try await wait(0.10)
+            NSApp.sendEvent(try key(window,at:ProcessInfo.processInfo.systemUptime))
+            guard pad.comparingLive, !model.copiedAndHidden, pad.field.string.isEmpty,
+                  board.string(forType:.string) == "BEFORE"
+            else { throw Failure("The live comparison was inserted") }
+            pad.compareTranscript(item)
+            for _ in 0..<80 {
+                if pad.visibleEdit { break }
+                try await wait(0.02)
+            }
+            guard pad.visibleEdit, !pad.targetLost else { throw Failure("Comparison lost the original caret") }
+            if lost {
+                pad.windowDidResignKey(Notification(name:NSWindow.didResignKeyNotification,object:window))
+            }
+            NSApp.sendEvent(try key(window,at:ProcessInfo.processInfo.systemUptime))
+            guard pad.transcript == nil, model.copiedAndHidden,
+                  pad.field.string == (lost ? "" : final), board.string(forType:.string) == (lost ? final : "BEFORE")
+            else { throw Failure("The displayed final reached the wrong destination") }
+            pad.acceptTranscript(item)
+            if !lost { pad.undo() }
+            guard pad.field.string.isEmpty else { throw Failure("Reviewed speech was not one undo unit") }
+        }
+        print("PASS  In-place review blocks early approval and live text, copies on focus loss, inserts final once")
+    }
+
     static func run() async -> Bool {
         let board = NSPasteboard.withUniqueName()
         let model = BarState(pasteboard:board)
@@ -198,6 +255,7 @@ import AppKit
             try await ready(pad)
             try await wait(0.08)
             try wrap(pad)
+            try await checkTranscript(pad,model,board)
             try await styles(pad)
             pad.select(.slack)
             pad.review()

@@ -177,7 +177,7 @@ struct PadInk {
     func textDidChange(_ notification:Notification) {
         if transcript != nil && state?.inTransfer != true { targetLost = true }
         appliedEdit = nil
-        clearPreview()
+        if transcript == nil { clearPreview() }
         empty = field.string.isEmpty
         notice = ""
         undoable = field.undoManager?.canUndo == true
