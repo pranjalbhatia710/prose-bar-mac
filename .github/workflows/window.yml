@@ -6,6 +6,10 @@ on:
         description: Use the macOS 15 runner
         type: boolean
         default: false
+      resident:
+        description: Compare resident memory with one decoder per process
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -43,6 +47,7 @@ jobs:
           echo '43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d  LibriSpeech-1272-135031-0018.wav' | shasum -a 256 -c -
           echo 'cddf196aef59a82d875e4d84615f0fd0407f722ec332ee71641c2f41ab75b96b  Prose-pace.wav' | shasum -a 256 -c -
       - name: Alternate the order of full and reduced windows on the same samples
+        if: ${{ !inputs.resident }}
         timeout-minutes: 9
         run: |
           set -euo pipefail
@@ -51,3 +56,20 @@ jobs:
           trap 'rm -rf "$PROSE_ACCENT_DIR"' EXIT
           python3 benchmarks/fetch_accents.py "$PROSE_ACCENT_DIR"
           "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --window-check
+      - name: Isolate each decoder with one warm-up followed by seven measurements
+        if: ${{ inputs.resident }}
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          export PROSE_ACCENT_DIR="$RUNNER_TEMP" PROSE_WINDOW_REPORT="$RUNNER_TEMP/measure.json"
+          app="mac/build/Prose Bar.app/Contents/MacOS/ProseBar"
+          sysctl hw.memsize hw.ncpu
+          PROSE_ONE_WINDOW=prepare "$app" --window-check
+          for n in 188 72 40; do
+            PROSE_ONE_WINDOW=$n /usr/bin/time -l "$app" --window-check
+          done
+          PROSE_CPU_ONLY=1 PROSE_ONE_WINDOW=40 /usr/bin/time -l "$app" --window-check
+          VECLIB_MAXIMUM_THREADS=1 PROSE_ONE_WINDOW=40 /usr/bin/time -l "$app" --window-check
+          for n in 40 72 188; do
+            PROSE_ONE_WINDOW=$n /usr/bin/time -l "$app" --window-check
+          done

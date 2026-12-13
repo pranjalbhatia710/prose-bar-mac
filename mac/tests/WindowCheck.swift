@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreML
 import CryptoKit
 import FluidAudio
 import Foundation
@@ -28,6 +29,51 @@ import Foundation
         let clips = URL(fileURLWithPath:base)
         let now = { ProcessInfo.processInfo.systemUptime }
         do {
+            // Compare each window in a fresh process. A VM may be able to
+            // keep one model resident but start paging when all three run.
+            if let mode = env["PROSE_ONE_WINDOW"] {
+                if mode == "prepare" {
+                    let original = try await AsrModels.downloadAndLoad(to:location,version:.v3,encoderPrecision:.int8)
+                    _ = try await ShortEncoder.prepare(original,at:location)
+                    return true
+                }
+                guard let n = Int(mode), [40,72,188].contains(n) else { return false }
+                let manager = FileManager.default
+                let folder = temp.appendingPathComponent(UUID().uuidString)
+                try manager.createDirectory(at:folder,withIntermediateDirectories:false)
+                defer { try? manager.removeItem(at:folder) }
+                for source in try manager.contentsOfDirectory(at:location,includingPropertiesForKeys:nil) {
+                    let name = source.lastPathComponent
+                    let model = name == "Encoder.mlmodelc" && n != 188
+                        ? root.appendingPathComponent("ProseWindows-v1/Window\(n).mlmodelc") : source
+                    try manager.createSymbolicLink(at:folder.appendingPathComponent(name),withDestinationURL:model)
+                }
+                let start = now()
+                let config = AsrModels.defaultConfiguration()
+                if env["PROSE_CPU_ONLY"] == "1" { config.computeUnits = .cpuOnly }
+                let speech = try AsrModels.loadLocal(from:folder,version:.v3,configuration:config)
+                guard speech.encoder?.modelDescription.outputDescriptionsByName["encoder"]?
+                        .multiArrayConstraint?.shape.last?.intValue == n else { throw Problem.wrong }
+                let engine = AsrManager(models:speech)
+                print("Resident",n,"load",Int(1000*(now()-start)),"cpuOnly",config.computeUnits == .cpuOnly)
+                let wav = temp.appendingPathComponent("LibriSpeech-1272-135031-0018.wav")
+                let file = try AVAudioFile(forReading:wav,commonFormat:.pcmFormatFloat32,interleaved:false)
+                guard file.length == 39119, let buffer = AVAudioPCMBuffer(pcmFormat:file.processingFormat,
+                                                            frameCapacity:39119) else { throw Problem.missing }
+                try file.read(into:buffer)
+                guard buffer.frameLength == 39119, let input = buffer.floatChannelData?[0] else { throw Problem.wrong }
+                let audio = Array(UnsafeBufferPointer(start:input,count:39119))
+                for i in 0..<8 {
+                    var state = try TdtDecoderState(decoderLayers:await engine.decoderLayerCount)
+                    let t = now()
+                    let result = try await engine.transcribe(audio,decoderState:&state)
+                    let elapsed = Int((now()-t)*1000)
+                    let exact = DictationMetrics.wordErrorRate(reference:"Oh no, I'm quite sure he didn't.",transcript:result.text) == 0
+                    print("ONE",n,i,"took",elapsed,"exact",exact)
+                    guard exact else { throw Problem.wrong }
+                }
+                return true
+            }
             let models = try await AsrModels.downloadAndLoad(to:location,version:.v3,encoderPrecision:.int8)
             let manager = AsrManager(models:models)
             let started = now()
