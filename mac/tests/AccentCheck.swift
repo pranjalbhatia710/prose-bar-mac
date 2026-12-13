@@ -8,6 +8,7 @@ import Foundation
     private enum Problem: String, Error { case manifest, audio, model, cancelled }
 
     private struct Manifest: Decodable {
+        let split:String?
         let revision: String
         let clips: [Clip]
     }
@@ -27,9 +28,10 @@ import Foundation
         let seconds: Double
         let packets: [AVAudioPCMBuffer]
 
-        init(_ clip: Clip, directory: URL) throws {
+        init(_ clip: Clip, directory: URL, holdout:Bool) throws {
             guard clip.id.range(of: #"^edacc_[0-9]{2}_[0-9]{5}$"#, options: .regularExpression) != nil,
-                  (1...8).contains(clip.pair), (6...16).contains(clip.referenceWords),
+                  (1...(holdout ? 12 : 8)).contains(clip.pair),
+                  (holdout ? (5...25) : (6...16)).contains(clip.referenceWords),
                   clip.reference.split(whereSeparator: { $0.isWhitespace }).count == clip.referenceWords,
                   DictationMetrics.wordErrorRate(reference: clip.reference, transcript: "") == 1
             else { throw Problem.manifest }
@@ -38,10 +40,10 @@ import Foundation
             let format = file.processingFormat
             let duration = Double(file.length) / 16_000
             let wpm = Double(clip.referenceWords) * 60 / duration
+            let expected = holdout ? (80.0...270.0) : (clip.pace == "slower" ? (100.0...160.0) : (180.0...245.0))
             guard format.channelCount == 1, format.sampleRate == 16_000,
-                  (1.5...5.1).contains(duration), abs(duration - clip.seconds) < 0.002,
-                  (clip.pace == "slower" && (100...160).contains(wpm)) ||
-                  (clip.pace == "faster" && (180...245).contains(wpm))
+                  (holdout ? (1.2...8.0) : (1.5...5.1)).contains(duration),
+                  abs(duration - clip.seconds) < 0.002, expected.contains(wpm)
             else { throw Problem.audio }
             var remaining = file.length
             var packets = [AVAudioPCMBuffer]()
@@ -191,7 +193,8 @@ import Foundation
         let version = 1
         let source = "EdAcc test, Sanabria et al., University of Edinburgh, https://doi.org/10.7488/ds/7914, CC BY-SA 4.0"
         let subset = "abdsha12345/english-asr-testsets/edacc_by_accent_15"
-        let scope = "Eight speakers, two different utterances each. Accent is self-described. Pace includes pauses. No population or causal estimates."
+        let scope = "Two different utterances per speaker. Pace includes pauses. No population or causal estimates."
+        let split: String
         let scoring = "Pooled word edits / reference words. Failed finals scored as empty. Timings omit missing events. First partial must precede Stop."
         let revision: String
         let precision: Bool
@@ -214,15 +217,22 @@ import Foundation
             let data = try Data(contentsOf: root.appendingPathComponent("manifest.json"))
             let manifest = try JSONDecoder().decode(Manifest.self, from: data)
             let clips = manifest.clips
-            guard manifest.revision == "ccdbc4e8a8b09450eb5fa07e02b9004853fcebd5", clips.count == 16,
-                  Set(clips.map { $0.id }).count == 16, Set(clips.map { $0.accent }).count == 8,
-                  clips.reduce(0, { $0 + $1.referenceWords }) == 167 else { throw Problem.manifest }
-            for pair in 1...8 {
+            let holdout = manifest.split == "holdout"
+            let pairs = holdout ? 12 : 8
+            guard (manifest.split == nil || holdout), holdout == (env["PROSE_HOLDOUT"] == "1"),
+                  manifest.revision == "ccdbc4e8a8b09450eb5fa07e02b9004853fcebd5", clips.count == pairs*2,
+                  Set(clips.map { $0.id }).count == clips.count, holdout || Set(clips.map { $0.accent }).count == 8,
+                  clips.reduce(0, { $0 + $1.referenceWords }) == (holdout ? 247 : 167) else { throw Problem.manifest }
+            for pair in 1...pairs {
                 let group = clips.filter { $0.pair == pair }
                 guard group.count == 2, group[0].accent == group[1].accent,
                       Set(group.map { $0.pace }) == Set(["slower", "faster"]) else { throw Problem.manifest }
+                if holdout {
+                    let speeds = group.sorted { $0.pace < $1.pace }.map { Double($0.referenceWords)*60 / $0.seconds }
+                    guard speeds[0] >= speeds[1] + 20 else { throw Problem.manifest }
+                }
             }
-            let fixtures = try clips.map { try Fixture($0, directory: root) }
+            let fixtures = try clips.map { try Fixture($0, directory: root,holdout:holdout) }
             let precision = SpeechModel.shared.precision
             do { try await SpeechModel.shared.prepare() } catch { throw Problem.model }
             var rows = [Row]()
@@ -238,6 +248,7 @@ import Foundation
             // A within-pair swap preserves the pooled reference denominator.
             let swappedErrors = rows.reduce(0) { $0 + $1.swappedReferenceErrors }
             let report = Report(
+                split:holdout ? "holdout" : "development",
                 revision: manifest.revision, precision: precision,
                 status: overall.failed == 0 ? "complete" : "failedFinals", overall: overall,
                 swappedReferenceWordErrorRate: Double(swappedErrors) / Double(overall.referenceWords),

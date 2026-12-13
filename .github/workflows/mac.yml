@@ -8,6 +8,10 @@ on:
         description: Capture the app-owned windows for review
         type: boolean
         default: false
+      holdout:
+        description: Evaluate the frozen model choice on 12 different speakers
+        type: boolean
+        default: false
       stage:
         description: Stage the verified disk image in the existing draft
         type: boolean
@@ -109,6 +113,25 @@ jobs:
           done
           python3 benchmarks/compare.py dist
           exit "$rc"
+      - name: Evaluate both modes on 24 held-out recordings
+        if: ${{ !cancelled() && inputs.holdout && steps.compile.outcome == 'success' }}
+        timeout-minutes: 9
+        shell: bash
+        env:
+          PROSE_HOLDOUT: '1'
+        run: |
+          set -euo pipefail
+          export PROSE_ACCENT_DIR="$RUNNER_TEMP/edacc-holdout"
+          python3 benchmarks/holdout.py "$PROSE_ACCENT_DIR"
+          trap 'rm -rf "$PROSE_ACCENT_DIR"' EXIT
+          rc=0
+          for variant in 0 1; do
+            export PROSE_PRECISION="$variant" PROSE_ACCENT_REPORT="$PWD/dist/holdout-$variant.json"
+            "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --accent-check || rc=1
+            if [[ -s "$PROSE_ACCENT_REPORT" ]]; then cat "$PROSE_ACCENT_REPORT"; fi
+          done
+          python3 benchmarks/holdout_check.py "$PROSE_ACCENT_DIR" dist/holdout-0.json dist/holdout-1.json | tee dist/Holdout-Results.json
+          exit "$rc"
       - name: Stage a disk image from a successful run for review
         if: ${{ success() && inputs.stage }}
         env:
@@ -119,4 +142,8 @@ jobs:
           test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
           shasum -a 256 -c Prose-Bar.dmg.sha256
           printf '%s\n' "$GITHUB_SHA" > build-commit.txt
-          gh release upload v0.6.0 Prose-Bar.dmg Prose-Bar.dmg.sha256 build-commit.txt Speech-Results.json speed.json precision.json edacc-0.json edacc-1.json --clobber
+          assets=(Prose-Bar.dmg Prose-Bar.dmg.sha256 build-commit.txt Speech-Results.json speed.json precision.json edacc-0.json edacc-1.json)
+          if [[ -f Holdout-Results.json ]]; then
+            assets+=(Holdout-Results.json holdout-0.json holdout-1.json)
+          fi
+          gh release upload v0.6.0 "${assets[@]}" --clobber
