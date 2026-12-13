@@ -149,6 +149,52 @@ import AppKit
             throw Failure("New approval gesture did not transfer on release")
         }
         print("PASS  Queued and repeated keys rejected, fresh approval succeeds in Pad and panel")
+
+        // Exercise the same review when no host has supplied an insertion
+        // range. The only valid destination here is this private pasteboard.
+        let revisionAfterEdit = board.changeCount
+        model.reset()
+        model.stage = .finishing
+        model.original = "I can send it by Friday"
+        let final = "I can’t send it by Friday."
+        model.finishedSpeech(final,issue:nil,explicitlyStopped:true)
+        guard let first = model.preview, first.transcriptWarning != nil,
+              !first.showingLive, first.after == final else {
+            throw Failure("No compact review for the changed negative")
+        }
+        panel.setContentSize(NSSize(width:InkPreview.width,height:first.height))
+        panel.makeKeyAndOrderFront(nil)
+        for _ in 0..<100 {
+            if model.canUse { break }
+            try await wait(0.01)
+        }
+        guard model.canUse, let stale = model.prepareCopy() else { throw Failure("Hidden final transcript") }
+        model.comparePreview(first)
+        guard let live = model.preview, live.showingLive, live.before == "I can send it by Friday"
+        else { throw Failure("Missing live comparison") }
+        try await wait(0.10)
+        model.copyPreview(live)
+        model.acceptPreview(live)
+        model.openReview(live)
+        guard !model.canUse, model.prepareCopy() == nil, model.preview?.version == live.version,
+              board.changeCount == revisionAfterEdit else { throw Failure("Could use provisional text") }
+        let early = ProcessInfo.processInfo.systemUptime
+        model.comparePreview(live)
+        guard !model.canUse else { throw Failure("Returned to a final that had not painted") }
+        for _ in 0..<100 {
+            if model.canUse { break }
+            try await wait(0.01)
+        }
+        stale()
+        model.acceptPreview(first)
+        model.copyPreview(first)
+        guard let current = model.preview, !current.showingLive, model.canUse,
+              !model.approvalIsCurrent(early), board.changeCount == revisionAfterEdit
+        else { throw Failure("An old approval survived a comparison") }
+        model.acceptPreview(current)
+        guard board.string(forType:.string) == final, model.copiedAndHidden
+        else { throw Failure("Fresh acceptance did not copy the final") }
+        print("PASS  Compact review held a changed negative, blocked stale actions and copied the final once")
     }
 
     private static func wrap(_ pad:ProsePad) throws {

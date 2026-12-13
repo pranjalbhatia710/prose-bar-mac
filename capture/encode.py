@@ -22,6 +22,8 @@ TITLES = {
     "quick-undo": "Undo restores the original selection’s text",
     "voice-target": "Start a local take in this field",
     "checked": "The two passes differ. Scripted approval follows.",
+    "compare-live": "The live version stays read-only",
+    "compare-final": "Back to the final transcript for approval",
     "voice-speaking": "A synthetic voice supplies the audio",
     "voice-decoding": "Parakeet checks the full recording",
     "voice-review": "Read the transcript before inserting",
@@ -326,7 +328,7 @@ def render(src, target):
                     out.save(target.with_name(target.stem+"-"+scene+".png"))
                     saved.add(scene)
                 raw = out.tobytes()
-            if scene in ("messages", "email", "listening", "wrapped") and scene not in saved:
+            if scene in ("messages", "email", "listening", "wrapped", "compare-live", "compare-final") and scene not in saved:
                 if i - scenes[scene] >= (110 if scene == "listening" else 14):
                     out.save(target.with_name(target.stem+"-"+scene+".png"))
                     saved.add(scene)

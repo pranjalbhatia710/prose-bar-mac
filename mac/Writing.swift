@@ -296,7 +296,7 @@ enum Channel: String, CaseIterable {
     var hidePanel: (() -> Void)?
     var hasText: Bool { !original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var canUse: Bool {
-        if let item = preview, item.version != revealedVersion { return false }
+        if let item = preview, item.showingLive || item.version != revealedVersion { return false }
         return stage == .review && !inlineTyping && !returnHeld && !inTransfer && !copiedAndHidden && hasText && warning.isEmpty && !proposal.isEmpty
     }
     var recording: Bool { stage == .requesting || stage == .listening || stage == .finishing }
@@ -447,13 +447,14 @@ enum Channel: String, CaseIterable {
             message = disagreement
             // Keep a disagreement beside its original caret. The partial
             // is evidence for a difference, never an insertion candidate.
-            if !fromPad, let anchor = capturedCaret, destination?.hasCurrentAnchor == true {
+            if !fromPad, !lostCaret, destination == nil ||
+                (capturedCaret != nil && destination?.hasCurrentAnchor == true) {
                 decidingDelivery = true
                 stage = .review
                 revealedAt = nil
                 revealedVersion = nil
                 pendingPreview = InkPreview(version:editVersion,before:live,after:words,
-                                            anchor:anchor,transcriptWarning:disagreement)
+                                            anchor:capturedCaret,transcriptWarning:disagreement)
                 decidingDelivery = false
                 resized?()
             } else {
@@ -657,7 +658,7 @@ enum Channel: String, CaseIterable {
     }
     func approvalIsCurrent(_ timestamp:TimeInterval) -> Bool {
         guard let item = preview else { return true }
-        guard item.version == revealedVersion, let revealedAt else { return false }
+        guard !item.showingLive, item.version == revealedVersion, let revealedAt else { return false }
         return timestamp >= revealedAt
     }
     var preview: InkPreview? {
@@ -665,8 +666,24 @@ enum Channel: String, CaseIterable {
               item.version == editVersion, warning.isEmpty else { return nil }
         return item
     }
+    // The live text is display-only. Each side is a new presentation, so a
+    // key or click queued against either previous view cannot approve it.
+    func comparePreview(_ item:InkPreview) {
+        guard let current = preview, current.version == item.version,
+              let reason = current.transcriptWarning, !inTransfer, !returnHeld else { return }
+        editVersion &+= 1
+        revealedAt = nil
+        revealedVersion = nil
+        pendingPreview = InkPreview(version:editVersion,before:current.before,after:current.after,
+                                    anchor:current.anchor,transcriptWarning:reason,showingLive:!current.showingLive)
+        resized?()
+    }
+    func copyPreview(_ item:InkPreview) {
+        guard preview?.version == item.version else { return }
+        copy()
+    }
     func openReview(_ item: InkPreview, keepWords: Bool = false) {
-        guard preview?.version == item.version, !inTransfer, !returnHeld else { return }
+        guard preview?.version == item.version, !item.showingLive, !inTransfer, !returnHeld else { return }
         pendingPreview = nil
         editVersion &+= 1
         if keepWords { keep() }

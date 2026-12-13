@@ -271,6 +271,7 @@ struct InkPreview {
     let after: String
     let anchor: NSRect?
     let transcriptWarning:String?
+    let showingLive:Bool
     let marked:AttributedString
     let lines: Int
     static let width: CGFloat = 424
@@ -280,12 +281,14 @@ struct InkPreview {
     var textHeight: CGFloat { CGFloat(lines)*23 + 4 }
     var height: CGFloat { textHeight + 86 + (transcriptWarning == nil ? 0 : 44) }
 
-    init(version:UInt64, before:String, after:String, anchor:NSRect?, transcriptWarning:String? = nil) {
+    init(version:UInt64, before:String, after:String, anchor:NSRect?, transcriptWarning:String? = nil,
+         showingLive:Bool = false) {
         self.version = version
         self.before = before
         self.after = after
         self.anchor = anchor
         self.transcriptWarning = transcriptWarning
+        self.showingLive = showingLive && transcriptWarning != nil
         var result = AttributedString(after)
         for span in InkDelta.ranges(from:before,to:after) where span.length > 0 {
             guard let range = Range(span,in:after),
@@ -365,7 +368,7 @@ struct InkReview: View {
 
     private var draft:some View {
         ScrollView {
-            Text(item.marked)
+            Text(item.showingLive ? AttributedString(item.before) : item.marked)
                 .font(.system(size:16)).lineSpacing(3)
                 .fixedSize(horizontal:false,vertical:true)
                 .frame(maxWidth:.infinity,alignment:.topLeading)
@@ -375,8 +378,9 @@ struct InkReview: View {
     var body: some View {
         VStack(spacing:0) {
             draft
-                .accessibilityLabel(item.transcriptWarning == nil ? "Suggested edit" : "Final transcript")
-                .accessibilityValue(item.after)
+                .accessibilityLabel(item.showingLive ? "Live words for comparison" :
+                    (item.transcriptWarning == nil ? "Suggested edit" : "Final transcript"))
+                .accessibilityValue(item.showingLive ? item.before : item.after)
                 .padding(.top,10)
                 .background {
                     FirstReviewPaint {
@@ -384,25 +388,32 @@ struct InkReview: View {
                         model.previewRevealed(item)
                     }.allowsHitTesting(false).accessibilityHidden(true)
                 }
-            InkTimeline(paused:start == nil || still || finished) { instant in
+            InkTimeline(paused:item.showingLive || start == nil || still || finished) { instant in
                 let t = still || finished ? 1 : min(1,max(0,(instant - (start ?? instant))/item.sweepSeconds))
                 InkSignature(phase:t)
-            }
+            }.opacity(item.showingLive ? 0 : 1)
             if let reason = item.transcriptWarning {
-                Text(reason).font(.system(size:12.5)).foregroundStyle(.secondary)
+                Text(item.showingLive ? "Live words for comparison. Return to the final transcript to use it." : reason)
+                    .font(.system(size:12.5)).foregroundStyle(.secondary)
                     .frame(maxWidth:.infinity,alignment:.leading).frame(height:44)
             }
             Spacer(minLength:0)
             Divider()
             HStack(spacing:11) {
+                if item.transcriptWarning != nil {
+                    Button(item.showingLive ? "Show final" : "Compare live") { model.comparePreview(item) }
+                        .foregroundStyle(Color.accentColor)
+                        .help("Compare the live and final transcripts without leaving this field")
+                }
                 Button(item.transcriptWarning == nil ? "Compare" : "Edit…") { model.openReview(item) }
+                    .disabled(item.showingLive)
                     .help("Open the full editor")
                 Spacer(minLength:3)
                 if item.transcriptWarning == nil {
                     Button("Keep original") { model.openReview(item, keepWords:true) }
                         .help("Return to review with your original words")
                 } else if model.destination != nil {
-                    Button("Copy") { model.copy() }.disabled(!model.canUse)
+                    Button("Copy") { model.copyPreview(item) }.disabled(!model.canUse)
                 }
                 Button { model.acceptPreview(item) } label: {
                     Label(model.destination == nil ? "Copy & hide" :

@@ -341,6 +341,27 @@ import SwiftUI
                 else { throw PadCheck.Failure("Queued or repeated Return approved a transcript") }
                 film.scene = "checked"
                 try await PadCheck.wait(1.1)
+                if fast, !held.before.isEmpty, held.before != held.after {
+                    // Compare the real last partial with the actual result.
+                    // A key received on the provisional view cannot commit.
+                    pad.compareTranscript(held)
+                    film.scene = "compare-live"
+                    try await PadCheck.wait(1.5)
+                    NSApp.sendEvent(try key(ProcessInfo.processInfo.systemUptime))
+                    guard pad.comparingLive, !model.copiedAndHidden, pad.field.string == initial,
+                          board.string(forType:.string) == "UNTOUCHED" else {
+                        throw PadCheck.Failure("The comparison reached a destination")
+                    }
+                    let early = try key(ProcessInfo.processInfo.systemUptime)
+                    pad.compareTranscript(held)
+                    film.scene = "compare-final"
+                    try await PadCheck.wait(1.2)
+                    NSApp.sendEvent(early)
+                    guard !pad.comparingLive, !pad.targetLost, !model.copiedAndHidden else {
+                        throw PadCheck.Failure("An earlier key confirmed the returned transcript")
+                    }
+                    print("PASS  Live comparison was read-only. Returning required a fresh approval")
+                }
                 guard model.canUse, model.proposal == words, pad.field.string == initial, pad.visibleEdit,
                       pad.transcript?.version == held.version else {
                     throw PadCheck.Failure("Draft or target changed while checking the result")

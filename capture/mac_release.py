@@ -134,6 +134,10 @@ def film():
         for style in ("messages","email"):
             item = clips[scene]["wholeSentences"][style]
             require(item["textVariants"] == 1 and item["signatureVariants"] >= 3, "Unstable review text")
+    pace = clips["pace"]["scenes"]
+    if "compare-live" in pace:
+        require(0 < pace["checked"] < pace["compare-live"] < pace["compare-final"] < pace["inserted"],
+                "Comparison must precede approval")
     book = clips["passage"]
     require(book["matchesFullReplay"] and book["referenceWords"] == 43 and book["verifiedLastWord"]
             and book["decoder"]["samples"] == 292640 and book["decoder"]["reusedWindows"] >= 1 and

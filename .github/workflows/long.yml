@@ -11,9 +11,9 @@ on:
         type: boolean
         default: false
       study:
-        description: For paced runs, change order, test the wide encoder, or isolate background work
+        description: Check the native interface, or select a comparison for paced runs
         type: choice
-        options: [normal, reverse, steady, factors, factors-reverse]
+        options: [normal, reverse, steady, factors, factors-reverse, interface]
         default: normal
       further:
         description: Compare additional EdAcc recordings beyond the earlier cutoff
@@ -55,6 +55,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Lock duration fixtures before any decoding
+        if: ${{ inputs.study != 'interface' }}
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
@@ -84,14 +85,24 @@ jobs:
           fi
           deactivate
           PROSE_LONG_TEST=1 bash mac/build.sh --package-only
+      - name: Exercise compact comparison, Pad, changed focus and keyboard events with no downloads of voice data
+        if: ${{ inputs.study == 'interface' }}
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          app="mac/build/Prose Bar.app/Contents/MacOS/ProseBar"
+          "$app" --selection-check
+          "$app" --layout-check
+          "$app" --api-path-check
+          bash mac/tests/native-window.sh --pad-check
       - name: Compare 112 positions with 188 on complete readings
-        if: ${{ !inputs.paced && !inputs.further && !inputs.film }}
+        if: ${{ !inputs.paced && !inputs.further && !inputs.film && inputs.study != 'interface' }}
         id: medium
         timeout-minutes: 9
         run: |
           /usr/bin/time -l "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --long-check
       - name: Try a negative correction and focus loss in a real Pad window
-        if: ${{ inputs.paced && !inputs.further && !inputs.film }}
+        if: ${{ inputs.paced && !inputs.further && !inputs.film && inputs.study != 'interface' }}
         id: pad
         timeout-minutes: 2
         run: bash mac/tests/native-window.sh --pad-check
