@@ -153,6 +153,12 @@ enum ShortEncoder {
         #else
         do {
             #if PROSE_LONG_TEST
+            if ProcessInfo.processInfo.environment["PROSE_DURATION"] == "whole" { return nil }
+            if ProcessInfo.processInfo.environment["PROSE_DURATION"] == "pair" {
+                guard let one = try await prepare(models,at:root,allowBuild:allowBuild,
+                                                  frames:[shippingFrames]).first else { return nil }
+                return Windows(short:one,medium:nil)
+            }
             if ProcessInfo.processInfo.environment["PROSE_DURATION"] == "combined" {
                 let pack = try await load(models,at:root,allowBuild:allowBuild,frames:[64,112,188],combined:true)
                 return Windows(short:Window(frames:64,recognizer:AsrManager(models:pack[0])),

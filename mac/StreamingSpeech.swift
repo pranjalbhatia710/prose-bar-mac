@@ -175,7 +175,7 @@ import CoreML
                         let policy = ProcessInfo.processInfo.environment["PROSE_DURATION"] ?? ""
                         let preparing = ProcessInfo.processInfo.systemUptime
                         if policy == "combined" && compact?.sharedFull == nil { throw Failure.unavailable }
-                        if ["prime","triple","combined"].contains(policy) {
+                        if ["prime","triple","combined","pair"].contains(policy) {
                             try await Self.warm(manager)
                             if let medium = compact?.medium { try await Self.warm(medium.recognizer) }
                         }

@@ -30,6 +30,10 @@ on:
         description: Capture and verify only the native long reading
         type: boolean
         default: false
+      residency:
+        description: Compare just the full encoder against short and full with identical overlap handling
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -85,6 +89,7 @@ jobs:
           STEADY: ${{ inputs.steady }}
           PRIME: ${{ inputs.prime }}
           COMBINED: ${{ inputs.combined }}
+          RESIDENCY: ${{ inputs.residency }}
         run: |
           set -euo pipefail
           order=(prior extended)
@@ -95,6 +100,10 @@ jobs:
             if [[ "$(sw_vers -productVersion)" = 15.* ]]; then order=(triple prime); fi
           fi
           if [[ "$COMBINED" == true ]]; then order=(combined); fi
+          if [[ "$RESIDENCY" == true ]]; then
+            order=(whole pair)
+            if [[ "$(sw_vers -productVersion)" = 15.* ]]; then order=(pair whole); fi
+          fi
           rc=0
           for name in "${order[@]}"; do
             echo "START BLOCK $name"
