@@ -6,13 +6,17 @@ on:
         description: Use the macOS 15 runner
         type: boolean
         default: false
+      costs:
+        description: Compare the encoder alone with and without palette compression
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   check:
     if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
     runs-on: ${{ inputs.earlier && 'macos-15' || 'macos-26' }}
-    timeout-minutes: 8
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -42,3 +46,21 @@ jobs:
             test -e "$n/Encoder.mlmodelc/model.mil"
             echo "Compiled $n frames"
           done
+      - name: Compare hardware projection and encoder storage costs on deterministic tensors
+        if: ${{ inputs.costs }}
+        timeout-minutes: 9
+        run: |
+          set -euo pipefail
+          sw_vers
+          sysctl machdep.cpu.brand_string || echo "CPU name unavailable"
+          sysctl hw.ncpu hw.memsize
+          xcrun swiftc -O benchmarks/Projection.swift -o "$RUNNER_TEMP/project"
+          "$RUNNER_TEMP/project"
+          source "$RUNNER_TEMP/convert/bin/activate"
+          cd "$RUNNER_TEMP"
+          check="$GITHUB_WORKSPACE/benchmarks/kernel_cost.py"
+          export PYTHONUNBUFFERED=1
+          python "$check" packed
+          python "$check" unpack
+          python "$check" expanded
+          python "$check" control
