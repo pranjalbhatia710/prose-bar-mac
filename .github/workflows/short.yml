@@ -6,6 +6,10 @@ on:
         description: Use the macOS 15 runner
         type: boolean
         default: false
+      shared:
+        description: Probe shared-weight routing across two lengths
+        type: boolean
+        default: false
       costs:
         description: Compare the encoder alone with and without palette compression
         type: boolean
@@ -35,6 +39,9 @@ jobs:
           python --version
           python -m pip install -q --only-binary=:all: coremltools==9.0
           python benchmarks/short_encoder.py "$RUNNER_TEMP/graphs" 40 72
+          if [[ "${{ inputs.shared }}" == true ]]; then
+            (cd "$RUNNER_TEMP" && python "$GITHUB_WORKSPACE/benchmarks/shared_encoder.py" build)
+          fi
           cd "$RUNNER_TEMP"
           mkdir -p "Encoder.mlpackage/Data/com.apple.CoreML/weights"
           cd Encoder.mlpackage
@@ -43,6 +50,16 @@ jobs:
           curl -fsSL --retry 2 --max-time 150 'https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Encoder.mlmodelc/weights/weight.bin' -o "$file"
           printf '%s  %s\n' e2020f323703477a5b21d7c2d282c403e371afb5962e79877e3033e73ba6f421 "$file" | shasum -a 256 -c -
           cd ..
+          if [[ "${{ inputs.shared }}" == true ]]; then
+            python "$GITHUB_WORKSPACE/benchmarks/short_encoder.py" control 112
+            for file in control/Encoder112.mlmodel Shared.mlmodel; do
+              cp "$file" Encoder.mlpackage/Data/com.apple.CoreML/model.mlmodel
+              xcrun coremlcompiler compile Encoder.mlpackage .
+              /usr/bin/time -l python "$GITHUB_WORKSPACE/benchmarks/shared_encoder.py" time
+              rm -rf Encoder.mlmodelc
+            done
+            exit 0
+          fi
           for n in 40 72; do
             cp graphs/Encoder$n.mlmodel Encoder.mlpackage/Data/com.apple.CoreML/model.mlmodel
             mkdir "$n"
