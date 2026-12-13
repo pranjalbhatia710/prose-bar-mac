@@ -96,11 +96,14 @@ import SwiftUI
                 })
             }
             feed?.cancel()
-            guard issue == nil, let stopped, let partial, partial < stopped,
-                  DictationMetrics.wordErrorRate(reference:"Blue sky over the lake",transcript:words) == 0 else {
-                print("FAIL  No live partial or incorrect final synthetic phrase")
-                return false
-            }
+            // This path only ever decodes the built-in, synthetic test clip.
+            print("Synthetic packets", samples.count, "first partial ms", partial.map { Int(($0-start)*1000) } ?? -1,
+                  "stop ms", stopped.map { Int(($0-start)*1000) } ?? -1, "heard", words.debugDescription)
+            if let issue { print("FAIL  Decode interrupted", issue); return false }
+            guard let stopped else { print("FAIL  No stop event"); return false }
+            guard let partial, partial < stopped else { print("FAIL  No partial before Stop"); return false }
+            guard DictationMetrics.wordErrorRate(reference:"Blue sky over the lake",transcript:words) == 0
+            else { print("FAIL  Incorrect final synthetic phrase"); return false }
             model.finishedSpeech(words,issue:nil,explicitlyStopped:true)
             guard field.string == (moved ? "RED SUN" : "RED "+words+"SUN"),
                   board.string(forType:.string) == (moved ? words : "UNCHANGED"),

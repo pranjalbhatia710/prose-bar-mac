@@ -24,9 +24,19 @@ protocol ProseEditor: AnyObject {
     @MainActor var label: String { get }
     @MainActor var revision: UInt64 { get }
     @MainActor func snapshot() -> EditorSnapshot?
+    @MainActor func snapshot(boundTo identity:String) -> EditorSnapshot?
     // Check approval synchronously after the final host query, before insertText.
     @MainActor func put(_ words:String, matching expected:EditorSnapshot, revision stamp:UInt64,
                         stillCurrent: @escaping () -> Bool) -> WriteAttempt
+}
+
+extension ProseEditor {
+    // Native editors already retain one specific text view. An external input
+    // session overrides this requirement to check the token before any text read.
+    @MainActor func snapshot(boundTo identity:String) -> EditorSnapshot? {
+        guard let state = snapshot(), state.identity.utf8.elementsEqual(identity.utf8) else { return nil }
+        return state
+    }
 }
 
 // A geometry request belongs to one captured ticket. Never retarget it to
@@ -129,7 +139,7 @@ private protocol CaretGeometry: ProseEditor {
         consumed = true
         guard !words.isEmpty, let editor, editor.revision == revision,
               ProcessInfo.processInfo.systemUptime < expiry,
-              let now = editor.snapshot(), now.identity.utf8.elementsEqual(identity.utf8), now.caret == caret,
+              let now = editor.snapshot(boundTo:identity), now.caret == caret,
               SHA256.hash(data:Data(now.content.utf8)) == hash,
               now.content.utf16.count + words.utf16.count <= 12000,
               let range = Range(now.selection, in:now.content),
@@ -144,8 +154,7 @@ private protocol CaretGeometry: ProseEditor {
         case .unknown: return .uncertain
         case .dispatched: break
         }
-        guard let after = editor.snapshot(),
-              after.identity.utf8.elementsEqual(identity.utf8), after.content.utf8.elementsEqual(expected.utf8)
+        guard let after = editor.snapshot(boundTo:identity), after.content.utf8.elementsEqual(expected.utf8)
         else { return .uncertain }
         if atEnd, let end = after.caret, end == expected.utf16.count, words.utf8.count <= 512 {
             receipt = CaretRequest(identity:identity, range:after.selection, revision:editor.revision,
@@ -251,7 +260,11 @@ final class MacClient: ProseEditor {
 
     @MainActor func snapshot() -> EditorSnapshot? { snapshot(for: nil) }
 
-    @MainActor private func snapshot(for request: CaretRequest?) -> EditorSnapshot? {
+    @MainActor func snapshot(boundTo identity:String) -> EditorSnapshot? {
+        snapshot(for:nil, boundTo:identity)
+    }
+
+    @MainActor private func snapshot(for request: CaretRequest?, boundTo identity:String? = nil) -> EditorSnapshot? {
         reason = "No supported foreground editor."
         guard valid, let (bundle,pid,name) = foreground(),
               Self.supportedHosts[bundle] != nil || Self.customHosts[bundle] != nil,
@@ -267,6 +280,10 @@ final class MacClient: ProseEditor {
             guard Self.acceptsMark(self.client.markedRange(),in:bundle) else { return }
             self.reason = "No stable field identifier."
             guard let token = self.client.uniqueClientIdentifierString(), !token.isEmpty else { return }
+            if let identity, !token.utf8.elementsEqual(identity.utf8) {
+                self.reason = "The original field is no longer active."
+                return
+            }
             self.reason = "Editor needs an empty selection and a readable document."
             let range = self.client.selectedRange()
             guard range.location != NSNotFound, range.length == 0 else { return }
@@ -276,6 +293,8 @@ final class MacClient: ProseEditor {
                 guard token.utf8.elementsEqual(request.identity.utf8), range == request.range,
                       self.valid, self.revision == request.revision else { return }
             }
+            guard self.valid, self.revision == stamp,
+                  self.client.uniqueClientIdentifierString()?.utf8.elementsEqual(token.utf8) == true else { return }
             let count = self.client.length()
             guard (0...12000).contains(count), range.location <= count else { return }
             self.reason = "Could not verify the full document and caret."
@@ -284,10 +303,14 @@ final class MacClient: ProseEditor {
             let value: String
             if count == 0 {
                 // Some IMK clients return nil for a zero-length substring.
-                guard self.client.length() == 0 else { return }
+                guard self.valid, self.revision == stamp,
+                      self.client.uniqueClientIdentifierString()?.utf8.elementsEqual(token.utf8) == true,
+                      self.client.length() == 0 else { return }
                 value = ""
             } else {
-                guard let read = self.client.string(from:whole,actualRange:&actual),
+                guard self.valid, self.revision == stamp,
+                      self.client.uniqueClientIdentifierString()?.utf8.elementsEqual(token.utf8) == true,
+                      let read = self.client.string(from:whole,actualRange:&actual),
                       actual == whole, read.utf16.count == count else { return }
                 value = read
             }
@@ -320,10 +343,14 @@ final class MacClient: ProseEditor {
             if count > 0 {
                 let whole = NSRange(location:0,length:count)
                 var read = NSRange(location:NSNotFound,length:0)
-                guard let value = self.client.string(from:whole,actualRange:&read), read == whole,
+                guard self.valid, self.revision == stamp,
+                      self.client.uniqueClientIdentifierString()?.utf8.elementsEqual(expected.identity.utf8) == true,
+                      let value = self.client.string(from:whole,actualRange:&read), read == whole,
                       value.utf8.elementsEqual(expected.content.utf8) else { return }
             }
-            guard Self.acceptsMark(self.client.markedRange(),in:bundle), self.client.length() == count,
+            guard Self.acceptsMark(self.client.markedRange(),in:bundle),
+                  self.client.uniqueClientIdentifierString()?.utf8.elementsEqual(expected.identity.utf8) == true,
+                  self.client.length() == count,
                   self.client.selectedRange() == expected.selection,
                   self.client.uniqueClientIdentifierString()?.utf8.elementsEqual(expected.identity.utf8) == true,
                   // A reentrant discard can revoke approval without changing the editor.

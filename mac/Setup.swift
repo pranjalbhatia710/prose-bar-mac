@@ -33,6 +33,9 @@ import SwiftUI
     }
     func windowWillClose(_ notification:Notification) {
         wizard.cancel()
+        // Closing without saving must leave the previous engine in place.
+        SpeechModel.shared.configure(precision:wizard.state.streaming &&
+            UserDefaults.standard.bool(forKey:"ProsePrecision"))
         let callback = finished
         finished = nil
         callback?(practice)
@@ -43,6 +46,7 @@ import SwiftUI
     let state: BarState
     @Published var page = 0
     @Published var local = true
+    @Published var precision = false
     @Published var quick = true
     @Published var working = false
     @Published var note = ""
@@ -60,6 +64,7 @@ import SwiftUI
         self.state = state
         if UserDefaults.standard.bool(forKey:"ProseSetupComplete") {
             local = state.streaming
+            precision = SpeechModel.shared.precision
             quick = state.verbatim
         }
         refreshSource()
@@ -76,6 +81,7 @@ import SwiftUI
     func prepare() {
         guard !working else { return }
         if !local { page = 1; note = ""; return }
+        SpeechModel.shared.configure(precision:precision)
         working = true
         note = "Preparing English speech on this Mac. The first download can take a few minutes."
         operation = Task { @MainActor [weak self] in
@@ -145,6 +151,8 @@ import SwiftUI
     }
 
     func save() {
+        UserDefaults.standard.set(local && precision, forKey:"ProsePrecision")
+        SpeechModel.shared.configure(precision:local && precision)
         state.setEngine(streaming:local)
         state.setVerbatim(quick)
         state.useAPIForSpeech = false
@@ -194,6 +202,12 @@ import SwiftUI
             choice("Parakeet · English","Download once. Words appear as you speak, with no Apple Speech permission.",wizard.local) {
                 wizard.local = true; wizard.note = ""
             }.disabled(wizard.working)
+            if wizard.local {
+                Toggle("Check the final words with Parakeet TDT v3",isOn:$wizard.precision)
+                    .disabled(wizard.working)
+                Text("Optional larger download. A second local model listens back to the full take when you stop.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }
             choice("Apple Speech · US English","Use the on-device system recognizer and your app vocabulary.",!wizard.local) {
                 wizard.local = false; wizard.note = ""
             }.disabled(wizard.working)
@@ -272,7 +286,7 @@ import SwiftUI
                 if wizard.page == 2 && wizard.state.canBegin {
                     Button("Try Prose Pad") { wizard.save(); done(true) }
                 }
-                Button(wizard.page == 0 && wizard.local && engine.phase != .ready ? "Download & continue" :
+                Button(wizard.page == 0 && wizard.local && (engine.phase != .ready || wizard.precision != engine.precision) ? "Download & continue" :
                        wizard.page == 2 ? "Finish setup" : "Continue") {
                     switch wizard.page {
                     case 0: wizard.prepare()

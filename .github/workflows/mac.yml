@@ -11,7 +11,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
       - name: Check the native toolchain
@@ -20,6 +20,7 @@ jobs:
           swift --version
           xcrun --sdk macosx --show-sdk-version
       - name: Compile and run the controller, safety and UI checks
+        id: compile
         run: bash mac/build.sh
       - name: Build, mount and check installer and update recovery
         id: packaging
@@ -39,3 +40,31 @@ jobs:
         if: ${{ !cancelled() && steps.speed.outcome != 'skipped' }}
         run: |
           "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --stream-check
+      - name: Compare Parakeet TDT v3 at both rates with the same live decoder
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        env:
+          PROSE_PRECISION: '1'
+          PROSE_SPEED_REPORT: ${{ github.workspace }}/dist/precision.json
+        run: |
+          trap 'if [[ -s "$PROSE_SPEED_REPORT" ]]; then cat "$PROSE_SPEED_REPORT"; fi' EXIT
+          "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --speed-check
+          "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --stream-check
+      - name: Test two native windows and two processes with a controlled input transport
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: bash mac/tests/outside/run.sh
+      - name: Compare the same 16 real speech clips across two local models
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        timeout-minutes: 7
+        run: |
+          set -eu
+          export PROSE_ACCENT_DIR="$RUNNER_TEMP/prose-accents"
+          python3 benchmarks/fetch_accents.py "$PROSE_ACCENT_DIR"
+          trap 'rm -rf "$PROSE_ACCENT_DIR"' EXIT
+          rc=0
+          for variant in 0 1; do
+            export PROSE_PRECISION="$variant" PROSE_ACCENT_REPORT="$PWD/dist/edacc-$variant.json"
+            "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --accent-check || rc=1
+            if [[ -s "$PROSE_ACCENT_REPORT" ]]; then cat "$PROSE_ACCENT_REPORT"; fi
+          done
+          exit "$rc"

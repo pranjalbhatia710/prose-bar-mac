@@ -618,13 +618,17 @@ final class BarPanel: NSPanel {
 @main
 enum ProseBar {
     @MainActor static func main() {
-        if CommandLine.arguments.contains("--stream-check") || CommandLine.arguments.contains("--speed-check") {
+        if CommandLine.arguments.contains("--stream-check") || CommandLine.arguments.contains("--speed-check")
+            || CommandLine.arguments.contains("--accent-check") {
+            SpeechModel.shared.configure(precision:ProcessInfo.processInfo.environment["PROSE_PRECISION"] == "1")
             let app = ProseApplication.shared
             app.setActivationPolicy(.accessory)
             app.finishLaunching()
             Task { @MainActor in
                 let ok: Bool
-                if CommandLine.arguments.contains("--speed-check") {
+                if CommandLine.arguments.contains("--accent-check") {
+                    ok = await AccentCheck.run()
+                } else if CommandLine.arguments.contains("--speed-check") {
                     ok = await SpeedCheck.run()
                 } else {
                     ok = await StreamingCheck.run()

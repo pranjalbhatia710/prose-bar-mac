@@ -222,6 +222,9 @@ import Foundation
             sample.elapsedMs = (finished - started) * 1000
             if let stopped, failure == nil, !words.isEmpty {
                 sample.stopToFinalMs = (finished - stopped) * 1000
+                if fixture.info.synthesisRate != nil, ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" {
+                    print("Built-in synthetic take",fixture.info.id,words.debugDescription)
+                }
                 sample.wordErrorRate = DictationMetrics.wordErrorRate(reference: fixture.reference, transcript: words)
                 if sample.wordErrorRate == nil { sample.failure = "unscorable" }
             } else {
@@ -279,6 +282,7 @@ import Foundation
         let statsNote = "Nearest-rank percentiles over observed events only. Missing counts are explicit. WER is the mean of per-take word error rates. Repeated fixtures measure repeatability on these clips."
         let modelNote = "First prepare in an unloaded process, including any downloads. Disk and OS caches are not cleared. First recognition is separate from warm trials."
         var status = "incomplete"
+        var secondPass = false
         var requestedWarmRuns = 0
         var fixtures = [Fixture.Info]()
         var coldModelLoadMs: Double?
@@ -295,6 +299,7 @@ import Foundation
             return false
         }
         var report = Report()
+        report.secondPass = SpeechModel.shared.precision
         do {
             guard let count = Int(env["PROSE_SPEED_RUNS"] ?? "20"), (2...40).contains(count) else {
                 throw Problem.configuration

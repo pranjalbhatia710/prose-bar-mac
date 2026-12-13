@@ -151,6 +151,7 @@ enum Channel: String, CaseIterable {
     func loadAccount() {
         if #available(macOS 26.0,*) { modernSpeech = UserDefaults.standard.bool(forKey:"ModernSpeech") }
         streaming = UserDefaults.standard.bool(forKey:"StreamLocalSpeech")
+        SpeechModel.shared.configure(precision:streaming && UserDefaults.standard.bool(forKey:"ProsePrecision"))
         verbatim = UserDefaults.standard.bool(forKey:"TypeWhatISay")
         reviewFirst = UserDefaults.standard.bool(forKey:"ReviewDictation")
         voices = VoiceBook(root:ProseAccount.folder.appendingPathComponent("Voices",isDirectory:true))

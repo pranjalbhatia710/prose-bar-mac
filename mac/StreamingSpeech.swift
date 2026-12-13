@@ -10,27 +10,49 @@ import Foundation
     static let shared = SpeechModel()
     enum Phase: Equatable { case unloaded, preparing, ready, failed }
     @Published private(set) var phase = Phase.unloaded
-    private var decoder: StreamingEouAsrManager?
-    private var loading: Task<StreamingEouAsrManager, Error>?
+    struct Engines {
+        let stream: StreamingEouAsrManager
+        let finalPass: AsrManager?
+    }
+    private var engines: Engines?
+    private var loading: Task<Engines, Error>?
+    private(set) var precision = false
     private var revision = 0
     private var leased = false
     enum Failure: Error { case busy, unavailable }
 
+    // A preference belongs to the whole take. Never change a recognizer
+    // half way through a recording or silently download the larger model.
+    func configure(precision wanted: Bool) {
+        guard precision != wanted, !leased else { return }
+        unload()
+        precision = wanted
+    }
+
     func prepare() async throws {
         try Task.checkCancellation()
-        if decoder != nil { return }
+        if engines != nil { return }
         let token = revision
-        let job: Task<StreamingEouAsrManager, Error>
+        let job: Task<Engines, Error>
         if let loading { job = loading }
         else {
             phase = .preparing
             let directory = ProseAccount.folder.appendingPathComponent("Speech", isDirectory:true)
+            let wantsFinalPass = precision
             job = Task {
                 try Task.checkCancellation()
                 let engine = StreamingEouAsrManager(chunkSize:.ms160, eouDebounceMs:320)
                 try await engine.loadModels(to:directory)
                 try Task.checkCancellation()
-                return engine
+                var finalPass: AsrManager?
+                if wantsFinalPass {
+                    let location = directory.appendingPathComponent(
+                        AsrModels.defaultCacheDirectory(for:.v3).lastPathComponent, isDirectory:true)
+                    let models = try await AsrModels.downloadAndLoad(to:location, version:.v3, encoderPrecision:.int8)
+                    try Task.checkCancellation()
+                    finalPass = AsrManager(models:models)
+                }
+                return Engines(stream:engine, finalPass:finalPass)
             }
             loading = job
         }
@@ -38,7 +60,7 @@ import Foundation
             let engine = try await job.value
             guard token == revision else { throw Failure.unavailable }
             loading = nil
-            decoder = engine
+            engines = engine
             phase = .ready
         } catch {
             if token == revision { loading = nil; phase = .failed }
@@ -46,16 +68,16 @@ import Foundation
         }
     }
 
-    func acquire() async throws -> StreamingEouAsrManager {
+    func acquire() async throws -> Engines {
         try await prepare()
         try Task.checkCancellation()
-        guard !leased, let decoder else { throw Failure.busy }
+        guard !leased, let engines else { throw Failure.busy }
         leased = true
-        return decoder
+        return engines
     }
 
     func release(_ engine: StreamingEouAsrManager, afterFailure: Bool) {
-        guard decoder === engine else { return }
+        guard engines?.stream === engine else { return }
         leased = false
         if afterFailure { unload() }
     }
@@ -65,7 +87,7 @@ import Foundation
         revision &+= 1
         loading?.cancel()
         loading = nil
-        decoder = nil
+        engines = nil
         phase = .unloaded
     }
 }
@@ -146,7 +168,8 @@ import Foundation
             guard let self, !self.closed, !self.stopping, !Task.isCancelled else { return }
             do {
                 // Never open the mic while waiting for a cold model download.
-                let engine = try await SpeechModel.shared.acquire()
+                let pair = try await SpeechModel.shared.acquire()
+                let engine = pair.stream
                 guard !closed, !stopping, !Task.isCancelled else {
                     SpeechModel.shared.release(engine,afterFailure:false)
                     return
@@ -158,11 +181,18 @@ import Foundation
                 if let fixture { fixture(input.continuation) }
                 else { try openMicrophone(); level(0) }
                 var nextMeter = DispatchTime.now()
+                let converter = pair.finalPass == nil ? nil : FluidAudio.AudioConverter()
+                var take = [Float]()
                 for try await pcm in input.stream {
                     try Task.checkCancellation()
                     if DispatchTime.now() >= nextMeter && !stopping {
                         level(SpeechInput.meter(pcm))
                         nextMeter = DispatchTime.now() + .milliseconds(45)
+                    }
+                    if let converter {
+                        let mono = try converter.resampleBuffer(pcm)
+                        guard take.count + mono.count <= 16_000 * 57 else { throw Failure.buffer }
+                        take.append(contentsOf:mono)
                     }
                     _ = try await engine.process(audioBuffer:pcm)
                     if await engine.eouDetected { try await engine.rearm(keepTranscript:true) }
@@ -175,8 +205,22 @@ import Foundation
                 }
                 try Task.checkCancellation()
                 guard !closed, stopping || fixture != nil else { throw Failure.interruption }
-                let text = try await engine.finish().trimmingCharacters(in:.whitespacesAndNewlines)
+                // Supply missing lookahead on Stop without keeping the mic
+                // open or sleeping. This work is included in measured latency.
+                await engine.injectSilence(0.32)
+                try await engine.processBufferedAudio()
+                var text = try await engine.finish().trimmingCharacters(in:.whitespacesAndNewlines)
                 await engine.reset()
+                try Task.checkCancellation()
+                if let finalPass = pair.finalPass {
+                    guard !take.isEmpty, !text.isEmpty else { throw Failure.empty }
+                    last = text
+                    var state = try TdtDecoderState(decoderLayers:await finalPass.decoderLayerCount)
+                    let result = try await finalPass.transcribe(take,decoderState:&state)
+                    try Task.checkCancellation()
+                    text = result.text.trimmingCharacters(in:.whitespacesAndNewlines)
+                    take.removeAll(keepingCapacity:false)
+                }
                 guard !text.isEmpty else { throw Failure.empty }
                 complete(text,nil)
             } catch {
