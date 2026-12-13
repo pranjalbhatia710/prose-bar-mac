@@ -51,6 +51,9 @@ import SwiftUI
     @Published var working = false
     @Published var note = ""
     @Published var selected = false
+    @Published var canSelect = false
+    @Published var requested = false
+    private let keyboardID = "local.fieldnotes.inputmethod.ProseBar"
     @Published var sample = ""
     @Published var listening = false
     @Published var finishing = false
@@ -71,45 +74,47 @@ import SwiftUI
     }
 
     func refreshSource() {
-        selected = false
-        guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
-              let pointer = TISGetInputSourceProperty(source,kTISPropertyInputSourceID) else { return }
-        let identifier = Unmanaged<CFString>.fromOpaque(pointer).takeUnretainedValue() as String
-        selected = identifier == Bundle.main.bundleIdentifier
+        selected = KeyboardChoice.currentID() == keyboardID
+        canSelect = !selected && KeyboardChoice.source(keyboardID,selectable:true) != nil
+        if page == 2 && (selected || canSelect) { note = "" }
     }
 
-    // Only the explicit setup button may request a keyboard change. Never
-    // substitute the first source from an unfiltered list or retry a refusal.
+    // No background selection, retries, or copied settings. A pending request
+    // can become selectable after the system permission sheet is dismissed.
     func enableInsertion() {
-        let expected = "local.fieldnotes.inputmethod.ProseBar"
-        let manual = "Open Keyboard settings → Text Input → Edit. Add Prose Bar under English, then select it from the input menu."
+        let manual = "In Keyboard settings, open Text Input → Edit. Add Prose Bar under English, then choose it from the input menu."
         refreshSource()
-        guard !selected, page == 2, !working, !listening, !finishing else { return }
-        guard Bundle.main.bundleIdentifier == expected,
+        guard !selected, page == 2, !working, !listening, !finishing,
+              let original = KeyboardChoice.currentID() else { return }
+        guard Bundle.main.bundleIdentifier == keyboardID,
               let library = FileManager.default.urls(for:.libraryDirectory,in:.userDomainMask).first,
               library.appendingPathComponent("Input Methods/Prose Bar.app").resolvingSymlinksInPath().path ==
                   Bundle.main.bundleURL.resolvingSymlinksInPath().path else {
             note = "Install Prose Bar for this account before enabling it."
             return
         }
-        let filter = [kTISPropertyInputSourceID as String:expected] as CFDictionary
-        guard let sources = TISCreateInputSourceList(filter,true)?.takeRetainedValue(),
-              CFArrayGetCount(sources) == 1, let pointer = CFArrayGetValueAtIndex(sources,0) else {
-            note = manual
+        if !canSelect {
+            guard !requested, let source = KeyboardChoice.source(keyboardID,selectable:false) else {
+                note = manual
+                return
+            }
+            requested = true
+            guard TISEnableInputSource(source) == noErr else {
+                note = "Prose can still copy your draft. " + manual
+                return
+            }
+            refreshSource()
+        }
+        if selected { return }
+        guard let enabled = KeyboardChoice.source(keyboardID,selectable:true) else {
+            note = "If macOS asks, choose whether to allow Prose. Then click Check. " + manual
             return
         }
-        let source = Unmanaged<TISInputSource>.fromOpaque(pointer).takeUnretainedValue()
-        guard let rawID = TISGetInputSourceProperty(source,kTISPropertyBundleID),
-              (Unmanaged<CFString>.fromOpaque(rawID).takeUnretainedValue() as String) == expected else {
-            note = manual
+        guard NSApp.isActive, KeyboardChoice.currentID() == original else {
+            note = "Click Select to switch to Prose Bar when you’re ready."
             return
         }
-        let enabled = TISCreateInputSourceList(filter,false)?.takeRetainedValue()
-        if enabled.map({ CFArrayGetCount($0) == 1 }) != true && TISEnableInputSource(source) != noErr {
-            note = "Prose can still copy your draft. " + manual
-            return
-        }
-        let status = TISSelectInputSource(source)
+        let status = TISSelectInputSource(enabled)
         refreshSource()
         note = status == noErr && selected ? "Try an empty line in TextEdit after setup." : manual
     }
@@ -281,7 +286,9 @@ import SwiftUI
                 Text(wizard.selected ? "Prose Bar selected" : "Optional direct insertion").bold()
                 Spacer()
                 if !wizard.selected {
-                    Button("Enable & select…") { wizard.enableInsertion() }
+                    Button(wizard.canSelect ? "Select" : wizard.requested ? "Requested" : "Enable & select…") {
+                        wizard.enableInsertion()
+                    }.disabled(wizard.requested && !wizard.canSelect)
                 }
                 Button("Keyboard settings") { openPane("com.apple.Keyboard-Settings.extension") }
                 Button("Check") { wizard.refreshSource() }
@@ -315,6 +322,9 @@ import SwiftUI
                 .frame(maxWidth:.infinity,alignment:.leading).padding(2)
             }
             .id(wizard.page)
+            .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in
+                if wizard.page == 2 { wizard.refreshSource() }
+            }
             Divider()
             HStack {
                 if wizard.page > 0 || wizard.working {

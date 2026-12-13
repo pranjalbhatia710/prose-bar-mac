@@ -27,7 +27,7 @@ cp Art/Mark.icns "$source/Contents/Resources/Prose.icns"
 cp Boundary.h "$stage/"
 echo 'module ClientBoundary { header "Boundary.h" export * }' > "$stage/module.modulemap"
 xcrun clang -fobjc-arc -fblocks -mmacosx-version-min=14.0 -c Boundary.m -o "$stage/Boundary.o"
-xcrun swiftc "${flags[@]}" -I "$stage" Insertion.swift tests/outside/{Wire,Session}.swift \
+xcrun swiftc "${flags[@]}" -I "$stage" KeyboardChoice.swift Insertion.swift tests/outside/{Wire,Session}.swift \
     tests/system/LiveProbe.swift "$stage/Boundary.o" -o "$source/Contents/MacOS/ProseBar"
 codesign --force --sign - "$source"
 codesign --verify --strict "$source"

@@ -55,10 +55,10 @@ import InputMethodKit
               let originalID = active(), originalID != id else { throw CheckFailure("Missing original keyboard") }
         let status = TISRegisterInputSource(Bundle.main.bundleURL as CFURL)
         try require(status == noErr,"The test keyboard did not register")
-        let filter = [kTISPropertyInputSourceID as String:id] as CFDictionary
-        guard let list = TISCreateInputSourceList(filter,true)?.takeRetainedValue(), CFArrayGetCount(list) == 1,
-              let ptr = CFArrayGetValueAtIndex(list,0) else { throw CheckFailure("Test source not listed") }
-        let input = Unmanaged<TISInputSource>.fromOpaque(ptr).takeUnretainedValue()
+        guard let input = KeyboardChoice.source(id,selectable:false),
+              KeyboardChoice.source(id,selectable:true) == nil else {
+            throw CheckFailure("Expected exactly one freshly registered, disabled test keyboard")
+        }
         let server = IMKServer(name:id+".IMK_Connection",bundleIdentifier:id)
         defer { withExtendedLifetime(server) {} }
         guard server != nil else { throw CheckFailure("No IMK server") }
@@ -79,12 +79,23 @@ import InputMethodKit
         }
         defer {
             if active() == id { _ = TISSelectInputSource(original) }
-            _ = TISDisableInputSource(input)
+            if let approved = KeyboardChoice.source(id,selectable:true) {
+                _ = TISDisableInputSource(approved)
+            }
             if active() != originalID { announced("FAIL  Original keyboard was not restored"); exit(1) }
             announced("CLEANUP  Original keyboard verified")
         }
-        announced("ENABLED  macOS accepted the request")
-        let selected = TISSelectInputSource(input)
+        announced("REQUESTED  macOS accepted the request. Looking for a selectable source.")
+        guard wait(5,{ KeyboardChoice.source(id,selectable:true) != nil }),
+              let approved = KeyboardChoice.source(id,selectable:true),
+              KeyboardChoice.currentID() == originalID else {
+            let state = try host.inspect()
+            try require(state.documents == untouched && state.writes.isEmpty,"An unapproved request changed text")
+            announced("UNSUPPORTED  No verified selectable keyboard in five seconds. No selection or insertion attempted.")
+            return false
+        }
+        announced("ENABLED  macOS lists the fresh input source as enabled and selectable")
+        let selected = TISSelectInputSource(approved)
         guard selected == noErr, wait(1,{ active() == id }) else {
             announced("UNSUPPORTED  Selection unavailable, status \(selected). No insert.")
             return false

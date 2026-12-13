@@ -53,7 +53,7 @@ mkdir -p "$pkg/Sources/ProseBar" "$pkg/Sources/ClientBoundary/include"
 cp Package.swift "$pkg/"
 cp Boundary.m "$pkg/Sources/ClientBoundary/"
 cp Boundary.h "$pkg/Sources/ClientBoundary/include/"
-cp Insertion.swift Pad.swift PadSweep.swift ProseSettings.swift Setup.swift Account.swift Voice.swift \
+cp KeyboardChoice.swift Insertion.swift Pad.swift PadSweep.swift ProseSettings.swift Setup.swift Account.swift Voice.swift \
     ProseBar.swift Mascot.swift DictationBar.swift InlineInk.swift InkDelta.swift \
     Writing.swift ModernSpeech.swift StreamingSpeech.swift Vocabulary.swift LiveCheck.swift \
     DictationMetrics.swift SpeechInput.swift Target.swift ProseConnector.swift \
