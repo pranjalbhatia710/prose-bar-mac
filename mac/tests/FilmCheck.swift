@@ -278,6 +278,11 @@ import SwiftUI
                     }
                     print("PASS  Fast PCM wrapped live",heard.count,"different partials. No premature write")
                     try await compareSpeech(pad,film,words)
+                    pad.undo()
+                    guard pad.field.string.isEmpty else { throw PadCheck.Failure("Dictation not a separate undo unit") }
+                    print("PASS  Second Undo removed just the spoken take")
+                    film.scene = "undo"
+                    try await PadCheck.wait(0.75)
                     continue
                 }
                 pad.undo()

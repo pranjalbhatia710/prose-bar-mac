@@ -277,6 +277,15 @@ struct PadInk {
         guard !live, window?.isKeyWindow == true, !field.hasMarkedText(), !field.string.isEmpty else { return }
         let original = field.string
         guard original.utf16.count <= 3000 else { notice = "Review up to 3,000 characters at a time."; return }
+        // Stop and Apply can run in separate async callbacks before AppKit
+        // finishes its automatic event group. Breaking typing coalescence
+        // alone still undoes both operations together. Seal the completed
+        // group in this Pad's own text view before displaying the proposal.
+        field.breakUndoCoalescing()
+        if let manager = field.undoManager, manager.groupsByEvent,
+           manager.groupingLevel == 1, !manager.isUndoing, !manager.isRedoing {
+            manager.endUndoGrouping()
+        }
         let (after,warning) = rules.review(original,channel:style.rawValue,proposal:nil,voice:style.practiceStyle)
         clearPreview()
         if !warning.isEmpty { notice = "Keep the original. This edit needs a closer look."; return }
