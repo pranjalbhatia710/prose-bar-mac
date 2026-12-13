@@ -8,14 +8,11 @@ import Foundation
 // Keep at least three complete 80 ms frames for rounding and convolution
 // context. Longer takes follow the original full-window path unchanged.
 enum ShortEncoder {
-    #if PROSE_WINDOW_TEST
     static let frames = [40,72]
-    #else
-    // Keep one common shape hot. Alternating three active encoders paged
-    // on the smaller test hosts, even with a single backing weight file.
-    static let frames = [72]
-    #endif
-    static let shippingFrames = 72
+    static let shippingFrames = 40
+    static func shape(for count:Int) -> Int {
+        frames.first { fits(count,frames:$0) } ?? 188
+    }
     static let weightDigest = "e2020f323703477a5b21d7c2d282c403e371afb5962e79877e3033e73ba6f421"
     enum Problem:Error { case weights, schema, resources }
     static func fits(_ samples:Int, frames:Int) -> Bool {
@@ -86,37 +83,106 @@ enum ShortEncoder {
                 try manager.moveItem(at:compiled,to:target)
             }
         }
-        return try frames.map { n in
+        return try frames.map { try load($0,using:models,root:root) }
+    }
+
+    private static func load(_ n:Int,using models:AsrModels,root:URL) throws -> Window {
+        try Task.checkCancellation()
+        if n == 188 {
+            return Window(frames:n,recognizer:AsrManager(models:try AsrModels.loadLocal(from:root,version:.v3)))
+        }
+        let manager = FileManager.default
+        let weights = root.appendingPathComponent("Encoder.mlmodelc/weights/weight.bin")
+        let folder = try cache(at:root)
+        let location = folder.appendingPathComponent("Window\(n).mlmodelc")
+        // Refuse a stale window if a model repair replaced the source file.
+        let linked = location.appendingPathComponent("weights/weight.bin")
+        let original = try manager.attributesOfItem(atPath:weights.path)
+        let cached = try manager.attributesOfItem(atPath:linked.path)
+        guard let file = original[.systemFileNumber] as? NSNumber,
+              let disk = original[.systemNumber] as? NSNumber,
+              file == cached[.systemFileNumber] as? NSNumber,
+              disk == cached[.systemNumber] as? NSNumber else { throw Problem.weights }
+        let encoder = try MLModel(contentsOf:location,configuration:models.configuration)
+        let input = encoder.modelDescription.inputDescriptionsByName["mel"]?.multiArrayConstraint?.shape
+        let output = encoder.modelDescription.outputDescriptionsByName["encoder"]?.multiArrayConstraint?.shape
+        guard input?.map(\.intValue) == [1,128,1501], output?.map(\.intValue) == [1,1024,n] else {
+            throw Problem.schema
+        }
+        let reduced = AsrModels(encoder:encoder,preprocessor:models.preprocessor,
+            decoder:models.decoder,joint:models.joint,ctcHead:models.ctcHead,
+            configuration:models.configuration,vocabulary:models.vocabulary,version:models.version)
+        return Window(frames:n,recognizer:AsrManager(models:reduced))
+    }
+
+    // The VM struggled to keep three active models resident. Keep the
+    // common short shape hot and use just one slot for all longer takes.
+    // This actor only opens verified on-disk models. It has no audio input.
+    actor Wider {
+        private let root:URL
+        private let layers:AsrModels
+        private var current:Window?
+
+        init(_ medium:Window,models:AsrModels,root:URL) {
+            self.root = root
+            current = medium
+            // Carry the shared layers without retaining the full encoder.
+            layers = AsrModels(encoder:nil,preprocessor:models.preprocessor,decoder:models.decoder,
+                joint:models.joint,ctcHead:models.ctcHead,configuration:models.configuration,
+                vocabulary:models.vocabulary,version:models.version)
+        }
+
+        func open(_ n:Int) throws -> AsrManager {
             try Task.checkCancellation()
-            let location = folder.appendingPathComponent("Window\(n).mlmodelc")
-            // Refuse a stale window if a model repair replaced the source file.
-            let linked = location.appendingPathComponent("weights/weight.bin")
-            let original = try manager.attributesOfItem(atPath:weights.path)
-            let cached = try manager.attributesOfItem(atPath:linked.path)
-            guard let file = original[.systemFileNumber] as? NSNumber,
-                  let disk = original[.systemNumber] as? NSNumber,
-                  file == cached[.systemFileNumber] as? NSNumber,
-                  disk == cached[.systemNumber] as? NSNumber else { throw Problem.weights }
-            let encoder = try MLModel(contentsOf:location,configuration:models.configuration)
-            let input = encoder.modelDescription.inputDescriptionsByName["mel"]?.multiArrayConstraint?.shape
-            let output = encoder.modelDescription.outputDescriptionsByName["encoder"]?.multiArrayConstraint?.shape
-            guard input?.map(\.intValue) == [1,128,1501], output?.map(\.intValue) == [1,1024,n] else {
-                throw Problem.schema
-            }
-            let reduced = AsrModels(encoder:encoder,preprocessor:models.preprocessor,
-                decoder:models.decoder,joint:models.joint,ctcHead:models.ctcHead,
-                configuration:models.configuration,vocabulary:models.vocabulary,version:models.version)
-            return Window(frames:n,recognizer:AsrManager(models:reduced))
+            guard n == 72 || n == 188 else { throw Problem.schema }
+            if let current, current.frames == n { return current.recognizer }
+            current = nil
+            let replacement = try ShortEncoder.load(n,using:layers,root:root)
+            try Task.checkCancellation()
+            current = replacement
+            return replacement.recognizer
         }
     }
 
-    static func available(_ models:AsrModels, at root:URL, allowBuild:Bool) async throws -> Window? {
+    struct Decoder {
+        let first: AsrManager
+        let wider: Wider?
+
+        init(full:AsrManager) {
+            first = full
+            wider = nil
+        }
+
+        init(short:Window,medium:Window,models:AsrModels,root:URL) {
+            first = short.recognizer
+            wider = Wider(medium,models:models,root:root)
+        }
+
+        func recognize(_ samples:[Float], originalOnly:Bool = false) async throws -> (words:String,frames:Int) {
+            func decode(_ manager:AsrManager) async throws -> String {
+                try Task.checkCancellation()
+                var state = try TdtDecoderState(decoderLayers:await manager.decoderLayerCount)
+                let words = try await manager.transcribe(samples,decoderState:&state).text
+                try Task.checkCancellation()
+                return words.trimmingCharacters(in:.whitespacesAndNewlines)
+            }
+            guard let wider else { return (try await decode(first),188) }
+            let n = originalOnly ? 188 : shape(for:samples.count)
+            return try await route(samples.count,frames:n,short:{
+                if n == shippingFrames { return try await decode(first) }
+                return try await decode(wider.open(n))
+            },original:{ try await decode(wider.open(188)) })
+        }
+    }
+
+    static func available(_ models:AsrModels, at root:URL, allowBuild:Bool) async throws -> Decoder? {
         #if PROSE_TIMING_BUILD
         return nil
         #else
         do {
             let windows = try await prepare(models,at:root,allowBuild:allowBuild)
-            return windows.first { $0.frames == shippingFrames }
+            guard windows.map(\.frames) == [40,72] else { throw Problem.schema }
+            return Decoder(short:windows[0],medium:windows[1],models:models,root:root)
         } catch {
             try Task.checkCancellation()
             // A model revision, an unsupported compiler or a read-only
@@ -124,21 +190,6 @@ enum ShortEncoder {
             return nil
         }
         #endif
-    }
-
-    static func recognize(_ samples:[Float], using compact:Window?, otherwise full:AsrManager)
-        async throws -> (words:String,frames:Int) {
-        func decode(_ manager:AsrManager) async throws -> String {
-            try Task.checkCancellation()
-            var state = try TdtDecoderState(decoderLayers:await manager.decoderLayerCount)
-            let words = try await manager.transcribe(samples,decoderState:&state).text
-            try Task.checkCancellation()
-            return words.trimmingCharacters(in:.whitespacesAndNewlines)
-        }
-        return try await route(samples.count,frames:compact?.frames,short:{
-            guard let compact else { throw Problem.resources }
-            return try await decode(compact.recognizer)
-        },original:{ try await decode(full) })
     }
 
     static func route(_ count:Int,frames:Int?,short:() async throws -> String,original:() async throws -> String)

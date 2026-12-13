@@ -75,10 +75,7 @@ cp Parakeet-NOTICE.txt "$app/Contents/Resources/"
 if [[ -n "${PROSE_WINDOWS_DIR:-}" ]]; then
     graphs="$app/Contents/Resources/ShortWindows"
     mkdir "$graphs"
-    cp "$PROSE_WINDOWS_DIR/Manifest.json" "$PROSE_WINDOWS_DIR/Encoder72.mlmodel" "$graphs/"
-    if [[ "${PROSE_WINDOW_TEST:-}" = 1 ]]; then
-        cp "$PROSE_WINDOWS_DIR/Encoder40.mlmodel" "$graphs/"
-    fi
+    cp "$PROSE_WINDOWS_DIR/Manifest.json" "$PROSE_WINDOWS_DIR/Encoder"{40,72}.mlmodel "$graphs/"
 fi
 # Only the disposable timing build includes selectable preview controls.
 if [[ "${PROSE_TIMING_BUILD:-}" = 1 ]]; then

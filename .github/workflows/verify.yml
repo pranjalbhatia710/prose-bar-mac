@@ -22,7 +22,7 @@ jobs:
   install:
     if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
     runs-on: ${{ inputs.current_os && 'macos-26' || 'macos-15' }}
-    timeout-minutes: 22
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -70,6 +70,9 @@ jobs:
           bash packaging/verify-dmg.sh --host-check --check-speech | tee dist/verify.log
           bash packaging/time-installed.sh
           test "$(find dist -name 'paired-*.log' | wc -l | tr -d ' ')" = 6
+      - name: Time the same 24 conversation turns in both builds on this host and check all 40 transcripts
+        timeout-minutes: 18
+        run: bash packaging/time-conversations.sh
       - name: Save only the matching release install and timing checks
         if: ${{ success() && !inputs.expected_build }}
         run: python3 capture/install_checks.py record-mac

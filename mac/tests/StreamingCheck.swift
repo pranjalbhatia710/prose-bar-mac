@@ -33,7 +33,9 @@ import SwiftUI
               !ShortEncoder.fits(capacity+1,frames:n), !ShortEncoder.fits(0,frames:n),
               !ShortEncoder.fits(39119,frames:188), !ShortEncoder.fits(16_000*55,frames:n)
         else { print("FAIL  Unsafe short-window routing"); return false }
-        print("PASS  One sample beyond",capacity,"selects the full model")
+        guard [47360,47361,88320,88321,16_000*55].map({ ShortEncoder.shape(for:$0) }) == [40,72,72,188,188]
+        else { print("FAIL  Selection beyond each model boundary"); return false }
+        print("PASS  One sample beyond each limit selects a larger model")
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         let model = BarState(pasteboard:board)

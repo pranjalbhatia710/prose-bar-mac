@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -73,6 +74,7 @@ def record_mac():
                   limitations=[line for line in log.splitlines() if line.startswith("UNSUPPORTED ")])
     if list(root.glob("paired-*.log")):
         result["comparison"] = paired(root)
+        result["conversations"] = compare_turns(root,version)
     (root / filename).write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result))
 
@@ -93,7 +95,7 @@ def paired(root):
             require(len(phases) == 4 and {p[0] for p in phases} == set(trials)-{"overflow"},
                     "Missing per-take measurements")
             for step, count, frames, feed, drain, setup, decode in phases:
-                require(count == "39119" and frames == "72", "Incomplete take or unexpected shape")
+                require(count == "39119" and frames == "40", "Incomplete take or unexpected shape")
                 trials[step].update(samples=int(count), encoderFrames=int(frames), feedLagMs=int(feed),
                                     drainMs=int(drain), setupMs=int(setup), decodeMs=int(decode))
                 require(-1 <= trials[step]["stopMs"]-int(drain)-int(setup)-int(decode) <= 400,
@@ -111,6 +113,45 @@ def paired(root):
                              fasterPairs=sum(a>b for a,b in zip(samples["old"],samples["new"])))
         print("PAIRED",stage,"Stop ms",samples,"median",summary)
     return report
+
+
+def compare_turns(root, version):
+    def report(name):
+        doc = json.loads((root / name).read_bytes())
+        require(doc["precision"] and doc["status"] == "complete" and
+                doc["revision"] == "ccdbc4e8a8b09450eb5fa07e02b9004853fcebd5", "Wrong fixed test set")
+        return doc["rows"]
+    previous = report("turns-old.json")
+    current = report("turns-new.json")
+    secondary = report("development-replay.json")
+    for group, count, words, errors in [(previous,24,247,48),(current,24,247,48),(secondary,16,167,31)]:
+        require(len(group) == len({r["id"] for r in group}) == count and
+                sum(r["referenceWords"] for r in group) == words and
+                sum(r["errors"] for r in group) <= errors and all(r["stopToFinalMs"] > 0 for r in group),
+                "Missing or worse speech results")
+    require(all(b["matchesFullWindow"] for b in current+secondary), "Final transcript changed")
+    points = []
+    for left, right in zip(previous,current):
+        require(all(left[k] == right[k] for k in ("id","pair","pace","audioMs","referenceWords")) and
+                right["errors"] <= left["errors"], "Unmatched or regressed speech turn")
+        def extract(row):
+            return {key:row.get(key) for key in ("firstLivePartialMs","stopToFinalMs","errors","reviewFlag",
+                                                 "maxFeedLagMs","timing","matchesFullWindow")}
+        points.append(dict(id=left["id"], audioMs=left["audioMs"], old=extract(left), new=extract(right)))
+    def summary(group):
+        ordered = sorted(row["stopToFinalMs"] for row in group)
+        rank = lambda p:round(ordered[math.ceil(p*len(ordered))-1],2)
+        return dict(p50Ms=rank(.50),p95Ms=rank(.95),slowestMs=rank(1),
+                    noPreview=sum("firstLivePartialMs" not in row for row in group))
+    result = dict(method="Nearest rank, 24 paired clips, each version runs its own block. No microphone.",
+                  order=["old","new"] if version.startswith("15.") else ["new","old"],
+                  old=summary(previous), new=summary(current), identicalToFull=40,
+                  faster=sum(b["stopToFinalMs"]<a["stopToFinalMs"] for a,b in zip(previous,current)))
+    print("CONVERSATIONS",json.dumps(result))
+    result["turns"] = points
+    result["development"] = [dict(id=t["id"],errors=t["errors"],exactParity=t["matchesFullWindow"],
+                                  timing=t["timing"]) for t in secondary]
+    return result
 
 
 def check_startup(doc):

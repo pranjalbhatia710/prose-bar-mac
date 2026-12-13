@@ -100,7 +100,7 @@ import Foundation
                 let audio = Array(UnsafeBufferPointer(start:p,count:Int(buf.frameLength)))
                 if clip.id == publicReading.id && audio.count != 39119 { throw Problem.wrong }
                 if clip.id == fast.id && audio.count != 73561 { throw Problem.wrong }
-                let window = windows.first { $0.frames == ShortEncoder.shippingFrames && ShortEncoder.fits(audio.count,frames:$0.frames) }
+                let window = windows.first { $0.frames == ShortEncoder.shape(for:audio.count) }
                 func pass(_ engine:AsrManager) async throws -> (String,Double) {
                     var state = try TdtDecoderState(decoderLayers:await engine.decoderLayerCount)
                     let t = now()

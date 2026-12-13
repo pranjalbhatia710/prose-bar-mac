@@ -93,8 +93,7 @@ import Foundation
     private static func boundary(_ packets:[AVAudioPCMBuffer]) async throws -> Bool {
         let pair = try await SpeechModel.shared.acquire(installedOnly:true)
         defer { SpeechModel.shared.release(pair.stream,afterFailure:false) }
-        guard let full = pair.finalPass, let short = pair.compact else { return false }
-        let end = (short.frames-3)*1280
+        guard let decoder = pair.finalPass, decoder.wider != nil else { return false }
         var speech = [Float]()
         for packet in packets {
             guard let p = packet.floatChannelData?[0] else { return false }
@@ -102,22 +101,25 @@ import Foundation
         }
         // Put both negatives at the end, not in a prefix that would still
         // be visible if a truncated buffer silently lost the last seconds.
-        guard speech.count == 39119, end > speech.count else { return false }
-        for size in [end,end+1] {
-            let pcm = [Float](repeating:0,count:size-speech.count) + speech
-            let selected = try await ShortEncoder.recognize(pcm,using:short,otherwise:full)
-            let expected = size == end ? short.frames : 188
-            let exact = DictationMetrics.wordErrorRate(reference:reference,transcript:selected.words) == 0
-            print("BOUNDARY",size,"frames",selected.frames,"exact",exact)
-            guard selected.frames == expected, exact else { return false }
-            if size == end {
-                let recovery = try await ShortEncoder.route(pcm.count,frames:short.frames,short:{
-                    throw ShortEncoder.Problem.schema
-                },original:{
-                    try await ShortEncoder.recognize(pcm,using:nil,otherwise:full).words
-                })
-                guard recovery.frames == 188, recovery.words.utf8.elementsEqual(selected.words.utf8) else { return false }
-                print("PASS  Forced compact decoder failure recovered identical full-window text")
+        guard speech.count == 39119 else { return false }
+        for (n,larger) in [(40,72),(72,188)] {
+            let end = (n-3)*1280
+            for size in [end,end+1] {
+                let pcm = [Float](repeating:0,count:size-speech.count) + speech
+                let selected = try await decoder.recognize(pcm)
+                let expected = size == end ? n : larger
+                let exact = DictationMetrics.wordErrorRate(reference:reference,transcript:selected.words) == 0
+                print("BOUNDARY",size,"frames",selected.frames,"exact",exact)
+                guard selected.frames == expected, exact else { return false }
+                if size == end {
+                    let recovery = try await ShortEncoder.route(pcm.count,frames:n,short:{
+                        throw ShortEncoder.Problem.schema
+                    },original:{
+                        try await decoder.recognize(pcm,originalOnly:true).words
+                    })
+                    guard recovery.frames == 188, recovery.words.utf8.elementsEqual(selected.words.utf8) else { return false }
+                    print("PASS  Forced compact decoder failure recovered identical full-window text",n)
+                }
             }
         }
         return true
