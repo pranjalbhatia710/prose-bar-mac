@@ -3,6 +3,9 @@ import Combine
 import FluidAudio
 import class FluidAudio.AudioConverter
 import Foundation
+#if PROSE_TIMING_BUILD
+import CoreML
+#endif
 
 // The app downloads the English model only when someone chooses it. Keep one
 // decoder warm. A cancelled take retires its decoder, even if the last chunk
@@ -59,6 +62,17 @@ import Foundation
                 try Task.checkCancellation()
                 var finalPass: AsrManager?
                 if wantsFinalPass {
+                    #if PROSE_TIMING_BUILD
+                    let test = ProcessInfo.processInfo.environment["PROSE_COMPARE_FINAL"] ?? "standard"
+                    let version: AsrModelVersion = test == "compact" ? .tdtCtc110m : .v3
+                    let encoding: ParakeetEncoderPrecision = test == "linear" ? .int8V2 : .int8
+                    let configuration = AsrModels.defaultConfiguration()
+                    if test == "cpu" { configuration.computeUnits = .cpuOnly }
+                    let location = directory.appendingPathComponent(
+                        AsrModels.defaultCacheDirectory(for:version).lastPathComponent, isDirectory:true)
+                    let models = try await AsrModels.downloadAndLoad(to:location,configuration:configuration,
+                                                                      version:version,encoderPrecision:encoding)
+                    #else
                     let location = directory.appendingPathComponent(
                         AsrModels.defaultCacheDirectory(for:.v3).lastPathComponent, isDirectory:true)
                     let environment = ProcessInfo.processInfo.environment
@@ -68,6 +82,7 @@ import Foundation
                     let encoding:ParakeetEncoderPrecision = compareV2 ? .int8V2 : .int8
                     if compareV2 { print("Development-only comparison",encoding.rawValue) }
                     let models = try await AsrModels.downloadAndLoad(to:location, version:.v3, encoderPrecision:encoding)
+                    #endif
                     try Task.checkCancellation()
                     finalPass = AsrManager(models:models)
                     #if PROSE_TIMING_BUILD

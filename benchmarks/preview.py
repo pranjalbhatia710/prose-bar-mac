@@ -48,5 +48,24 @@ def report(directory):
         print("FIRST_BY_TURN", variant, [round(row.get("firstLivePartialMs", -1)) for row in turns])
 
 
+def decoder(path):
+    doc = json.loads(path.read_text())
+    turns = doc["rows"]
+    assert doc["precision"] and doc["split"] == "development"
+    assert len(turns) == 16 and sum(row["referenceWords"] for row in turns) == 167
+    elapsed = [row["stopToFinalMs"] for row in turns if row.get("stopToFinalMs") is not None]
+    print("FINAL", path.stem, json.dumps({
+        "successful": len(elapsed), "stopMs": [at(elapsed, 0.5), at(elapsed, 0.95)],
+        "missedPreviews": doc["overall"]["missingLivePartial"],
+        "edits": doc["overall"]["errors"], "exact": doc["overall"]["exact"],
+        "swapped": sum(row["swappedReferenceErrors"] for row in turns),
+        "editsByTurn": [row["errors"] for row in turns],
+        "msByTurn": [round(row.get("stopToFinalMs", -1)) for row in turns],
+    }), flush=True)
+
+
 if __name__ == "__main__":
-    report(Path(sys.argv[1]))
+    if len(sys.argv) == 3:
+        decoder(Path(sys.argv[1]) / (sys.argv[2] + ".json"))
+    else:
+        report(Path(sys.argv[1]))

@@ -3,7 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       earlier:
-        description: Check just the short phrase on macOS 15
+        description: Run on macOS 15 (for preview sweeps, check just the short phrase)
+        type: boolean
+        default: false
+      finals:
+        description: Keep previews fixed and compare final decoders on development speech
         type: boolean
         default: false
 permissions:
@@ -32,6 +36,7 @@ jobs:
           swift --version
           PROSE_TIMING_BUILD=1 bash mac/build.sh --package-only
       - name: Compare short turns and trace time from audio to delivery
+        if: ${{ !inputs.finals }}
         run: |
           set -euo pipefail
           passed=0
@@ -45,7 +50,7 @@ jobs:
           done
           test "$passed" -gt 0
       - name: Compare preview coverage and accuracy on the fixed development speakers
-        if: ${{ !cancelled() && !inputs.earlier }}
+        if: ${{ !cancelled() && !inputs.earlier && !inputs.finals }}
         timeout-minutes: 12
         run: |
           set -euo pipefail
@@ -59,3 +64,23 @@ jobs:
             PROSE_PREVIEW="$variant" "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --accent-check
           done
           python3 benchmarks/preview.py dist
+      - name: Compare final-pass alternatives without changing the live recognizer
+        if: ${{ inputs.finals }}
+        timeout-minutes: 17
+        run: |
+          set -euo pipefail
+          export PROSE_PREVIEW=short PROSE_ACCENT_DIR="$RUNNER_TEMP/prose-accents"
+          trap 'rm -rf "$PROSE_ACCENT_DIR"' EXIT
+          python3 benchmarks/fetch_accents.py "$PROSE_ACCENT_DIR"
+          mkdir -p dist
+          for variant in standard cpu compact linear; do
+            echo "DECODER $variant"
+            export PROSE_COMPARE_FINAL="$variant" PROSE_ACCENT_REPORT="$PWD/dist/$variant.json"
+            if ! "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --accent-check; then
+              echo "::warning::Development comparison $variant missed finals or could not initialize"
+            fi
+            if test -s "$PROSE_ACCENT_REPORT"; then
+              python3 benchmarks/preview.py dist "$variant"
+            fi
+          done
+          test -s dist/standard.json
