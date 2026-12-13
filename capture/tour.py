@@ -110,6 +110,8 @@ def make(clips, frames):
                                     "-vf","scale=144:102","-f","framehash","pipe:1"],timeout=90)
     count = sum(bool(row) and not row.startswith(b"#") for row in video.splitlines())
     require(count == elapsed, f"Expected {elapsed} frames, decoded {count}")
+    frames["tour"] = {c["clip"]: inspect(ROOT,"Prose-"+c["clip"],tour=OUT,offset=c["firstFrame"])
+                      for c in chapters} if clips["styles"].get("wholeSentences") else {}
     audio = array.array("h",subprocess.check_output([FF,"-v","error","-xerror","-i",str(OUT),"-map","0:a",
                                          "-ac","1","-ar","48000","-f","s16le","pipe:1"],timeout=45))
     require(abs(len(audio)-elapsed*800) <= 1100,"Duration mismatch")

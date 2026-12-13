@@ -114,8 +114,13 @@ def audit_suggestions(src, frames):
                 if max(ImageStat.Stat(sentence).stddev) < 12:
                     raise ValueError("Empty suggestion")
                 sentences.add(hashlib.sha256(sentence.tobytes()).hexdigest())
-                signatures.add(hashlib.sha256(strip(192,219).tobytes()).digest())
-                if max(ImageStat.Stat(strip(222,263)).stddev) > 3:
+                signature = strip(191,220).tobytes()
+                # Allow the blue ink but never black/gray text in this band.
+                # A left-over word on line two could otherwise hide here.
+                if any(b < 157 and abs(r-b) < 32 for r,b in zip(signature[::3],signature[2::3])):
+                    raise ValueError("Stray type underneath the moving signature")
+                signatures.add(hashlib.sha256(signature).digest())
+                if max(ImageStat.Stat(strip(220,263)).stddev) > 3:
                     raise ValueError("Unwanted words under the preview")
         results[scene] = dict(captures=len(group), textVariants=len(sentences),
                               signatureVariants=len(signatures), digest=next(iter(sentences)))

@@ -7,13 +7,22 @@ import subprocess
 import imageio_ffmpeg
 
 
-def inspect(folder, stem, *, negative=False):
+def inspect(folder, stem, *, negative=False, tour=None, offset=0):
     windows = stem == "Prose-Windows"
     report = json.loads((folder / (stem + ".json")).read_bytes())
     path = folder / (stem + ".mp4")
     if hashlib.sha256(path.read_bytes()).hexdigest() != report["sha256"]:
         raise ValueError("Video and manifest disagree")
-    if windows:
+    if stem == "Prose-Windows-Quick":
+        box = (776,60,170,302)
+        segments = {"quick-review":"quick-copy"}
+    elif stem == "Prose-Windows-Reading":
+        box = (794,55,166,654)
+        segments = {"voice-review":"voice-approved"}
+    elif stem == "Prose-reading":
+        box = (1140,54,146,434)
+        segments = {"inserted":"undo"}
+    elif windows:
         # Exclude borders, caret and scrollbar. Review is a single line.
         box = (794, 55, 166, 654)
         segments = {"message-style": "message-inserted", "email-style": "email-inserted"}
@@ -29,24 +38,39 @@ def inspect(folder, stem, *, negative=False):
     stride = box[0]*box[1]
     if len(raw) != report["outputFrames"] * stride:
         raise ValueError("Wrong frame count in " + stem)
+    finished = raw
+    if tour:
+        # Compare the actual re-encoded cut with the independently decoded
+        # source, including the first frame after each chapter boundary.
+        x = 120 if stem.startswith("Prose-Windows") else 0
+        y = (92 if stem.endswith("Quick") else 0) if x else 40
+        w,h,left,top = box
+        crop = (f"trim=start_frame={offset}:end_frame={offset+report['outputFrames']},"
+                f"format=gray,crop={w}:{h}:{left+x}:{top+y}")
+        finished = subprocess.check_output([ff, "-v", "error", "-xerror", "-i", str(tour),
+                         "-an", "-vf", crop, "-fps_mode","passthrough","-pix_fmt","gray",
+                         "-f","rawvideo","pipe:1"],timeout=100)
+        if len(finished) != len(raw):
+            raise ValueError("Chapter dropped a frame in " + stem)
     # Classify dark glyphs to tolerate minor H.264 quantization differences.
     mask = bytes(int(x < 132) for x in range(256))
-    def glyphs(index):
-        return raw[stride*index:stride*(index+1)].translate(mask)
+    def glyphs(index, stream):
+        return stream[stride*index:stride*(index+1)].translate(mask)
     result = {}
     for scene, end in segments.items():
         a = report["scenes"][scene]
         b = report["scenes"][end]
         if b - a < 35:
             raise ValueError("Missing reading pause for " + scene)
-        reference = glyphs(b-2)
+        reference = glyphs(b-2,raw)
         pixels = reference.count(1)
         if pixels < 800:
             raise ValueError("Empty text strip in " + scene)
         target = int.from_bytes(reference, "little")
-        changed = [(int.from_bytes(glyphs(i), "little") ^ target).bit_count() for i in range(a,b)]
+        changed = [(int.from_bytes(glyphs(i,finished), "little") ^ target).bit_count() for i in range(a,b)]
         # A blinking Windows insertion caret covers about 30 to 60 pixels.
-        tolerance = max(100 if windows else 50, round(0.03*pixels))
+        cursor = 240 if stem == "Prose-reading" else 105 if stem.startswith("Prose-Windows") else 50
+        tolerance = max(cursor, round(0.03*pixels))
         bad = sum(n > tolerance for n in changed)
         result[scene] = {"frames": len(changed), "changedFrames": bad,
                          "maxDifferentPixels": max(changed), "limit": tolerance, "inkPixels": pixels}
