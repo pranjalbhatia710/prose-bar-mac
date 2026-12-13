@@ -23,6 +23,7 @@ import SwiftUI
     private var frames = [Frame]()
     private var began = 0.0
     private var lastData:Data?
+    private var lastExtent = NSSize.zero
     private var lastFile = ""
     private var task:Task<Void,Never>?
     private var failure:Error?
@@ -76,13 +77,21 @@ import SwiftUI
             throw PadCheck.Failure("Could not allocate app image")
         }
         view.cacheDisplay(in:bounds,to:bitmap)
-        guard let png = bitmap.representation(using:.png,properties:[:]) else {
-            throw PadCheck.Failure("Could not serialize native window")
-        }
-        if lastData != png {
+        // Static approval screens and unchanged text need a timestamp,
+        // not a new PNG compression on the main actor at each refresh.
+        let size = NSSize(width:CGFloat(bitmap.pixelsWide),height:CGFloat(bitmap.pixelsHigh))
+        let pixels:Data?
+        if !bitmap.isPlanar, let base = bitmap.bitmapData {
+            pixels = Data(bytes:base,count:bitmap.bytesPerRow*bitmap.pixelsHigh)
+        } else { pixels = nil }
+        if pixels == nil || size != lastExtent || lastData != pixels {
+            guard let png = bitmap.representation(using:.png,properties:[:]) else {
+                throw PadCheck.Failure("Could not serialize native window")
+            }
             lastFile = String(format:"frame-%05d.png",frames.count)
             try png.write(to:folder.appendingPathComponent(lastFile))
-            lastData = png
+            lastData = pixels
+            lastExtent = size
         }
         if frames.last?.file != lastFile || frames.last?.scene != scene {
             frames.append(Frame(file:lastFile,ms:instant,scene:scene))
@@ -284,6 +293,11 @@ import SwiftUI
                 film.latency = timing
                 film.decoder = model.fixtureTiming
                 if long {
+                    if let t = film.decoder {
+                        print("Passage clock",t.samples,"ms to final",timing.finalMs,
+                              "setup",Int(t.setupMs),"decode",Int(t.decodeMs),
+                              "hits",t.reusedWindows,"misses",t.uncachedWindows)
+                    }
                     guard let phase = film.decoder, phase.samples == 292640,
                           phase.reusedWindows >= 1, phase.uncachedWindows >= 1,
                           DictationMetrics.words(words)?.last == DictationMetrics.words(phrase)?.last

@@ -270,19 +270,30 @@ struct InkPreview {
     let before: String
     let after: String
     let anchor: NSRect?
+    let transcriptWarning:String?
+    let marked:AttributedString
     let lines: Int
     static let width: CGFloat = 424
     // One short edit should settle quickly. Longer drafts take at most
     // 620 ms, independent of scroll length or the number of changed words.
     var sweepSeconds:Double { min(0.62,0.36 + 0.058*Double(lines)) }
     var textHeight: CGFloat { CGFloat(lines)*23 + 4 }
-    var height: CGFloat { textHeight + 86 }
+    var height: CGFloat { textHeight + 86 + (transcriptWarning == nil ? 0 : 44) }
 
-    init(version:UInt64, before:String, after:String, anchor:NSRect?) {
+    init(version:UInt64, before:String, after:String, anchor:NSRect?, transcriptWarning:String? = nil) {
         self.version = version
         self.before = before
         self.after = after
         self.anchor = anchor
+        self.transcriptWarning = transcriptWarning
+        var result = AttributedString(after)
+        for span in InkDelta.ranges(from:before,to:after) where span.length > 0 {
+            guard let range = Range(span,in:after),
+                  let a = AttributedString.Index(range.lowerBound,within:result),
+                  let b = AttributedString.Index(range.upperBound,within:result) else { continue }
+            result[a..<b].inlinePresentationIntent = .stronglyEmphasized
+        }
+        marked = result
         // Bound measurement work independently of the ScrollView contents.
         func count(_ value:String) -> Int {
             if value.utf8.prefix(701).count > 700 { return 7 }
@@ -352,9 +363,9 @@ struct InkReview: View {
     @State private var start: TimeInterval?
     @State private var finished = false
 
-    private func draft(_ value:String) -> some View {
+    private var draft:some View {
         ScrollView {
-            Text(verbatim:value)
+            Text(item.marked)
                 .font(.system(size:16)).lineSpacing(3)
                 .fixedSize(horizontal:false,vertical:true)
                 .frame(maxWidth:.infinity,alignment:.topLeading)
@@ -363,8 +374,8 @@ struct InkReview: View {
     }
     var body: some View {
         VStack(spacing:0) {
-            draft(item.after)
-                .accessibilityLabel("Suggested edit")
+            draft
+                .accessibilityLabel(item.transcriptWarning == nil ? "Suggested edit" : "Final transcript")
                 .accessibilityValue(item.after)
                 .padding(.top,10)
                 .background {
@@ -377,16 +388,25 @@ struct InkReview: View {
                 let t = still || finished ? 1 : min(1,max(0,(instant - (start ?? instant))/item.sweepSeconds))
                 InkSignature(phase:t)
             }
+            if let reason = item.transcriptWarning {
+                Text(reason).font(.system(size:12.5)).foregroundStyle(.secondary)
+                    .frame(maxWidth:.infinity,alignment:.leading).frame(height:44)
+            }
             Spacer(minLength:0)
             Divider()
             HStack(spacing:11) {
-                Button("Compare") { model.openReview(item) }
-                    .help("See both versions and edit your draft")
+                Button(item.transcriptWarning == nil ? "Compare" : "Edit…") { model.openReview(item) }
+                    .help("Open the full editor")
                 Spacer(minLength:3)
-                Button("Keep original") { model.openReview(item, keepWords:true) }
-                    .help("Return to review with your original words")
+                if item.transcriptWarning == nil {
+                    Button("Keep original") { model.openReview(item, keepWords:true) }
+                        .help("Return to review with your original words")
+                } else if model.destination != nil {
+                    Button("Copy") { model.copy() }.disabled(!model.canUse)
+                }
                 Button { model.acceptPreview(item) } label: {
-                    Label(model.destination == nil ? "Copy edit" : "Apply edit",systemImage:"checkmark")
+                    Label(model.destination == nil ? "Copy & hide" :
+                          (item.transcriptWarning == nil ? "Apply edit" : "Insert"),systemImage:"checkmark")
                         .font(.system(size:13,weight:.medium))
                         .padding(.horizontal,12).frame(height:30)
                         .background(Color(red:0.267,green:0.341,blue:0.769),in:Capsule())

@@ -42,7 +42,6 @@ struct PadSweep: View {
     let item: InkPreview
     let caption:String
     let reveal: () -> Void
-    private let result: AttributedString
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.fullMotionFilm) private var fullMotionFilm
     private var reduceMotion:Bool { reduced && !fullMotionFilm }
@@ -53,14 +52,6 @@ struct PadSweep: View {
         self.item = item
         self.caption = caption
         self.reveal = reveal
-        var result = AttributedString(item.after)
-        for span in InkDelta.ranges(from:item.before,to:item.after) where span.length > 0 {
-            guard let range = Range(span,in:item.after),
-                  let a = AttributedString.Index(range.lowerBound,within:result),
-                  let b = AttributedString.Index(range.upperBound,within:result) else { continue }
-            result[a..<b].inlinePresentationIntent = .stronglyEmphasized
-        }
-        self.result = result
     }
 
     var body: some View {
@@ -68,7 +59,7 @@ struct PadSweep: View {
         // line wrap, or script direction can never mix the two drafts.
         ScrollView {
             VStack(alignment:.leading,spacing:4) {
-                Text(result)
+                Text(item.marked)
                     .font(.system(size:20)).lineSpacing(3)
                     .frame(maxWidth:.infinity,alignment:.topLeading)
                     .fixedSize(horizontal:false,vertical:true)

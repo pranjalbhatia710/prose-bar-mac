@@ -102,8 +102,8 @@ jobs:
           LEAD: ${{ inputs.lead }}
         run: |
           set -euo pipefail
-          order=(prior extended)
-          if [[ "$(sw_vers -productVersion)" = 15.* ]]; then order=(extended prior); fi
+          order=(prior candidate)
+          if [[ "$(sw_vers -productVersion)" = 15.* ]]; then order=(candidate prior); fi
           if [[ "$STEADY" == true ]]; then order=(steady); fi
           if [[ "$PRIME" == true ]]; then
             order=(prime triple)

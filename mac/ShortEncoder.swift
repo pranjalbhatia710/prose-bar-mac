@@ -18,10 +18,10 @@ enum ShortEncoder {
     static let shippingFrames = 64
     static let mediumFrames = 112
     #if PROSE_LONG_TEST
-    // The AppKit test host supplies no policy, so run the same lead
-    // condition as the first paced comparison on that build.
-    static let policy = ProcessInfo.processInfo.environment["PROSE_DURATION"] ?? "lead"
-    static let anticipate = ["lead","wider"].contains(policy)
+    // The AppKit test host supplies no policy. Exercise the same
+    // candidate as the paced comparison on that build.
+    static let policy = ProcessInfo.processInfo.environment["PROSE_DURATION"] ?? "candidate"
+    static let anticipate = ["lead","wider","candidate"].contains(policy)
     #endif
 
     // An experiment can run the exact old routing on the same VM. The
@@ -160,7 +160,7 @@ enum ShortEncoder {
         do {
             #if PROSE_LONG_TEST
             if ProcessInfo.processInfo.environment["PROSE_DURATION"] == "whole" { return nil }
-            if ["pair","lead"].contains(policy) {
+            if ["pair","lead","candidate"].contains(policy) {
                 guard let one = try await prepare(models,at:root,allowBuild:allowBuild,
                                                   frames:[shippingFrames]).first else { return nil }
                 return Windows(short:one,medium:nil)

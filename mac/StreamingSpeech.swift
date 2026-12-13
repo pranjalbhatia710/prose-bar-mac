@@ -175,10 +175,10 @@ import CoreML
                     }
                     if preheat, let manager = finalPass {
                         #if PROSE_LONG_TEST
-                        let policy = ProcessInfo.processInfo.environment["PROSE_DURATION"] ?? ""
+                        let policy = ShortEncoder.policy
                         let preparing = ProcessInfo.processInfo.systemUptime
                         if policy == "combined" && compact?.sharedFull == nil { throw Failure.unavailable }
-                        if ["prime","triple","combined","pair"].contains(policy) {
+                        if ["prime","triple","combined","pair","candidate"].contains(policy) {
                             try await Self.warm(manager)
                             if let medium = compact?.medium { try await Self.warm(medium.recognizer) }
                         }

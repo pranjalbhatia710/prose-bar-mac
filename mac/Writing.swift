@@ -434,7 +434,8 @@ enum Channel: String, CaseIterable {
     // microphone or timeout leaves the text visible for correction.
     func finishedSpeech(_ words:String, issue:String?, explicitlyStopped:Bool) {
         guard recording else { return }
-        let disagreement = issue == nil ? SpeechAgreement.review(preview:original,final:words) : nil
+        let live = original
+        let disagreement = issue == nil ? SpeechAgreement.review(preview:live,final:words) : nil
         if fromPad, disagreement != nil { liveComparison = original }
         if issue == nil { metrics.final(); hasRawSpeech = true }
         preserveSpeechCorrections = verbatim || disagreement != nil
@@ -444,7 +445,20 @@ enum Channel: String, CaseIterable {
             warning = ""
             fromAPI = false
             message = disagreement
-            stage = .review
+            // Keep a disagreement beside its original caret. The partial
+            // is evidence for a difference, never an insertion candidate.
+            if !fromPad, let anchor = capturedCaret, destination?.hasCurrentAnchor == true {
+                decidingDelivery = true
+                stage = .review
+                revealedAt = nil
+                revealedVersion = nil
+                pendingPreview = InkPreview(version:editVersion,before:live,after:words,
+                                            anchor:anchor,transcriptWarning:disagreement)
+                decidingDelivery = false
+                resized?()
+            } else {
+                stage = .review
+            }
             metrics.ready()
             return
         }
