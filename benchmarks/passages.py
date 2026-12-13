@@ -70,6 +70,10 @@ def prepare(dest):
         save(f"mid{i}", [key])
         # These are published book readings, for selecting a legible film excerpt.
         print("SOURCE", i, key, words[key], flush=True)
+    long = [k for k in audio if 16*16000 <= len(audio[k])//2 <= 28*16000]
+    for i, key in enumerate(long):
+        save(f"book{i}", [key])
+        print("CHAPTER", i, key, words[key], flush=True)
     # A one-sample difference is the entire routing change at each cutoff.
     for n in (78080, 78081, 139520, 139521):
         eligible = [k for k in audio if len(audio[k])//2 <= n-1]
