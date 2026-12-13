@@ -326,6 +326,7 @@ namespace ProseWindows
                 microphone.Text = "Copy take   F9";
                 Say(HeldHint,true);
                 RefreshInsert();
+                MarkReview();
                 return;
             }
             AppendRecognized(words);

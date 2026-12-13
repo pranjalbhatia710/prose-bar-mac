@@ -132,6 +132,7 @@ namespace ProseWindows
                 {
                     Review.Text = prior.Before;
                     Review.Select(prior.Start, prior.Count);
+                    MarkReview();
                     Say("Original draft restored. No insertion was made.", false);
                 }
                 RefreshStyle();
@@ -149,6 +150,7 @@ namespace ProseWindows
             };
             Review.Text = after;
             Review.Select(Review.TextLength, 0);
+            MarkReview();
             if (ink != null) ink.ReviewChange();
             Say("Review only. F6 restores the original. Editing the preview keeps your changes.", false);
         }

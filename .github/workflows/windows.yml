@@ -57,7 +57,8 @@ jobs:
             if (!$latency.WaitForExit(160000)) { $latency.Kill(); throw 'Timed F8 trials timed out.' }
             $bench = Get-Content windows/out/evidence/startup.json -Raw | ConvertFrom-Json
             Write-Host "Late transcripts held separately: $($bench.conflictsPrevented -join ', ')"
-            if ($latency.ExitCode -or !$bench.passed -or !$bench.settingsPreservedLoad -or !$bench.canceled -or $bench.takes.Count -ne 9) {
+            if ($latency.ExitCode -or !$bench.passed -or !$bench.settingsPreservedLoad -or !$bench.canceled -or
+                $bench.takes.Count -ne 9 -or $bench.conflictsPrevented.Count -ne 4) {
               throw "Timed F8 trials failed. $($bench.failure)"
             }
             foreach ($mode in 'serial','overlap','warm') {
@@ -101,7 +102,6 @@ jobs:
         run: |
           Get-Content windows/out/evidence/results.json
           Set-Content -Path windows/out/evidence/source.txt -Value $env:GITHUB_SHA
-          Compress-Archive -Path windows/out/evidence/*.png,windows/out/evidence/*.json,windows/out/evidence/source.txt -DestinationPath Windows-Checks.zip
           if ((Test-Path windows/out/ProseWindows.exe) -and (Test-Path windows/out/evidence/accents.json)) {
             $manifest = Get-Content -LiteralPath windows/out/evidence/accents.json -Raw | ConvertFrom-Json
             if ($manifest.requiredPassed -and $manifest.requiredEngine -eq 'parakeet' -and
@@ -115,9 +115,14 @@ jobs:
               $program = Start-Process -FilePath (Join-Path $test 'ProseWindows.exe') -ArgumentList '--test' -WorkingDirectory $test -PassThru
               if (!$program.WaitForExit(90000)) { $program.Kill(); throw 'Extracted app timed out.' }
               if ($program.ExitCode -ne 0) { throw 'Extracted app failed native tests.' }
+              $fingerprint = (Get-FileHash -Algorithm SHA256 -LiteralPath Prose-Windows-Lab.zip).Hash.ToLowerInvariant()
+              @{ sha256 = $fingerprint; commit = $env:GITHUB_SHA; extractedTests = $true } |
+                ConvertTo-Json | Set-Content -Encoding utf8 -LiteralPath windows/out/evidence/archive.json
+              Write-Host "Tested Windows archive SHA256 $fingerprint"
               Write-Host 'PASS extracted native application, decoder files verified.'
             }
           }
+          Compress-Archive -Path windows/out/evidence/*.png,windows/out/evidence/*.json,windows/out/evidence/source.txt -DestinationPath Windows-Checks.zip
       - name: Stage for review only in an existing draft
         if: ${{ !cancelled() && hashFiles('Windows-Checks.zip') != '' }}
         env:

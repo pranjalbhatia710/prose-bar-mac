@@ -293,6 +293,10 @@ namespace ProseWindows
             Check(window.StyleActive && window.Review.Text == expected && window.Body.Text == before &&
                 window.HasTarget && window.Body.SelectedText == "[reply]" && !window.Applied,
                 channel + " | F6 changes only Review and keeps the bound selection");
+            window.TestCommand(Confirm,queued:true);
+            window.TestCommand(Confirm,repeat:true);
+            Check(!window.Applied && window.Body.Text == before && window.Review.Text == expected && window.HasTarget,
+                channel + " | Queued and held confirmations cannot approve an unseen style");
             window.TestCommand(Keys.F6);
             Check(!window.StyleActive && window.Review.Text == Plain &&
                 window.Review.SelectionStart == 2 && window.Review.SelectionLength == 4 && window.HasTarget,

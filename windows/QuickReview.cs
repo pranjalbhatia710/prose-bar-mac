@@ -207,6 +207,7 @@ namespace ProseWindows
             Activate();
             Review.Focus();
             if (!InScope(Review)) DismissReview(false);
+            else MarkReview();
         }
 
         private bool QuickCommand(Keys keys)

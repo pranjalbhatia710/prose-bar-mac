@@ -216,6 +216,10 @@ namespace ProseWindows
 
             Summon(quick);
             Check(quick.Review.Text == draft && main.Review.Text == previous, "Ordinary and compact drafts are independent");
+            quick.TestCommand(Keys.Control | Keys.Enter,queued:true);
+            quick.TestCommand(Keys.Control | Keys.Enter,repeat:true);
+            Check(quick.Visible && Result.explicitCopies == 0 && quick.Review.Text == draft,
+                  "A repeated or pre-display confirmation cannot copy a retained draft");
             using (Bitmap image = WindowChecks.CaptureClient(quick))
                 image.Save(Path.Combine(Evidence, "09-quick-review.png"), ImageFormat.Png);
             rejectCopy = true;

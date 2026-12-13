@@ -43,6 +43,12 @@ jobs:
           $revision = (Get-Content (Join-Path $checks 'source.txt') -Raw).Trim()
           $expected = if ($env:EXPECTED_BUILD) { $env:EXPECTED_BUILD } else { $env:GITHUB_SHA }
           if ($expected -cnotmatch '^[a-f0-9]{40}$' -or $revision -cne $expected) { throw 'Release revision mismatch' }
+          $attested = Get-Content (Join-Path $checks 'archive.json') -Raw | ConvertFrom-Json
+          $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath Prose-Windows-Lab.zip).Hash.ToLowerInvariant()
+          if (!$attested.extractedTests -or $attested.commit -cne $expected -or $actual -cne $attested.sha256) {
+            throw 'ZIP did not match the release build that passed the extraction tests'
+          }
+          Write-Host "Tested Windows archive SHA256 $actual"
           Write-Host "Testing Windows archive from $revision"
           $homeDir = Join-Path $env:RUNNER_TEMP 'Prose release — Jo'
           $env:PROSE_ACCENT_DIR = Join-Path $env:RUNNER_TEMP 'separate-prose-accents'

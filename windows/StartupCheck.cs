@@ -182,6 +182,9 @@ namespace ProseWindows
             Require(window.Review.Text == expected && window.Body.Text == body && window.Heading.Text == subject,
                     mode + " - late transcript changed the draft or destination.");
             Require(window.HasHeldTake && Copied == null, mode + " - no separate, unshared take.");
+            window.TestCommand(Keys.F9,queued:true);
+            window.TestCommand(Keys.F9,repeat:true);
+            Require(window.HasHeldTake && Copied == null, "Queued F9 copied an unseen take.");
             window.TestCommand(Keys.Control | Keys.Enter);
             Require(!window.Applied && window.Review.Text == expected &&
                 window.Body.Text == body && window.Heading.Text == subject, "Confirmed with unresolved speech.");
@@ -264,6 +267,10 @@ namespace ProseWindows
             SpeechProbe.Score(proof);
             take.exact = proof.normalizedExact && window.Body.Text == original;
             Require(take.exact, "Unexpected spoken words or premature insert.");
+            window.TestCommand(Keys.Control | Keys.Enter,queued:true);
+            window.TestCommand(Keys.Control | Keys.Enter,repeat:true);
+            Require(!window.Applied && window.Body.Text == original && window.Review.Text == words,
+                    "Old or held shortcut approved speech.");
             window.TestCommand(Keys.Control | Keys.Enter);
             take.inserted = window.Applied && window.Body.Text == words;
             Require(take.inserted,"Review did not insert the complete take.");

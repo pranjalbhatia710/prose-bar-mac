@@ -124,6 +124,7 @@ namespace ProseWindows
     internal static class Native
     {
         [DllImport("user32.dll")] internal static extern IntPtr GetFocus();
+        [DllImport("user32.dll")] internal static extern int GetMessageTime();
         [DllImport("user32.dll")] internal static extern IntPtr GetActiveWindow();
         [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -539,6 +540,7 @@ namespace ProseWindows
             RefreshInsert();
             Review.Focus();
             Review.Select(Review.TextLength, 0);
+            MarkReview();
         }
 
         private void Insert()
@@ -645,8 +647,28 @@ namespace ProseWindows
             }
         }
 
+        // The message queue may deliver an older key after the worker has
+        // returned. Confirm only a new press made after the native EDIT was
+        // refreshed. The ink animation has no bearing on approval.
+        private int? displayedAt;
+
+        private void MarkReview()
+        {
+            Review.Refresh();
+            displayedAt = Environment.TickCount;
+        }
+
         protected override bool ProcessCmdKey(ref Message message, Keys keys)
         {
+            return RouteCommand(ref message, keys, Native.GetMessageTime());
+        }
+
+        private bool RouteCommand(ref Message message, Keys keys, int postedAt)
+        {
+            bool confirm = keys == (Keys.Control | Keys.Enter) || (keys == Keys.F9 && heldSpeech != null);
+            if ((confirm || keys == Keys.F8 || keys == Keys.F6) &&
+                (message.LParam.ToInt64() & (1L << 30)) != 0) return true;
+            if (confirm && displayedAt.HasValue && unchecked(postedAt - displayedAt.Value) <= 0) return true;
             if (keys == Keys.F9 && heldSpeech != null) { CopyHeldSpeech(); return true; }
             if (compact) return QuickCommand(keys) || base.ProcessCmdKey(ref message, keys);
             if (keys == (Keys.Control | Keys.D1)) workspace.Open(0);
@@ -675,15 +697,19 @@ namespace ProseWindows
             string prefix = Review.TextLength > 0 && !Char.IsWhiteSpace(Review.Text[Review.TextLength - 1])
                 ? " " : "";
             Review.AppendText(prefix + words);
+            MarkReview();
             Say(compact ? "Check the words. Ctrl+Enter copies and hides. Paste it yourself in the other app." :
                 HasTarget ? "Read it back before you insert. Ctrl+Enter confirms." :
                 "Draft ready. Set a target with F2 or copy it.", false);
         }
 
-        internal void TestCommand(Keys keys)
+        internal void TestCommand(Keys keys, bool queued = false, bool repeat = false)
         {
-            Message command = Message.Create(Native.GetFocus(), 0x100, new IntPtr((int)(keys & Keys.KeyCode)), IntPtr.Zero);
-            if (!ProcessCmdKey(ref command, keys))
+            if (!Program.IsFixture) throw new InvalidOperationException();
+            int stamp = queued ? unchecked(displayedAt.Value - 1) : unchecked(Environment.TickCount + 1);
+            Message command = Message.Create(Native.GetFocus(), 0x100, new IntPtr((int)(keys & Keys.KeyCode)),
+                                             new IntPtr(repeat ? 0x40000001 : 1));
+            if (!RouteCommand(ref command, keys, stamp))
                 throw new InvalidOperationException("Command did not reach the native window: " + keys);
         }
 
