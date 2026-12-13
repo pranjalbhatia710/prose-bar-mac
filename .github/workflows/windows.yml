@@ -1,0 +1,37 @@
+name: Prose Windows lab
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
+    runs-on: windows-2025
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Compile Windows Forms and exercise native editor windows
+        shell: pwsh
+        run: ./windows/build.ps1 -Test
+      - name: Collect app-only captures and checks
+        if: ${{ !cancelled() && hashFiles('windows/out/evidence/results.json') != '' }}
+        shell: pwsh
+        run: |
+          Get-Content windows/out/evidence/results.json
+          Set-Content -Path windows/out/evidence/source.txt -Value $env:GITHUB_SHA
+          Compress-Archive -Path windows/out/evidence/* -DestinationPath Windows-Checks.zip
+          if (Test-Path windows/out/ProseWindows.exe) {
+            Compress-Archive -Path windows/out/README.md,windows/out/ProseWindows.exe -DestinationPath Prose-Windows-Lab.zip
+          }
+      - name: Stage for review only in an existing draft
+        if: ${{ !cancelled() && hashFiles('Windows-Checks.zip') != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -eu
+          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          gh release upload v0.6.0 Windows-Checks.zip --clobber
+          if [[ -s Prose-Windows-Lab.zip ]]; then gh release upload v0.6.0 Prose-Windows-Lab.zip --clobber; fi

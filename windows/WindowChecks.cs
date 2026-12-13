@@ -1,0 +1,264 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Windows.Forms;
+
+namespace ProseWindows
+{
+    [DataContract]
+    internal sealed class Report
+    {
+        [DataMember] public bool passed = false;
+        [DataMember] public string failure = "";
+        [DataMember] public int windows = 0;
+        [DataMember] public bool interactive = Environment.UserInteractive;
+        [DataMember] public bool foregroundAtStart = false;
+        [DataMember] public string speech = "Not examined";
+        [DataMember] public string scope = "App-owned WinForms windows, native EDIT, command dispatch, synthetic text. No OS key injection, clipboard access or audio.";
+        [DataMember] public List<string> checks = new List<string>();
+        [DataMember] public List<string> images = new List<string>();
+    }
+
+    internal static class WindowChecks
+    {
+        private static readonly string Evidence = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "evidence");
+        private static readonly Report Result = new Report();
+        private const Keys Confirm = Keys.Control | Keys.Enter;
+        private const Keys Undo = Keys.Control | Keys.Z;
+
+        internal static int Run()
+        {
+            Directory.CreateDirectory(Evidence);
+            try
+            {
+                using (Workspace workspace = new Workspace())
+                {
+                    Writer message = workspace.Open(0);
+                    message.BeginInvoke((Action)delegate
+                    {
+                        try { Exercise(workspace, message); }
+                        catch (Exception error) { RecordError(error); }
+                        finally { workspace.ExitThread(); }
+                    });
+                    Application.Run(workspace);
+                }
+            }
+            catch (Exception error) { RecordError(error); }
+            using (FileStream file = File.Create(Path.Combine(Evidence, "results.json")))
+            {
+                new DataContractJsonSerializer(typeof(Report)).WriteObject(file, Result);
+            }
+            return Result.passed ? 0 : 1;
+        }
+
+        private static void RecordError(Exception error)
+        {
+            Result.passed = false;
+            Result.failure = error.GetType().Name + " " + error.Message;
+        }
+
+        private static void Require(bool condition, string name)
+        {
+            if (!condition) throw new InvalidOperationException(name);
+        }
+
+        private static void Check(bool condition, string name)
+        {
+            Require(condition, name);
+            Result.checks.Add(name);
+        }
+
+        private static void Focus(Writer window, TargetBox field, int start, int count)
+        {
+            window.Activate();
+            Application.DoEvents();
+            field.Focus();
+            field.Select(start, count);
+            Application.DoEvents();
+            Require(window.InScope(field), "Expected the active native field. Interactive=" +
+                Environment.UserInteractive + ", threadActive=" + (Native.GetActiveWindow() == window.Handle) +
+                ", focused=" + (Native.GetFocus() == field.Handle) +
+                ", foreground=" + (Native.GetForegroundWindow() == window.Handle));
+            Require(field.SelectionStart == start && field.SelectionLength == count, "Fixture range mismatch");
+        }
+
+        private static void Arm(Writer window, TargetBox field, int start, int count, string draft)
+        {
+            Focus(window, field, start, count);
+            window.TestCommand(Keys.F2);
+            Require(window.HasTarget && window.InScope(window.Review), "F2 must bind the focused target and focus Review");
+            window.Review.Text = draft;
+            window.Review.Select(draft.Length, 0);
+        }
+
+        private static void Refused(Writer window, string expectedBody, string expectedDraft, string why)
+        {
+            window.TestCommand(Confirm);
+            Check(!window.Applied && window.Body.Text == expectedBody && window.Review.Text == expectedDraft, why);
+        }
+
+        // Ask the visible client controls to paint themselves. Never read the desktop
+        // or another process. Fail on an empty control render instead of fabricating text.
+        private static void Capture(Writer window, string file)
+        {
+            window.Refresh();
+            Application.DoEvents();
+            Panel view = window.Surface;
+            using (Bitmap bitmap = new Bitmap(view.Width, view.Height, PixelFormat.Format32bppRgb))
+            {
+                view.DrawToBitmap(bitmap, view.ClientRectangle);
+                Rectangle area = window.Body.Parent.Bounds;
+                int ink = 0;
+                for (int y = area.Top + 5; y < area.Bottom - 5; y++)
+                    for (int x = area.Left + 6; x < area.Right - 30; x++)
+                    {
+                        Color pixel = bitmap.GetPixel(x, y);
+                        if (pixel.R < 135 && pixel.G < 150 && pixel.B < 150) ink++;
+                    }
+                Require(ink > 45 && ink < area.Width * area.Height / 2,
+                    "Expected real body text in the window capture " + file + ", ink pixels " + ink);
+                bitmap.Save(Path.Combine(Evidence, file), ImageFormat.Png);
+            }
+            Result.images.Add(file);
+        }
+
+        private static void Exercise(Workspace workspace, Writer message)
+        {
+            Result.speech = Writer.SpeechCapability();
+            Result.windows = 1;
+            message.Heading.Text = "Friday plans";
+            const string original = "I might be free Friday after six.";
+            const string reply = "I can’t promise yet.";
+            message.Body.Text = original;
+            Arm(message, message.Body, original.Length, 0, " " + reply);
+            Result.foregroundAtStart = Native.GetForegroundWindow() == message.Handle;
+            Check(message.Body.Text == original && message.Body.IsHandleCreated &&
+                message.Review.IsHandleCreated && message.Body.Handle != message.Review.Handle,
+                "Message | Review stays separate from the native destination");
+            Capture(message, "01-message-review.png");
+            message.TestCommand(Confirm);
+            Check(message.Applied && message.Body.Text == original + " " + reply &&
+                message.Body.CanUndo && message.Review.Text == "" && message.Body.Focused,
+                "Message | Insert at caret, preserve hedge, create native undo");
+            Capture(message, "02-message-inserted.png");
+            message.TestCommand(Confirm);
+            Check(!message.Applied && message.Body.Text == original + " " + reply,
+                "Message | Repeating confirmation cannot duplicate a write");
+            message.TestCommand(Undo);
+            Check(message.Body.Text == original, "Message | Ctrl+Z restores the exact body");
+            Capture(message, "03-message-undo.png");
+
+            message.TestCommand(Keys.Control | Keys.D2);
+            Writer mail = workspace.Open(1);
+            Result.windows++;
+            const string email = "Hello Jo,\r\n\r\nI can send the draft on Thursday.\r\n\r\nThanks,\r\nSam";
+            const string replacement = "might send the draft on Friday";
+            const string selected = "can send the draft on Thursday";
+            int at = email.IndexOf(selected, StringComparison.Ordinal);
+            mail.Heading.Text = "Draft timeline";
+            mail.Body.Text = email;
+            Arm(mail, mail.Body, at, selected.Length, replacement);
+            Check(mail.Handle != message.Handle && mail.Body.SelectedText == selected,
+                "Email | Separate window, exact multiline selection");
+            Capture(mail, "04-email-review.png");
+            mail.TestCommand(Confirm);
+            Check(mail.Applied && mail.Body.Text == email.Replace(selected, replacement) &&
+                message.Body.Text == original && mail.Heading.Text == "Draft timeline",
+                "Email | Replace only selected words, preserve CRLF and other window");
+            Capture(mail, "05-email-replaced.png");
+            mail.TestCommand(Undo);
+            Check(mail.Body.Text == email, "Email | Native undo restores the selected words");
+            Arm(mail, mail.Heading, 0, 5, "Review");
+            mail.TestCommand(Confirm);
+            Check(mail.Applied && mail.Heading.Text == "Review timeline" && mail.Body.Text == email,
+                "Email | Single-line subject is an independent edit target");
+            mail.TestCommand(Undo);
+            Check(mail.Heading.Text == "Draft timeline", "Email | Subject undo is local to the subject");
+
+            mail.TestCommand(Keys.Control | Keys.D3);
+            Writer note = workspace.Open(2);
+            Result.windows++;
+            const string notes = "Café ☕  /  pickup\r\nAsk Renée about the blue folder.";
+            const string item = "先に確認する — 6:30";
+            note.Heading.Text = "Friday errands";
+            note.Body.Text = notes;
+            Arm(note, note.Body, notes.Length, 0, "\r\n" + item);
+            Check(note.Handle != mail.Handle && note.Handle != message.Handle &&
+                note.Body.Handle != mail.Body.Handle && note.Body.Handle != message.Body.Handle,
+                "Notes | Three distinct live windows and native editor handles");
+            note.TestCommand(Confirm);
+            Check(note.Applied && note.Body.Text == notes + "\r\n" + item, "Notes | Exact Unicode and newline insertion");
+            Capture(note, "06-note-inserted.png");
+            note.TestCommand(Undo);
+            Check(note.Body.Text == notes, "Notes | Undo preserves the accented source");
+            const string safe = "Check the folder first.";
+            Arm(note, note.Body, 0, 4, safe);
+            note.Body.Select(1, 4);
+            Refused(note, notes, safe, "Guard | Same length, different selection");
+            Capture(note, "07-selection-changed.png");
+            Arm(note, note.Body, 0, 0, safe);
+            note.Body.Select(1, 0);
+            note.Body.Select(0, 0);
+            Refused(note, notes, safe, "Guard | Caret moved away and returned");
+            Arm(note, note.Body, 0, 0, safe);
+            note.Body.Text = "Changed";
+            note.Body.Text = notes;
+            Refused(note, notes, safe, "Guard | Body edited then restored");
+            Arm(note, note.Body, 0, 0, safe);
+            note.Heading.Focus();
+            note.Body.Focus();
+            Refused(note, notes, safe, "Guard | Focus changed fields and returned");
+            Arm(note, note.Body, 0, 0, safe);
+            note.Body.ReadOnly = true;
+            Refused(note, notes, safe, "Guard | Read-only after binding");
+            note.Body.ReadOnly = false;
+            Arm(note, note.Body, notes.Length, 0, safe);
+            EventHandler move = delegate { note.Body.Select(0, 0); };
+            note.Body.GotFocus += move;
+            try { Refused(note, notes, safe, "Guard | Selection moves synchronously during final focus"); }
+            finally { note.Body.GotFocus -= move; }
+            Arm(note, note.Body, 0, 0, safe);
+            note.TestCommand(Keys.Escape);
+            Refused(note, notes, safe, "Guard | Escape releases the target without discarding the draft");
+
+            // Identical text and caret cannot make a different top-level window a valid destination.
+            mail.Body.Text = notes;
+            Arm(note, note.Body, 0, 0, safe);
+            Focus(mail, mail.Body, 0, 0);
+            Check(!note.HasTarget, "Guard | Switching windows invalidates the pending target");
+            Focus(note, note.Body, 0, 0);
+            Refused(note, notes, safe, "Guard | Return to old window with the same text and caret");
+            Check(mail.Body.Text == notes && message.Body.Text == original, "Guard | No cross-window text transfer");
+            Arm(mail, mail.Heading, 0, 5, "First\r\nsecond");
+            mail.TestCommand(Confirm);
+            Check(!mail.Applied && mail.Heading.Text == "Draft timeline" && mail.Review.Text == "First\r\nsecond",
+                "Guard | Reject multiline content for a single-line subject");
+            mail.Review.Text = new string('a', 240);
+            mail.TestCommand(Confirm);
+            Check(!mail.Applied && mail.Heading.Text == "Draft timeline",
+                "Guard | Reject overflow before the native control can truncate");
+            mail.TestCommand(Keys.Escape);
+            mail.Heading.UseSystemPasswordChar = true;
+            Focus(mail, mail.Heading, 0, 0);
+            mail.TestCommand(Keys.F2);
+            Check(!mail.HasTarget, "Guard | Do not bind a password-marked field");
+            mail.Heading.UseSystemPasswordChar = false;
+            Focus(message, message.Heading, 0, 0);
+            message.TestCommand(Keys.F2);
+            Check(!message.HasTarget, "Guard | Conversation labels are never insertion targets");
+            Arm(message, message.Body, 0, original.Length, original);
+            Refused(message, original, original, "Guard | Identical replacement is a no-op");
+            message.Review.Text = "Meet after six?";
+            message.TestCommand(Confirm);
+            Check(message.Applied && message.Body.Text == "Meet after six?",
+                "Recovery | Edit the draft after a no-op and confirm explicitly");
+            message.TestCommand(Undo);
+            Check(message.Body.Text == original, "Recovery | Undo still restores the original");
+            Result.passed = true;
+        }
+    }
+}
