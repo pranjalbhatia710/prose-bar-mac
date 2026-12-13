@@ -242,6 +242,22 @@ import SwiftUI
             let words = model.original
             print(fast ? "Fast demo" : (reading ? "Reading demo" : "Synthetic demo"),
                   "move",move,"partial visible",watchedInline,"final",words.debugDescription,model.message)
+            if fast && !model.copiedAndHidden {
+                // The live and final decoders can disagree. Exercise explicit
+                // approval, but only after checking the real final and target.
+                guard model.stage == .review, model.canUse, model.message.contains("Check"),
+                      model.proposal == words, model.destination != nil, pad.field.string == initial,
+                      board.string(forType:.string) == "UNTOUCHED",
+                      DictationMetrics.wordErrorRate(reference:phrase,transcript:words) == 0
+                else { throw PadCheck.Failure("Unexpected review state or wrong final transcript") }
+                film.scene = "checked"
+                try await PadCheck.wait(1.1)
+                guard model.canUse, model.proposal == words, pad.field.string == initial else {
+                    throw PadCheck.Failure("Draft or target changed while checking the result")
+                }
+                model.deliver()
+                print("PASS  Fast take held for review until scripted confirmation")
+            }
             guard model.copiedAndHidden, DictationMetrics.wordErrorRate(reference:phrase,transcript:words) == 0 else {
                 throw PadCheck.Failure("Speech demo did not finish with the exact normalized reference")
             }

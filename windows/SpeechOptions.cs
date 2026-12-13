@@ -212,7 +212,11 @@ namespace ProseWindows
             close.Text = "Cancel";
             progress.Visible = true;
             bool ready = false;
-            using (CancellationTokenSource operation = new CancellationTokenSource(360000))
+            // A 652 MB encoder alone takes almost nine minutes at 10 Mbps.
+            // Fetch already bounds each connect/read to 25 seconds, validates
+            // byte counts and digests, and observes Cancel. The worker has
+            // a separate 45-second handshake deadline after the transfer.
+            using (CancellationTokenSource operation = new CancellationTokenSource())
             {
                 download = operation;
                 IProgress<string> updates = new Progress<string>(delegate(string note)

@@ -66,8 +66,17 @@ enum SpeechAgreement {
         let negatedModal = shared > 0 && commitment.contains(live[shared-1]) &&
                            resolved.dropFirst(shared).first == "not"
         if shared == live.count && !negatedModal { return nil }
+        // Losing an ending can turn a conditional offer into a firm promise
+        // even when every remaining word, number and date agrees.
+        if shared == resolved.count {
+            return "The final transcript dropped the end of the live words. Check the ending before inserting."
+        }
         let a = Array(live.dropFirst(shared))
         let b = Array(resolved.dropFirst(shared))
+        let conditions:Set<String> = ["if","unless","provided","assuming","pending","contingent"]
+        if a.filter(conditions.contains) != b.filter(conditions.contains) {
+            return "A condition changed between the live words and the final transcript. Check before inserting."
+        }
         if negatedModal || negatives(live) != negatives(resolved) {
             return "A negative changed between the live words and the final transcript. Check before inserting."
         }

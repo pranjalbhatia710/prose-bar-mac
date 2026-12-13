@@ -42,6 +42,22 @@ import SwiftUI
     }
 }
 
+// A permission sheet is outside the recording. Start the practice allowance
+// on the first ready signal from the input, including a silent microphone.
+@MainActor protocol PracticeSource: AnyObject {
+    func startPractice(local:Bool, partial:@escaping (String)->Void, level:@escaping (Double)->Void,
+                       completion:@escaping (String,String?)->Void)
+    func finish()
+    func cancel()
+}
+
+extension SpeechInput: PracticeSource {
+    @MainActor func startPractice(local:Bool, partial:@escaping (String)->Void, level:@escaping (Double)->Void,
+                                  completion:@escaping (String,String?)->Void) {
+        start(streaming:local,partial:partial,level:level,completion:completion)
+    }
+}
+
 @MainActor final class FirstRun: ObservableObject {
     let state: BarState
     @Published var page = 0
@@ -56,16 +72,23 @@ import SwiftUI
     private let keyboardID = "local.fieldnotes.inputmethod.ProseBar"
     @Published var sample = ""
     @Published var listening = false
+    @Published private(set) var awaitingInput = false
     @Published var finishing = false
     @Published var measured = ""
     let meter = ProseMeter()
-    private let audio = SpeechInput()
+    private let audio: PracticeSource
+    private let schedule: (TimeInterval,@escaping @MainActor ()->Void) -> Void
     private var timing = DictationMetrics()
     private var operation: Task<Void,Never>?
     private var attempt = 0
 
-    init(state:BarState) {
+    init(state:BarState, audio:PracticeSource = SpeechInput(),
+         schedule:@escaping (TimeInterval,@escaping @MainActor ()->Void) -> Void = { delay, work in
+             DispatchQueue.main.asyncAfter(deadline:.now()+delay) { work() }
+         }) {
         self.state = state
+        self.audio = audio
+        self.schedule = schedule
         if UserDefaults.standard.bool(forKey:"ProseSetupComplete") {
             local = state.streaming
             quick = state.verbatim
@@ -150,6 +173,7 @@ import SwiftUI
         audio.cancel()
         meter.clear()
         listening = false
+        awaitingInput = false
         finishing = false
         sample = ""
         measured = ""
@@ -159,6 +183,7 @@ import SwiftUI
     func practice() {
         if listening {
             guard !finishing else { return }
+            if awaitingInput { cancel(); return }
             finishing = true
             timing.stop()
             audio.finish()
@@ -167,30 +192,36 @@ import SwiftUI
         cancel()
         let id = attempt
         listening = true
-        note = "Waiting for the microphone…"
-        timing.begin()
-        audio.start(streaming:local, partial:{ [weak self] text in
-            guard let self, self.attempt == id else { return }
+        awaitingInput = true
+        note = "Waiting for microphone access…"
+        audio.startPractice(local:local, partial:{ [weak self] text in
+            guard let self, self.attempt == id, self.listening, !self.awaitingInput else { return }
             self.sample = text
             if !text.isEmpty { self.timing.partial() }
         }, level:{ [weak self] value in
-            guard let self, self.attempt == id, !self.finishing else { return }
+            guard let self, self.attempt == id, self.listening, !self.finishing else { return }
+            if self.awaitingInput {
+                self.awaitingInput = false
+                self.timing.begin()
+                self.note = "Listening…"
+                self.schedule(15) { [weak self] in
+                    guard let self, self.attempt == id, self.listening, !self.finishing else { return }
+                    self.practice()
+                }
+            }
             self.meter.receive(value)
-            if self.note != "Listening…" { self.note = "Listening…" }
         }, completion:{ [weak self] text,issue in
-            guard let self, self.attempt == id else { return }
+            guard let self, self.attempt == id, self.listening else { return }
             self.sample = text
             self.listening = false
+            self.awaitingInput = false
             self.finishing = false
+            self.meter.clear()
             if let issue { self.note = issue; return }
             self.timing.final()
             self.note = "Practice only. Nothing was copied, inserted or sent."
             self.measured = self.timing.summary
         })
-        DispatchQueue.main.asyncAfter(deadline:.now()+15) { [weak self] in
-            guard let self, self.attempt == id, self.listening, !self.finishing else { return }
-            self.practice()
-        }
     }
 
     func save() {
@@ -261,7 +292,7 @@ import SwiftUI
                 .lineLimit(3).frame(maxWidth:.infinity,minHeight:80,alignment:.leading)
                 .padding(.horizontal,15).background(tint.opacity(0.065),in:RoundedRectangle(cornerRadius:12))
             HStack {
-                Button(wizard.finishing ? "Finishing…" : wizard.listening ? "Stop" : "Try microphone") {
+                Button(wizard.finishing ? "Finishing…" : wizard.awaitingInput ? "Cancel" : wizard.listening ? "Stop" : "Try microphone") {
                     wizard.practice()
                 }.disabled(wizard.finishing)
                 Button("Microphone settings") { openPane("com.apple.preference.security?Privacy_Microphone") }
@@ -304,7 +335,7 @@ import SwiftUI
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             HStack {
-                ProseMark(mode:wizard.listening ? .listening(wizard.meter) : .ready, size:32)
+                ProseMark(mode:wizard.listening && !wizard.awaitingInput ? .listening(wizard.meter) : .ready, size:32)
                 Text("Prose").font(.system(size:18,weight:.semibold))
                 Spacer()
                 Text("Step \(wizard.page+1) of 3").font(.callout).foregroundStyle(.secondary)

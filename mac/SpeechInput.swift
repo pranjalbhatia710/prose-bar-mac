@@ -239,6 +239,7 @@ final class SpeechInput: NSObject, SFSpeechRecognizerDelegate {
         do {
             engine.prepare()
             try engine.start()
+            run.level(0)
         } catch {
             complete("Couldn’t start the microphone. Check System Settings → Sound → Input and try again.")
         }

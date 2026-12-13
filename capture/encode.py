@@ -21,6 +21,7 @@ TITLES = {
     "quick-paste": "The editor pastes from the Windows clipboard",
     "quick-undo": "Undo restores the original selection’s text",
     "voice-target": "Start a local take in this field",
+    "checked": "The two passes differ. Scripted approval follows.",
     "voice-speaking": "A synthetic voice supplies the audio",
     "voice-decoding": "Parakeet checks the full recording",
     "voice-review": "Read the transcript before inserting",

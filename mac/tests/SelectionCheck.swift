@@ -5,6 +5,70 @@ import AppKit
 // inside this process. Never open the user's pasteboard, microphone or drafts.
 @MainActor
 enum SelectionCheck {
+    @MainActor private final class PracticeInput: PracticeSource {
+        var ready: ((Double)->Void)?
+        var text: ((String)->Void)?
+        var ended: ((String,String?)->Void)?
+        var stops = 0
+        func startPractice(local:Bool, partial:@escaping (String)->Void, level:@escaping (Double)->Void,
+                           completion:@escaping (String,String?)->Void) {
+            ready = level
+            text = partial
+            ended = completion
+        }
+        func finish() { stops += 1 }
+        func cancel() { ready = nil; text = nil; ended = nil }
+    }
+
+    private static func checkPractice(_ model:BarState) {
+        let source = PracticeInput()
+        var elapsed:TimeInterval = 0
+        var jobs = [(TimeInterval,@MainActor ()->Void)]()
+        let wizard = FirstRun(state:model,audio:source) { delay, work in jobs.append((elapsed+delay, work)) }
+        func advance(to now:TimeInterval) {
+            elapsed = now
+            while let item = jobs.first, item.0 <= now {
+                jobs.removeFirst()
+                item.1()
+            }
+        }
+        wizard.practice()
+        advance(to:20)
+        check(wizard.awaitingInput && source.stops == 0 && jobs.isEmpty, "permission consumed practice")
+        source.ready?(0)
+        source.ready?(0.4)
+        source.text?("I might be free Friday")
+        advance(to:34)
+        check(wizard.sample == "I might be free Friday" && jobs.count == 1 && source.stops == 0,
+              "insufficient practice time or duplicate deadline")
+        advance(to:35)
+        check(source.stops == 1 && wizard.finishing, "practice did not stop after 15 seconds")
+        source.ended?("I might be free Friday after six.",nil)
+        check(!wizard.listening && !wizard.awaitingInput && !wizard.finishing &&
+              wizard.sample == "I might be free Friday after six.", "practice lost the final words")
+        wizard.practice()
+        let late = source.ready
+        wizard.practice()
+        late?(0.6)
+        check(!wizard.listening && !wizard.awaitingInput && jobs.isEmpty && source.stops == 1,
+              "cancelled microphone request came back")
+        wizard.practice()
+        source.ended?("","Permission denied")
+        source.ready?(0.2)
+        check(!wizard.listening && !wizard.awaitingInput && wizard.note == "Permission denied" &&
+              jobs.isEmpty, "permission denial started recording")
+        wizard.practice()
+        source.ready?(0)
+        advance(to:40)
+        wizard.cancel()
+        wizard.practice()
+        source.ready?(0)
+        advance(to:50)
+        check(wizard.listening && !wizard.finishing && source.stops == 1, "stale timer ended a retry")
+        wizard.cancel()
+        print("PASS  Practice virtual clock: 20 s permission delay, 15 s recording, denial, cancellation and stale timer")
+    }
+
     static func run() {
         let app = ProseApplication.shared
         app.setActivationPolicy(.accessory)
@@ -13,6 +77,7 @@ enum SelectionCheck {
         let clipboard = NSPasteboard.withUniqueName()
         defer { clipboard.releaseGlobally() }
         let model = BarState(pasteboard:clipboard)
+        checkPractice(model)
         let view = NSTextView(frame:NSRect(x:0,y:0,width:300,height:70))
         view.string = "RED SUN"
         let editor = NSPanel(contentRect:view.frame, styleMask:[.nonactivatingPanel,.titled],
