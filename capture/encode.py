@@ -15,6 +15,11 @@ import imageio_ffmpeg
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageStat
 
 TITLES = {
+    "quick-receiver": "Start in a separate test editor",
+    "quick-review": "Check the draft in Quick Review",
+    "quick-copy": "Copy and hide returns to the editor",
+    "quick-paste": "The editor pastes from the Windows clipboard",
+    "quick-undo": "Undo restores the original selection’s text",
     "voice-target": "Start a local take in this field",
     "voice-speaking": "A synthetic voice supplies the audio",
     "voice-decoding": "Parakeet checks the full recording",
@@ -91,6 +96,8 @@ def render(src, target):
     win = os.environ["RUNNER_OS"] == "Windows"
     reading = src.name == "reading"
     width, height = (1200, 1024) if win else (1440, 944)
+    if src.name == "quick":
+        width, height = 1200, 840
     # A real resizable window can gain a few pixels when controls change.
     # Keep a fixed scale and preserve every pixel, including the edges.
     sizes = set()
@@ -179,7 +186,7 @@ def render(src, target):
                                           fill="#1D2949",anchor="mm")
                 if scene not in scenes:
                     scenes[scene] = i
-                if (scene not in saved and scene in ("inserted","applied","deadline","message-inserted","email-refused","email-style","finish","voice-review","voice-approved")):
+                if (scene not in saved and scene in ("inserted","applied","deadline","message-inserted","email-refused","email-style","finish","voice-review","voice-approved","quick-review","quick-paste")):
                     out.save(target.with_name(target.stem+"-"+scene+".png"))
                     saved.add(scene)
                 raw = out.tobytes()

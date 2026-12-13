@@ -35,7 +35,8 @@ $sources = @("$PSScriptRoot\ProseWindows.cs", "$PSScriptRoot\WindowChecks.cs",
              "$PSScriptRoot\Demo.cs", "$PSScriptRoot\SpeechProbe.cs", "$PSScriptRoot\AccentBench.cs",
              "$PSScriptRoot\LocalModel.cs", "$PSScriptRoot\WaveCapture.cs", "$PSScriptRoot\SpeechOptions.cs",
              "$PSScriptRoot\Parakeet.cs", "$PSScriptRoot\SpokenDemo.cs", "$PSScriptRoot\Motion.cs",
-             "$PSScriptRoot\QuickReview.cs", "$PSScriptRoot\QuickChecks.cs", "$PSScriptRoot\Style.cs")
+             "$PSScriptRoot\QuickReview.cs", "$PSScriptRoot\QuickChecks.cs", "$PSScriptRoot\Style.cs",
+             "$PSScriptRoot\QuickPaste.cs")
 if ($InstallParakeet) {
     if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
         throw 'Packaging requires the disposable hosted Windows runner.'
@@ -46,6 +47,9 @@ if ($InstallParakeet) {
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath "$decoderDir\ProseDecoder.exe")) {
         throw 'The x64 Parakeet worker could not be packaged.'
     }
+    & python "$PSScriptRoot\pack_icon.py"
+    if ($LASTEXITCODE -ne 0) { throw 'The Prose icon could not be packaged.' }
+    $refs += "/win32icon:$outDir\Prose.ico"
 }
 & "$framework\csc.exe" /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /warn:4 /warnaserror+ @refs "/out:$exe" @sources
 if ($LASTEXITCODE -ne 0) { throw 'The Windows companion did not compile.' }
@@ -84,13 +88,22 @@ if ($QuickCheck) {
         if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
     }
     $process = Start-Process -FilePath $exe -WorkingDirectory $outDir -ArgumentList '--quick-check' -PassThru
-    if (!$process.WaitForExit(35000)) {
+    if (!$process.WaitForExit(50000)) {
         $process.Kill()
-        throw 'Quick Review checks exceeded 35 seconds.'
+        throw 'Quick Review checks exceeded 50 seconds.'
     }
     if (!(Test-Path -LiteralPath $quickFile)) { throw "No Quick Review report, exit code $($process.ExitCode)." }
     $quick = Get-Content -LiteralPath $quickFile -Raw -Encoding UTF8 | ConvertFrom-Json
     $quick.checks | ForEach-Object { Write-Host $_ }
+    if ($env:PROSE_QUICK_PASTE -eq 'public') {
+        $clip = $quick.clipboard
+        Write-Host "Native clipboard: $($clip.status). $($clip.failure)"
+        if ($clip.status -eq 'passed') {
+            if (!$clip.copied -or !$clip.returned -or !$clip.pasted -or !$clip.undone -or !$clip.cleared) {
+                throw 'Incomplete native paste verification.'
+            }
+        } elseif ($clip.status -notlike 'unsupported-*') { throw 'The native paste control failed.' }
+    }
     if ($process.ExitCode -ne 0 -or !$quick.passed -or !$quick.registered -or !$quick.externalForeground -or
         !$quick.returnedAfterEscape -or !$quick.returnedAfterCopy -or !$quick.childUnchanged -or
         $quick.explicitCopies -ne 1 -or !(Test-Path -LiteralPath $quickImage)) {

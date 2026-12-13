@@ -6,8 +6,10 @@ on:
         description: Optional full commit for an earlier preflight build, blank for the release at HEAD
         type: string
         required: false
+# GitHub only exposes a draft release to collaborators with push access.
+# This owner-only job passes the token only to the download step.
 permissions:
-  contents: read
+  contents: write
 jobs:
   install:
     if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner

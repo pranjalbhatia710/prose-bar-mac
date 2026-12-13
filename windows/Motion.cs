@@ -92,6 +92,8 @@ namespace ProseWindows
                 double current = 0;
                 if (source != null)
                     current = Envelope(source, 44, Math.Min(source.Length, 44 + 32 * (int)clock.ElapsedMilliseconds));
+                else if (owner.capture != null)
+                    current = owner.capture.Level;
 #if LOCAL_SPEECH
                 else if (owner.engine != null)
                     current = Math.Min(1.0, owner.speechLevel / 60.0);

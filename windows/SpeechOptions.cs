@@ -62,10 +62,11 @@ namespace ProseWindows
         private static readonly Color Muted = Color.FromArgb(83, 91, 119);
         internal readonly Panel Surface = new Panel();
 
-        internal SpeechOptions(Workspace owner)
+        internal SpeechOptions(Workspace owner, bool welcome = false)
         {
             workspace = owner;
-            Text = "Prose  /  Speech and shortcut";
+            Text = welcome ? "Welcome to Prose" : "Prose  /  Speech and shortcut";
+            ShowIcon = false;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MinimizeBox = MaximizeBox = false;
             ShowInTaskbar = false;
@@ -75,8 +76,9 @@ namespace ProseWindows
             Surface.Dock = DockStyle.Fill;
             Surface.BackColor = Color.FromArgb(248, 249, 253);
             Controls.Add(Surface);
-            LabelAt("Speech and shortcut", 28, 19, 544, 38, 25, true);
-            LabelAt("Choose one engine for all three windows. F8 starts a take.", 29, 59, 542, 31, 15, false);
+            LabelAt(welcome ? "Welcome to Prose" : "Speech and shortcut", 28, 19, 544, 38, 25, true);
+            LabelAt(welcome ? "Dictate with F8. Review your words. Ctrl+Enter inserts them." :
+                "Choose one engine for all three windows. F8 starts a take.", 29, 59, 542, 31, 15, false);
 
             LabelAt("Parakeet · recommended", 29, 103, 336, 27, 17, true);
             LabelAt("671 MB download for x64 Windows. Press F8 again to finish. Stays ready until you switch engines or quit.",
@@ -124,7 +126,9 @@ namespace ProseWindows
                 workspace.ActiveSpeech == SpeechChoice.Whisper ? "Whisper" : "Windows mode";
             status = LabelAt(Parakeet.Supported ? current + " is selected." :
                 "Parakeet needs the packaged x64 decoder folder.", 29, 562, 386, 65, 14, false);
-            close = Option("Close", 438, 567, 130, false, Close);
+            if (welcome && Parakeet.Supported)
+                status.Text = "No account needed. You can type now and return to speech setup with F4.";
+            close = Option(welcome ? "Start typing" : "Close", 438, 567, 130, false, Close);
             Shown += delegate { close.Focus(); };
             FormClosing += delegate(object sender, FormClosingEventArgs e)
             {
@@ -251,6 +255,36 @@ namespace ProseWindows
 
     internal sealed partial class Writer
     {
+        internal void Welcome()
+        {
+            if (Program.IsFixture || IsDisposed) return;
+            // Only a local first-launch marker. No settings, words, shortcut
+            // or model download is implied by closing this window.
+            string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Prose", "Windows");
+            string marker = Path.Combine(home, "welcome-06");
+            if (workspace.ActiveSpeech == SpeechChoice.Windows && !File.Exists(marker))
+            {
+                workspace.SettingsVisible = true;
+                try
+                {
+                    using (SpeechOptions options = new SpeechOptions(workspace,true)) options.ShowDialog(this);
+                }
+                finally { workspace.SettingsVisible = false; }
+                if (IsDisposed) return;
+                try
+                {
+                    Directory.CreateDirectory(home);
+                    using (File.Open(marker, FileMode.CreateNew, FileAccess.Write)) { }
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                Body.Focus();
+                return;
+            }
+            workspace.PrepareSelectedSpeech(this);
+        }
+
         private Label speechLabel;
         private readonly System.Windows.Forms.Timer captureLimit = new System.Windows.Forms.Timer { Interval = 45000 };
         private WaveCapture capture;

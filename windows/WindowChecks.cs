@@ -167,6 +167,31 @@ namespace ProseWindows
             try { WaveCapture.Pack(samples, 100); }
             catch (InvalidDataException) { shortTake = true; }
             Check(silent && shortTake, "Capture | Reject silent and short buffers without opening an audio device");
+            using (var take = new WaveCapture.Take())
+            {
+                const int block = WaveCapture.Block;
+                byte[] chunks = new byte[4 * block + 346];
+                for (int i = block; i < chunks.Length; i += 2)
+                {
+                    chunks[i] = (byte)(i % 227);
+                    chunks[i+1] = (byte)((i / block) * 5);
+                }
+                bool truncated = false, odd = false;
+                try { take.Append(chunks,0,block-2,false); }
+                catch (InvalidDataException) { truncated = true; }
+                try { take.Append(chunks,0,19,true); }
+                catch (InvalidDataException) { odd = true; }
+                Check(odd && truncated, "Capture | Reject partial interior and split-sample frames");
+                take.Append(chunks,0,block,false);
+                double quiet = take.Level;
+                for (int i = 1; i < 4; i++) take.Append(chunks,i*block,block,false);
+                Check(quiet == 0 && take.Level > 0.1, "Capture | Real block levels drive motion, silence gives zero");
+                take.Append(chunks,4*block,346,true);
+                byte[] assembled = take.Finish();
+                bool equal = assembled.Length == chunks.Length + 44;
+                for (int i = 0; equal && i < chunks.Length; i++) equal = assembled[i+44] == chunks[i];
+                Check(equal, "Capture | Last short device block and all earlier samples survive byte-for-byte");
+            }
             byte[] wave = WaveCapture.Pack(samples, samples.Length);
             Check(wave.Length == samples.Length + 44 && BitConverter.ToInt32(wave, 24) == 16000 &&
                 BitConverter.ToInt16(wave, 22) == 1 && BitConverter.ToInt16(wave, 34) == 16 &&
@@ -177,11 +202,14 @@ namespace ProseWindows
             catch (InvalidOperationException) { refused = true; }
             Check(refused && workspace.ActiveSpeech == SpeechChoice.Windows,
                 "Setup | Scripted mode cannot persist an engine choice");
-            using (SpeechOptions setup = new SpeechOptions(workspace))
+            using (SpeechOptions setup = new SpeechOptions(workspace,true))
             {
                 setup.Show(message);
                 Application.DoEvents();
                 Panel view = setup.Surface;
+                Check(setup.Text == "Welcome to Prose" && !workspace.QuickEnabled &&
+                    workspace.ActiveSpeech == SpeechChoice.Windows && !message.Listening,
+                    "Welcome | No keyboard registration, speech selection or live capture without opt-in");
                 using (Bitmap image = new Bitmap(view.Width, view.Height, PixelFormat.Format32bppRgb))
                 {
                     view.DrawToBitmap(image, view.ClientRectangle);

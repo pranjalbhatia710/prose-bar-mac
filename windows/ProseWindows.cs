@@ -7,6 +7,10 @@ using System.Windows.Forms;
 using System.Speech.Recognition;
 #endif
 
+[assembly: System.Reflection.AssemblyTitle("Prose for Windows")]
+[assembly: System.Reflection.AssemblyProduct("Prose")]
+[assembly: System.Reflection.AssemblyVersion("0.6.0.0")]
+
 namespace ProseWindows
 {
     internal static class Program
@@ -41,7 +45,7 @@ namespace ProseWindows
             using (Workspace workspace = new Workspace())
             {
                 Writer initial = workspace.Open(0);
-                initial.BeginInvoke((Action)delegate { workspace.PrepareSelectedSpeech(initial); });
+                initial.BeginInvoke((Action)initial.Welcome);
                 try { Application.Run(workspace); }
                 finally { workspace.CloseQuickReview(); workspace.CancelPreparation(); Parakeet.Release(); LocalModel.Release(); }
             }
@@ -263,6 +267,7 @@ namespace ProseWindows
             workspace = owner;
             kind = context;
             Text = "Prose  /  " + Titles[kind];
+            Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             AutoScaleMode = AutoScaleMode.None;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Paper;

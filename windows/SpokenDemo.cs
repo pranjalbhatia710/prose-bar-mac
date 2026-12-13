@@ -148,7 +148,18 @@ namespace ProseWindows
                 } while (filled < pcm.Length);
 
                 window.DemoMark(null, true);
-                wave = WaveCapture.Pack(buffered, filled);
+                using (var take = new WaveCapture.Take())
+                {
+                    for (int offset = 0; offset < filled; offset += WaveCapture.Block)
+                    {
+                        int n = Math.Min(WaveCapture.Block,filled-offset);
+                        take.Append(buffered,offset,n,offset+n == filled);
+                    }
+                    wave = take.Finish();
+                    Assert(wave.Length == sourceWave.Length, "An audio block was lost.");
+                    for (int index = 0; index < wave.Length; index++)
+                        Assert(wave[index] == sourceWave[index],"The capture path changed audio.");
+                }
                 window.Spot.Text = targetLabel;
                 window.Status.Text = "Transcribing with Parakeet on this PC.";
                 recording.deadlineMs = 20000;

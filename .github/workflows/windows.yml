@@ -30,6 +30,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'EdAcc fixture setup failed.' }
           $heldout = Join-Path $env:RUNNER_TEMP 'edacc-holdout'
           try {
+            $env:PROSE_QUICK_PASTE = 'public'
             ./windows/build.ps1 -Test -QuickCheck -Demo -Accent -InstallWhisper -InstallParakeet -Spoken
             $env:PROSE_PUBLIC_READING = '1'
             $take = Start-Process -FilePath .\windows\out\ProseWindows.exe -ArgumentList '--spoken' -PassThru
@@ -63,6 +64,11 @@ jobs:
           python capture/encode.py windows/out/spoken Prose-Windows-Speech.mp4
           if ($LASTEXITCODE -ne 0) { throw 'Synthesized speech demo did not encode.' }
           python capture/encode.py windows/out/reading Prose-Windows-Reading.mp4
+          if ($LASTEXITCODE -ne 0) { throw 'Public speech demo did not encode.' }
+          if (Test-Path windows/out/quick/frames.json) {
+            python capture/encode.py windows/out/quick Prose-Windows-Quick.mp4
+            if ($LASTEXITCODE -ne 0) { throw 'Quick Review demo did not encode.' }
+          }
       - name: Collect app-only captures and checks
         if: ${{ !cancelled() && hashFiles('windows/out/evidence/results.json') != '' }}
         shell: pwsh
@@ -103,5 +109,8 @@ jobs:
           fi
           if [[ -s Prose-Windows-Reading.mp4 && -s Prose-Windows-Reading.json ]]; then
             gh release upload v0.6.0 Prose-Windows-Reading.mp4 Prose-Windows-Reading.json --clobber
+          fi
+          if [[ -s Prose-Windows-Quick.mp4 && -s Prose-Windows-Quick.json ]]; then
+            gh release upload v0.6.0 Prose-Windows-Quick.mp4 Prose-Windows-Quick.json --clobber
           fi
           if [[ -s Prose-Windows-Lab.zip && "${{ job.status }}" == success ]]; then gh release upload v0.6.0 Prose-Windows-Lab.zip --clobber; fi

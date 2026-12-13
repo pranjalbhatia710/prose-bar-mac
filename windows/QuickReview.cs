@@ -102,6 +102,7 @@ namespace ProseWindows
             AutoScaleMode = AutoScaleMode.None;
             StartPosition = FormStartPosition.Manual;
             FormBorderStyle = FormBorderStyle.FixedDialog;
+            ShowIcon = false;
             ShowInTaskbar = false;
             MinimizeBox = MaximizeBox = false;
             BackColor = Paper;
@@ -230,8 +231,13 @@ namespace ProseWindows
             if (String.IsNullOrWhiteSpace(approved)) { Say("Type or dictate a draft first.", true); return; }
             try
             {
-                if (Program.IsFixture) QuickChecks.CopyToMemory(approved);
-                else Clipboard.SetText(approved, TextDataFormat.UnicodeText);
+                if (Program.IsFixture && !QuickChecks.AllowFixtureClipboard(this, source.Window, approved))
+                    QuickChecks.CopyToMemory(approved);
+                else
+                {
+                    Clipboard.SetText(approved, TextDataFormat.UnicodeText);
+                    if (Program.IsFixture) QuickChecks.RecordFixtureCopy();
+                }
             }
             catch (ExternalException)
             {

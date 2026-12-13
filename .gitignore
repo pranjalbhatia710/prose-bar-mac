@@ -3,6 +3,9 @@
 .prose-samples/
 .DS_Store
 mac/build/
+windows/out/
+__pycache__/
+*.pyc
 .build/
 *.zip
 *.app/

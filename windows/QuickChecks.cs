@@ -25,7 +25,8 @@ namespace ProseWindows
     [DataContract]
     internal sealed class QuickReport
     {
-        [DataMember] public string scope = "Hosted Windows only. Real shortcut registration and separate native process. Direct command dispatch and an in-memory copy destination. No keyboard injection, microphone or system clipboard.";
+        [DataMember] public string scope = "The initial checks use real shortcut registration and a separate native process with direct command dispatch and an in-memory copy destination. The optional clipboard field reports a second, isolated native paste test separately. No keyboard injection or microphone.";
+        [DataMember] public QuickClipboardReport clipboard = new QuickClipboardReport();
         [DataMember] public bool passed = false, registered = false, externalForeground = false;
         [DataMember] public bool returnedAfterEscape = false, returnedAfterCopy = false, childUnchanged = false;
         [DataMember] public int explicitCopies = 0;
@@ -33,7 +34,7 @@ namespace ProseWindows
         [DataMember] public List<string> checks = new List<string>();
     }
 
-    internal static class QuickChecks
+    internal static partial class QuickChecks
     {
         private static readonly string Evidence = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "evidence");
         private static readonly QuickReport Result = new QuickReport();
@@ -67,7 +68,8 @@ namespace ProseWindows
             if (!Program.IsFixture || Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
                 Environment.GetEnvironmentVariable("RUNNER_OS") != "Windows" ||
                 Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true") return 2;
-            if (origin) return OriginWindow();
+            if (origin) return Environment.GetEnvironmentVariable("PROSE_QUICK_CHILD") == null ?
+                OriginWindow() : RunPasteReceiver();
             Running = true;
             Directory.CreateDirectory(Evidence);
             try
@@ -80,7 +82,8 @@ namespace ProseWindows
                         try
                         {
                             Exercise(workspace, main);
-                            Result.passed = true;
+                            RunClipboardCheck(workspace, main);
+                            Result.passed = Result.clipboard.status != "failed";
                         }
                         catch (Exception error) { Result.failure = error.GetType().Name + " " + error.Message; }
                         finally
