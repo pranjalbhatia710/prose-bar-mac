@@ -170,6 +170,12 @@ namespace ProseWindows
                 BitConverter.ToInt16(wave, 22) == 1 && BitConverter.ToInt16(wave, 34) == 16 &&
                 BitConverter.ToInt32(wave, 40) == samples.Length && wave[45] == 8,
                 "Capture | PCM bytes form a 16 kHz mono WAV entirely in memory");
+            byte[] longer = new byte[16 * 32000];
+            longer[1] = 8;
+            Check(LocalModel.AudioContext(wave) == 256 &&
+                LocalModel.AudioContext(WaveCapture.Pack(longer, 5 * 32000)) == 384 &&
+                LocalModel.AudioContext(WaveCapture.Pack(longer, longer.Length)) == 0,
+                "Capture | Short WAVs have two seconds of headroom. Longer takes keep full context.");
             using (SpeechOptions setup = new SpeechOptions(workspace))
             {
                 setup.Show(message);

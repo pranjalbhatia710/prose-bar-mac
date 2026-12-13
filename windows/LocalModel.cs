@@ -18,7 +18,7 @@ namespace ProseWindows
     {
         [DataMember] public bool reusedVerifiedFiles = false;
         [DataMember] public long prepareMs = 0, processMs = 0;
-        [DataMember] public int exitCode = -1, stdoutChars = 0, stderrChars = 0;
+        [DataMember] public int exitCode = -1, stdoutChars = 0, stderrChars = 0, audioContext = 0;
         [DataMember] public string diagnostic = "preparing";
     }
 
@@ -255,14 +255,29 @@ namespace ProseWindows
             }
         }
 
+        // Each encoder position covers two 160-sample mel hops, or 20 ms
+        // at 16 kHz. Additional WAV chunks only enlarge this conservative bound.
+        internal static int AudioContext(byte[] wave)
+        {
+            if (wave.Length < 44 || BitConverter.ToUInt16(wave, 20) != 1 ||
+                BitConverter.ToUInt16(wave, 22) != 1 || BitConverter.ToInt32(wave, 24) != 16000 ||
+                BitConverter.ToUInt16(wave, 34) != 16) return 0;
+            int bytes = wave.Length - 44;
+            if (bytes > 15 * 32000) return 0; // Full context for long or multi-window takes.
+            int tokens = (bytes + 639) / 640 + 100; // Two seconds of trailing headroom.
+            return Math.Max(256, ((tokens + 63) / 64) * 64);
+        }
+
         private static string Recognize(string work, byte[] wave, CancellationToken cancel, DecoderStats stats)
         {
             int threads = Math.Min(Environment.ProcessorCount, 4);
+            stats.audioContext = AudioContext(wave);
             // v1.9.2 cli.cpp:1045-1052 defaults the output basename to the input.
             // Stdin "-" would disable the segment callback. A non-dash basename
             // keeps that callback on stdout. No output-format flag means no file.
             ProcessStartInfo start = new ProcessStartInfo(Path.Combine(work, "whisper-cli.exe"),
-                "-m ..\\" + Weights + " -l en -t " + threads + " -ng -nt -np -nf -of prose -f -");
+                "-m ..\\" + Weights + " -l en -t " + threads + " -ac " + stats.audioContext +
+                " -ng -nt -np -nf -of prose -f -");
             start.UseShellExecute = false;
             start.CreateNoWindow = true;
             start.WorkingDirectory = work;

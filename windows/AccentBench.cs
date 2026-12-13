@@ -86,6 +86,8 @@ namespace ProseWindows
         [DataMember] public string scoring = "Word edit distance, case and punctuation folded, internal apostrophes kept. Missing finals count as all deletions. Swapped control uses the other reference for that speaker.";
         [DataMember] public string status = "starting", failure = "", model = "", modelSha256 = "", runtimeSha256 = "";
         [DataMember] public long setupMs = 0;
+        [DataMember] public string requiredEngine = "", controlStatus = "not-run";
+        [DataMember] public bool requiredPassed = false;
         [DataMember] public int whisperBetter = 0, equal = 0, whisperWorse = 0;
         [DataMember] public List<Condition> engines = new List<Condition>();
         private readonly Stopwatch budget = Stopwatch.StartNew();
@@ -112,7 +114,7 @@ namespace ProseWindows
             catch (Exception error) { report.failure = error.GetType().Name; }
             using (FileStream file = File.Create(Path.Combine(evidence, "accents.json")))
                 new DataContractJsonSerializer(typeof(AccentBench)).WriteObject(file, report);
-            return report.status == "complete" && report.failure.Length == 0 ? 0 : 1;
+            return report.requiredPassed && report.failure.Length == 0 ? 0 : 1;
         }
 
         private static FixtureSet ReadSet(string path, string temp)
@@ -164,6 +166,7 @@ namespace ProseWindows
 
         private void Perform(Writer window, bool includeWhisper)
         {
+            requiredEngine = includeWhisper ? "whisper" : "windows";
             status = "fixture-validation";
             string input = Environment.GetEnvironmentVariable("PROSE_ACCENT_DIR");
             string temp = Environment.GetEnvironmentVariable("RUNNER_TEMP");
@@ -173,6 +176,8 @@ namespace ProseWindows
             {
                 status = "windows-dictation";
                 engines.Add(Measure(window, set, input, null));
+                Condition baseline = engines[0];
+                controlStatus = baseline.complete ? "complete" : "failed-control";
                 if (includeWhisper)
                 {
                     status = "whisper-install";
@@ -197,7 +202,15 @@ namespace ProseWindows
                         else equal++;
                     }
                 }
-                status = engines.All(c => c.missingFinals == 0 && c.editFailures == 0) ? "complete" : "incomplete";
+                if (includeWhisper)
+                {
+                    Condition candidate = engines[1];
+                    requiredPassed = candidate.complete && candidate.wordEdits < baseline.wordEdits &&
+                        candidate.wordEdits < candidate.swappedEdits;
+                }
+                else requiredPassed = baseline.complete;
+                status = !requiredPassed ? "required-failed" :
+                    baseline.complete ? "complete" : "passed-with-failed-control";
             }
             finally
             {

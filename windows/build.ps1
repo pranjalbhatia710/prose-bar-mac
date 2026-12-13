@@ -88,7 +88,30 @@ if ($Accent) {
     foreach ($engine in $pairs.engines) {
         Write-Host "$($engine.engine) edits $($engine.wordEdits)/$($engine.referenceWords), swapped $($engine.swappedEdits), missing $($engine.missingFinals), p50 $($engine.p50Ms) ms, p95 $($engine.p95Ms) ms."
     }
-    if ($process.ExitCode -ne 0 -or $pairs.status -ne 'complete') {
+    if ($pairs.controlStatus -eq 'failed-control') {
+        Write-Warning 'FAILED CONTROL. Windows speech missed a final or did not verify an edit. Its misses remain in the denominator.'
+    }
+    if ($process.ExitCode -ne 0 -or !$pairs.requiredPassed) {
         throw "Accent status $($pairs.status). $($pairs.failure) See evidence/accents.json."
+    }
+    if ($InstallWhisper) {
+        $baseline = $pairs.engines[0]
+        $candidate = $pairs.engines[1]
+        if ($pairs.requiredEngine -ne 'whisper' -or $baseline.engine -ne 'windows' -or $candidate.engine -ne 'whisper' -or
+            !$candidate.complete -or $candidate.rows.Count -ne 16 -or $baseline.rows.Count -ne 16 -or
+            $candidate.referenceWords -ne 167 -or $baseline.referenceWords -ne 167 -or
+            $candidate.wordEdits -ge $baseline.wordEdits -or $candidate.wordEdits -ge $candidate.swappedEdits) {
+            throw 'Whisper must have complete, paired results and beat both Windows and swapped references.'
+        }
+        for ($index = 0; $index -lt 16; $index++) {
+            $row = $candidate.rows[$index]
+            $other = $baseline.rows[$index]
+            if ($row.id -ne $other.id -or $row.referenceWords -ne $other.referenceWords -or
+                $row.state -ne 'recognized' -or !$row.insertVerified -or !$row.undoVerified -or
+                $row.decoder.exitCode -ne 0 -or $row.decoder.diagnostic -ne 'received') {
+                throw "Whisper failed pairing, recognition, insertion or undo at clip $index."
+            }
+        }
+        Write-Host "Whisper passed. Windows control status $($pairs.controlStatus)."
     }
 }
