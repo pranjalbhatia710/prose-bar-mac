@@ -136,6 +136,13 @@ enum ShortEncoder {
         return nil
         #else
         do {
+            #if PROSE_LONG_TEST
+            if ProcessInfo.processInfo.environment["PROSE_DURATION"] == "steady" {
+                guard let one = try await prepare(models,at:root,allowBuild:allowBuild,
+                                                  frames:[mediumFrames]).first else { return nil }
+                return Windows(short:one,medium:nil)
+            }
+            #endif
             guard let short = try await prepare(models,at:root,allowBuild:allowBuild,
                                                 frames:[shippingFrames]).first else { return nil }
             let medium:Window?

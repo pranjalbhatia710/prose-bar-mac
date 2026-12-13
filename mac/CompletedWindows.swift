@@ -11,6 +11,7 @@ import Foundation
     private var next = 250_880
     private var task:Task<Void,Never>?
     private var cache:BatchWindowReuseContext?
+    var isRunning:Bool { task != nil }
 
     nonisolated static func worker(_ models:AsrModels) -> AsrManager? {
         guard ShortEncoder.extended else { return nil }
@@ -22,6 +23,7 @@ import Foundation
     func offer(_ samples:[Float],worker:AsrManager,stream:StreamingEouAsrManager) {
         guard samples.count >= next, next <= 665_600, task == nil else { return }
         repeat { next += 207_360 } while next <= samples.count
+        guard StreamingSpeech.hasSignal(samples) else { return }
         let context = cache ?? BatchWindowReuseContext(maximumEntries:8)
         cache = context
         task = Task(priority:.utility) { @MainActor [weak self] in

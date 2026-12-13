@@ -104,6 +104,17 @@ import Foundation
         // Put both negatives at the end, not in a prefix that would still
         // be visible if a truncated buffer silently lost the last seconds.
         guard speech.count == 39119, end > speech.count else { return false }
+        guard let worker = pair.prefixPass else { return false }
+        let silence = [Float](repeating:0,count:250880)
+        let silent = CompletedWindows()
+        silent.offer(silence,worker:worker,stream:pair.stream)
+        guard !silent.isRunning, try await silent.finish() == nil else { return false }
+        let cancelled = CompletedWindows()
+        cancelled.offer(Array(silence.dropLast(speech.count)) + speech,worker:worker,stream:pair.stream)
+        guard cancelled.isRunning else { return false }
+        cancelled.cancel()
+        guard try await cancelled.finish() == nil, !cancelled.isRunning else { return false }
+        print("PASS  Quiet recording starts no worker. Cancellation discards the take cache")
         for size in [end,end+1,nextEnd,nextEnd+1] {
             let pcm = [Float](repeating:0,count:size-speech.count) + speech
             let selected = try await ShortEncoder.recognize(pcm,using:windows.select(pcm.count),otherwise:full)

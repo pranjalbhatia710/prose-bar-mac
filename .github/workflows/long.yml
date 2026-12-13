@@ -10,6 +10,10 @@ on:
         description: Replay complete passages at recording speed
         type: boolean
         default: false
+      steady:
+        description: Use a single warmed 112 frame graph in the paced run
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -57,10 +61,12 @@ jobs:
         timeout-minutes: 23
         env:
           PROSE_PRECISION: '1'
+          STEADY: ${{ inputs.steady }}
         run: |
           set -euo pipefail
           order=(prior extended)
           if [[ "$(sw_vers -productVersion)" = 15.* ]]; then order=(extended prior); fi
+          if [[ "$STEADY" == true ]]; then order=(steady); fi
           rc=0
           for name in "${order[@]}"; do
             echo "START BLOCK $name"

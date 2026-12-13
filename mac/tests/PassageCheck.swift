@@ -55,6 +55,41 @@ import Foundation
         return (packets,samples)
     }
 
+    // Only the pinned uncut public reading used by this hosted film.
+    // Never pass its expected text to either recognizer.
+    static func filmInput(_ root:URL) throws -> (text:String,packets:[AVAudioPCMBuffer]) {
+        guard ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted" else {
+            throw Problem.configuration
+        }
+        let folder = root.appendingPathComponent("passages")
+        let items = try JSONDecoder().decode([Clip].self,
+            from:Data(contentsOf:folder.appendingPathComponent("manifest.json")))
+        guard let clip = items.first(where:{ $0.id == "book0" }), clip.samples == 292640,
+              clip.sha256 == "f91fae94e75d6e831eede05bff930beab5300cfc484a806ea196df2d6f219e19"
+        else { throw Problem.fixture }
+        return (clip.reference,try input(clip,folder).0)
+    }
+
+    static func verifyFilm(_ text:String,_ packets:[AVAudioPCMBuffer],_ reference:String) async throws -> Int {
+        let pair = try await SpeechModel.shared.acquire(installedOnly:true)
+        defer { SpeechModel.shared.release(pair.stream,afterFailure:false) }
+        guard let full = pair.finalPass else { throw Problem.configuration }
+        try await SpeechModel.shared.waitForFinalDecoder(pair.stream)
+        var samples = [Float]()
+        for packet in packets {
+            guard let p = packet.floatChannelData?[0] else { throw Problem.fixture }
+            samples.append(contentsOf:UnsafeBufferPointer(start:p,count:Int(packet.frameLength)))
+        }
+        var state = try TdtDecoderState(decoderLayers:await full.decoderLayerCount)
+        let original = try await full.transcribe(samples,decoderState:&state).text
+            .trimmingCharacters(in:.whitespacesAndNewlines)
+        guard samples.count == 292640, !text.isEmpty, original.utf8.elementsEqual(text.utf8),
+              let n = DictationMetrics.words(reference)?.count, n == 43,
+              let rate = DictationMetrics.wordErrorRate(reference:reference,transcript:text)
+        else { throw Problem.fixture }
+        return Int((rate*Double(n)).rounded())
+    }
+
     private static func play(_ row:Clip,_ packets:[AVAudioPCMBuffer]) async throws -> (Trial,String) {
         let speech = StreamingSpeech()
         var feed:Task<Void,Never>?, guardTask:Task<Void,Never>?
@@ -118,7 +153,7 @@ import Foundation
             let items = try JSONDecoder().decode([Clip].self,
                 from:Data(contentsOf:folder.appendingPathComponent("manifest.json")))
             let clips = Dictionary(grouping:items,by:\.id)
-            let sequence = ["reply","mid0","mid1","mid2","mid3","reply","before","after","one",
+            let sequence = ["reply","mid0","mid1","mid2","mid3","reply","before","after","book0","one",
                             "two","three","limit","cap","mid0","reply"]
             guard clips.values.allSatisfy({$0.count == 1}), sequence.allSatisfy({ clips[$0] != nil })
             else { throw Problem.fixture }
@@ -169,7 +204,7 @@ import Foundation
             try encoder.encode(rows).write(to:URL(fileURLWithPath:output),options:.atomic)
             return rows.allSatisfy {
                 !$0.failed && $0.timing?.samples == $0.samples && $0.equalUTF8 && $0.equalWords &&
-                    $0.originalErrors == $0.errors && ($0.samples < 238400 || $0.endIntact)
+                    $0.originalErrors == $0.errors && ($0.samples < 238400 || $0.id == "book0" || $0.endIntact)
             }
         } catch {
             print("FAIL  Passage",String(describing:type(of:error)),

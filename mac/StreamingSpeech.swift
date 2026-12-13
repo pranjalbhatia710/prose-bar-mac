@@ -574,7 +574,9 @@ import CoreML
                 if case Failure.empty = error {
                     if let decoder { await decoder.reset() }
                     guard !closed else { return }
-                    complete(last,message,reusable:true)
+                    // Silence and invalid PCM can bypass finish(). Do not
+                    // lease a still-busy worker to the following take.
+                    complete(last,message,reusable:!completedWindows.isRunning)
                 } else {
                     complete(last,message)
                 }
