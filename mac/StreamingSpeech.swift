@@ -16,7 +16,9 @@ import CoreML
     @Published private(set) var phase = Phase.unloaded
     struct Engines {
         let stream: StreamingEouAsrManager
-        let finalPass: AsrManager?
+        // A take leases this struct by value. An upgrade can replace the
+        // installed managers without changing the snapshot already in use.
+        var finalPass: AsrManager?
         var prefixPass: AsrManager?
         var compact: ShortEncoder.Windows?
         var pendingUpgrade: AsrModels?

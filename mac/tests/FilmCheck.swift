@@ -15,6 +15,7 @@ import SwiftUI
         let voiceStartMs:Int?
         let voiceStopMs:Int?
         let latency:DictationMetrics.ResultTime?
+        let decoder:StreamingSpeech.FinalTrace?
     }
     private let view:NSView
     private let folder:URL
@@ -29,6 +30,7 @@ import SwiftUI
     private var voiceStartMs:Int?
     private var voiceStopMs:Int?
     var latency:DictationMetrics.ResultTime?
+    var decoder:StreamingSpeech.FinalTrace?
     func startReading() { voiceStartMs = Int(1000*(now-began)) }
     func stopReading() { voiceStopMs = Int(1000*(now-began)) }
     var scene:String
@@ -91,7 +93,7 @@ import SwiftUI
         if let failure { throw failure }
         let report = Recording(passed:true,source:"Time-stamped AppKit content-view capture on a hosted Apple silicon Mac. Scripted controls. No microphone, user data, external editor, desktop capture or cloud inference.",
                                label:label,frames:frames,elapsedMs:Int(1000*(now-began)),voiceStartMs:voiceStartMs,
-                               voiceStopMs:voiceStopMs,latency:latency)
+                               voiceStopMs:voiceStopMs,latency:latency,decoder:decoder)
         try JSONEncoder().encode(report).write(to:folder.appendingPathComponent("frames.json"))
         print("Recorded",folder.lastPathComponent,frames.count,"frame changes,",samples,"samples,",report.elapsedMs,"ms")
     }
@@ -274,6 +276,14 @@ import SwiftUI
                       model.copiedAndHidden ? timing.insertionMs != nil : timing.insertionMs == nil
                 else { throw PadCheck.Failure("Missing result or insertion timing") }
                 film.latency = timing
+                film.decoder = model.fixtureTiming
+                if long {
+                    guard let phase = film.decoder, phase.samples == 292640,
+                          phase.reusedWindows >= 1, phase.uncachedWindows >= 1,
+                          DictationMetrics.words(words)?.last == DictationMetrics.words(phrase)?.last
+                    else { throw PadCheck.Failure("Lost the ending, the audio or the cached portion of the filmed take") }
+                    print("PASS  Filmed take preserves ending, hits",phase.reusedWindows,"misses",phase.uncachedWindows)
+                }
                 print("Measured",name,"final ms",timing.finalMs,
                       "ready ms",timing.readyMs,"auto insert ms",timing.insertionMs ?? -1)
             }

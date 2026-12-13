@@ -204,7 +204,7 @@ import Foundation
             try encoder.encode(rows).write(to:URL(fileURLWithPath:output),options:.atomic)
             return rows.allSatisfy {
                 !$0.failed && $0.timing?.samples == $0.samples && $0.equalUTF8 && $0.equalWords &&
-                    $0.originalErrors == $0.errors && ($0.samples < 238400 || $0.id == "book0" || $0.endIntact)
+                    $0.originalErrors == $0.errors && ($0.samples < 238400 || $0.endIntact)
             }
         } catch {
             print("FAIL  Passage",String(describing:type(of:error)),

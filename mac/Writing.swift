@@ -255,6 +255,7 @@ enum Channel: String, CaseIterable {
     private let mic = SpeechInput()
     private var metrics = DictationMetrics()
     var resultTime:DictationMetrics.ResultTime? { metrics.resultTime }
+    var fixtureTiming:StreamingSpeech.FinalTrace? { mic.fixtureTiming }
     private var hasRawSpeech = false
     private var preserveSpeechCorrections = false
     func showTiming() {

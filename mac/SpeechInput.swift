@@ -72,6 +72,9 @@ final class SpeechInput: NSObject, SFSpeechRecognizerDelegate {
     }
 
     private var current: Run?
+    // The hosted film needs the counters for this exact take. Live
+    // microphone runs never populate these fields.
+    private(set) var fixtureTiming:StreamingSpeech.FinalTrace?
 
     deinit { cancel() }
 
@@ -87,6 +90,7 @@ final class SpeechInput: NSObject, SFSpeechRecognizerDelegate {
                partial: @escaping (String) -> Void, level: @escaping (Double) -> Void,
                completion: @escaping (String, String?) -> Void) {
         cancel()
+        fixtureTiming = nil
         let run = Run(partial, level, completion)
         run.modern = modern
         run.streaming = streaming
@@ -144,14 +148,16 @@ final class SpeechInput: NSObject, SFSpeechRecognizerDelegate {
 
     @MainActor private func beginStream(_ run: Run, fixture: ((StreamingSpeech.Audio.Continuation)->Void)? = nil) {
         let stream = StreamingSpeech()
+        let testing = fixture != nil
         run.modernCancel = { stream.cancel() }
         run.modernFinish = { stream.finish() }
         stream.start(partial:{ [weak self, weak run] words in
             guard let self, let run, self.current === run else { return }
             run.text = words
             run.partial(words)
-        }, level:run.level, fixture:fixture, completion:{ [weak self, weak run] words, issue in
+        }, level:run.level, fixture:fixture, completion:{ [weak self, weak run, weak stream] words, issue in
             guard let self, let run, self.current === run else { return }
+            if testing && issue == nil { self.fixtureTiming = stream?.trace }
             if !words.isEmpty { run.text = words }
             self.complete(issue ?? Self.finalIssue(text:words,failed:false))
         })
