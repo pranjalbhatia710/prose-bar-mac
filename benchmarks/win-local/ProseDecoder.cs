@@ -19,7 +19,8 @@ internal static class ProseDecoder
             cfg.FeatConfig.SampleRate = 16000;
             cfg.FeatConfig.FeatureDim = 80;
             cfg.ModelConfig.Provider = "cpu";
-            cfg.ModelConfig.NumThreads = Math.Max(1, Math.Min(4, Environment.ProcessorCount));
+            // Two threads won both orders of the 1-4 thread hosted CPU trial.
+            cfg.ModelConfig.NumThreads = Math.Max(1, Math.Min(2, Environment.ProcessorCount));
             cfg.ModelConfig.ModelType = "nemo_transducer";
             cfg.ModelConfig.Transducer.Encoder = "encoder.int8.onnx";
             cfg.ModelConfig.Transducer.Decoder = "decoder.int8.onnx";

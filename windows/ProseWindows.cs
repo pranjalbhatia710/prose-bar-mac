@@ -311,7 +311,7 @@ namespace ProseWindows
             Body.Anchor |= AnchorStyles.Bottom;
 
             BottomLeft(Command("Set target   F2", 30, 325, 144, Pin, false));
-            microphone = BottomLeft(Command("Dictate   F8", 184, 325, 146, ToggleSpeech, false));
+            microphone = BottomLeft(Command("Dictate   F8", 184, 325, 146, SpeechButton, false));
             if (workspace.Demonstrating) microphone.Enabled = false;
             BottomLeft(Command("Undo   Ctrl+Z", 340, 325, 138, UndoInsert, false));
             BottomRight(Command("Copy " + (kind == 2 ? "note" : "body") + "   Ctrl+Shift+C",
@@ -493,12 +493,14 @@ namespace ProseWindows
         {
             ink.RefreshState();
             RefreshStyle();
-            insert.Enabled = (compact ? origin != null : HasTarget) && !Busy && !String.IsNullOrWhiteSpace(Review.Text);
+            insert.Enabled = (compact ? origin != null : HasTarget) && !Busy && heldSpeech == null &&
+                !String.IsNullOrWhiteSpace(Review.Text);
         }
 
         private void InvalidateTarget(string reason)
         {
             if (!HasTarget) return;
+            draftVersion++;
             bound = null;
             Spot.Text = "No target selected";
             RefreshInsert();
@@ -509,6 +511,8 @@ namespace ProseWindows
         {
             bool canceledStartup = workspace.CancelPreparation();
             StopSpeech(true);
+            ForgetHeldSpeech();
+            draftVersion++;
             bound = null;
             Spot.Text = "Type, paste or dictate";
             RefreshInsert();
@@ -526,6 +530,7 @@ namespace ProseWindows
                 Say("Click a writing field above and press F2. Conversation labels are for reference.", true);
                 return;
             }
+            draftVersion++;
             bound = new Destination(field);
             Spot.Text = field.AccessibleName + (bound.Count == 0 ? "   /   At caret" :
                 "   /   Replace selection");
@@ -540,6 +545,7 @@ namespace ProseWindows
         {
             Applied = false;
             Destination target = bound;
+            if (heldSpeech != null) { Say(HeldHint,true); return; }
             if (Busy) { Say("Finish dictation and review the transcript before inserting.", true); return; }
             if (target == null)
             {
@@ -623,22 +629,25 @@ namespace ProseWindows
                 "Could not verify undo. Check the field.", !restored);
         }
 
-        private void CopyText(string value)
+        private bool CopyText(string value)
         {
-            if (value.Length == 0) { Say("Nothing to copy yet.", false); return; }
+            if (value.Length == 0) { Say("Nothing to copy yet.", false); return false; }
             try
             {
                 Clipboard.SetText(value, TextDataFormat.UnicodeText);
                 Say("Copied. Your Windows clipboard history or sync settings may keep a copy.", false);
+                return true;
             }
             catch (ExternalException)
             {
                 Say("Clipboard busy. Select the text and copy it manually.", true);
+                return false;
             }
         }
 
         protected override bool ProcessCmdKey(ref Message message, Keys keys)
         {
+            if (keys == Keys.F9 && heldSpeech != null) { CopyHeldSpeech(); return true; }
             if (compact) return QuickCommand(keys) || base.ProcessCmdKey(ref message, keys);
             if (keys == (Keys.Control | Keys.D1)) workspace.Open(0);
             else if (keys == (Keys.Control | Keys.D2)) workspace.Open(1);
@@ -710,6 +719,7 @@ namespace ProseWindows
         // The live and synthetic paths differ only in the input binding.
         private void BeginTake(RecognizerInfo selected, Action<SpeechRecognitionEngine> bindInput)
         {
+            versionAtStart = draftVersion;
             engine = new SpeechRecognitionEngine(selected);
             engine.LoadGrammar(new DictationGrammar());
             bindInput(engine);
@@ -781,7 +791,7 @@ namespace ProseWindows
                     RecognitionState = result.Error != null ? result.Error.GetType().Name :
                         result.Cancelled ? "cancelled" : String.IsNullOrWhiteSpace(words) ? "no-words" : "recognized";
                     StopSpeech(true);
-                    AppendRecognized(words);
+                    DeliverSpeech(words);
                 });
             }
             catch (InvalidOperationException) { /* Window closed during recognition. */ }

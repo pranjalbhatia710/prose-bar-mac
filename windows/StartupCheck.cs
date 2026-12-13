@@ -22,6 +22,7 @@ namespace ProseWindows
     {
         internal WaveCapture.Take FixtureTake { get { return capture as WaveCapture.Take; } }
         internal bool FixtureBusy { get { return Busy; } }
+        internal bool HasHeldTake { get { return heldSpeech != null; } }
     }
 
     [DataContract]
@@ -40,6 +41,7 @@ namespace ProseWindows
     {
         internal static bool Enabled { get; private set; }
         internal static bool Serial { get; private set; }
+        internal static string Copied;
         internal static long VerificationMs, WorkerMs;
         [DataMember] public string input = "LibriSpeech-1272-135031-0018.wav";
         [DataMember] public string scope = "Paced public PCM. New worker, same host filesystem cache. No microphone. Start times exclude device open.";
@@ -179,7 +181,22 @@ namespace ProseWindows
             string expected = mode == "draft" ? "Current draft." : draft;
             Require(window.Review.Text == expected && window.Body.Text == body && window.Heading.Text == subject,
                     mode + " - late transcript changed the draft or destination.");
+            Require(window.HasHeldTake && Copied == null, mode + " - no separate, unshared take.");
+            window.TestCommand(Keys.Control | Keys.Enter);
+            Require(!window.Applied && window.Review.Text == expected &&
+                window.Body.Text == body && window.Heading.Text == subject, "Confirmed with unresolved speech.");
+            if (mode != "edit-back")
+            {
+                window.TestCommand(Keys.F9);
+                Require(!window.HasHeldTake && !String.IsNullOrEmpty(Copied), "Copy failed.");
+                ProbeTake proof = new ProbeTake { reference = Demo.Reference, transcript = Copied };
+                SpeechProbe.Score(proof);
+                Require(proof.normalizedExact && window.Review.Text == expected, "Copied a mixed or incomplete take.");
+                Copied = null;
+            }
             window.TestCommand(Keys.Escape);
+            Require(!window.HasHeldTake && Copied == null && window.Review.Text == expected,
+                    "Discard left a take behind or changed Review.");
             conflictsPrevented.Add(mode);
         }
 

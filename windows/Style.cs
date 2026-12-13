@@ -92,7 +92,7 @@ namespace ProseWindows
         {
             if (styleButton == null) return;
             bool active = StyleActive;
-            styleButton.Enabled = !Busy && !Review.ReadOnly && !Review.UseSystemPasswordChar &&
+            styleButton.Enabled = !Busy && heldSpeech == null && !Review.ReadOnly && !Review.UseSystemPasswordChar &&
                 Review.PasswordChar == '\0' && (active || SuggestStyle(Review.Text) != null);
             styleButton.Text = active ? "Restore  F6" : "Style   F6";
             styleHint.Text = active ? "Style preview   ·   F6 restores your draft" :
@@ -120,7 +120,7 @@ namespace ProseWindows
 
         private void ToggleStyle()
         {
-            if (styleButton == null || compact || Busy || Review.ReadOnly ||
+            if (styleButton == null || compact || Busy || heldSpeech != null || Review.ReadOnly ||
                 Review.UseSystemPasswordChar || Review.PasswordChar != '\0') return;
             if (!InScope(Review) && !InScope(Body) && !InScope(Heading)) return;
             if (!Review.Focus() || !InScope(Review)) return;

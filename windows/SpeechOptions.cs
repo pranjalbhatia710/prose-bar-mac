@@ -44,6 +44,11 @@ namespace ProseWindows
                     if (preparation == pending)
                     {
                         preparation = null;
+                        if (ready)
+                        {
+                            foreach (Writer item in open.Values) item.ModelReady();
+                            if (quick != null) quick.ModelReady();
+                        }
                         if (announce && !initial.IsDisposed && initial.Status.Text == loading)
                             initial.Status.Text = ready ? "Parakeet is ready. F8 starts and stops dictation." :
                                 "Could not preload Parakeet. Press F4 to check its files or choose another engine.";
@@ -293,12 +298,79 @@ namespace ProseWindows
         private CancellationTokenSource decoding;
         private bool Busy { get { return Listening || capture != null || decoding != null; } }
 
+        // All reads and writes below happen on the Writer UI thread. A new
+        // binding or even an edit that is undone invalidates the old take.
+        private long draftVersion, versionAtStart;
+        private string heldSpeech;
+        private const string HeldHint = "Draft or target changed. F9 copies speech only. Esc discards it. Clipboard history may keep a copy.";
+
+        private void SpeechButton()
+        {
+            if (heldSpeech == null) ToggleSpeech();
+            else CopyHeldSpeech();
+        }
+
+        private void DeliverSpeech(string words)
+        {
+            if (String.IsNullOrWhiteSpace(words))
+            {
+                Say("No words captured. Your draft is unchanged.", true);
+                return;
+            }
+            if (versionAtStart != draftVersion || !InScope(Review) ||
+                Review.ReadOnly || Review.UseSystemPasswordChar || Review.PasswordChar != '\0' ||
+                (bound != null && !bound.Matches()) || (compact && origin == null) ||
+                words.Length + Review.TextLength + 1 > Review.MaxLength)
+            {
+                heldSpeech = words;
+                microphone.Text = "Copy take   F9";
+                Say(HeldHint,true);
+                RefreshInsert();
+                return;
+            }
+            AppendRecognized(words);
+        }
+
+        private void ForgetHeldSpeech()
+        {
+            if (heldSpeech == null) return;
+            heldSpeech = null;
+            microphone.Text = "Dictate   F8";
+            RefreshInsert();
+        }
+
+        private void CopyHeldSpeech()
+        {
+            if (Busy || heldSpeech == null || !Visible || Native.GetActiveWindow() != Handle) return;
+            string take = heldSpeech;
+            if (Program.IsFixture)
+            {
+                if (!StartupCheck.Enabled) return;
+                StartupCheck.Copied = take;
+            }
+            else if (!CopyText(take)) return;
+            if (IsDisposed || !Object.ReferenceEquals(take,heldSpeech)) return;
+            ForgetHeldSpeech();
+            Say("Speech copied. Your draft is unchanged. Use Ctrl+V where you want the words.",false);
+        }
+
         private void ConfigureSpeech()
         {
+            Review.TextChanged += delegate { draftVersion++; };
+            Review.HandleDestroyed += delegate { draftVersion++; };
             captureLimit.Tick += delegate { EndLocalRecording(); };
             FormClosed += delegate { captureLimit.Dispose(); };
             SpeechChoiceChanged(false);
         }
+
+        internal void ModelReady()
+        {
+            if (!IsDisposed && capture != null && workspace.ActiveSpeech == SpeechChoice.Parakeet &&
+                Status.Text == RecordingHint)
+                Say("Recording locally. Parakeet is ready. F8 finishes the take. Esc cancels.",false);
+        }
+
+        private const string RecordingHint = "Recording locally for up to 45 seconds. F8 finishes the take. Esc cancels.";
 
         internal void SpeechChoiceChanged(bool announce)
         {
@@ -321,6 +393,7 @@ namespace ProseWindows
         private void OpenSpeechOptions()
         {
             if (Program.IsFixture && !StartupCheck.Enabled) return;
+            if (heldSpeech != null) { Say(HeldHint,true); return; }
             if (Busy) { Say("Finish this take first, or press Esc to cancel.", true); return; }
             // Looking at settings or turning on Quick Review should not throw
             // away an in-flight load. SetChoice, Escape and quit still cancel it.
@@ -338,6 +411,7 @@ namespace ProseWindows
 
         private void ToggleSpeech()
         {
+            if (heldSpeech != null) { Say(HeldHint,true); return; }
             if (Program.IsFixture && (!StartupCheck.Enabled || workspace.ActiveSpeech != SpeechChoice.Parakeet)) return;
             if (workspace.ActiveSpeech == SpeechChoice.Windows) { ToggleWindowsSpeech(); return; }
             if (capture != null) { EndLocalRecording(); return; }
@@ -353,11 +427,12 @@ namespace ProseWindows
             if (!InScope(Review)) { Say("Choose a writing field first or click inside Review.", true); return; }
             try
             {
+                versionAtStart = draftVersion;
                 capture = Program.IsFixture ? (IVoiceTake)new WaveCapture.Take() : new WaveCapture();
                 microphone.Text = "Stop   F8";
                 captureLimit.Start();
                 RefreshInsert();
-                Say("Recording locally for up to 45 seconds. F8 finishes the take. Esc cancels.", false);
+                Say(RecordingHint, false);
                 // Start capture first, then overlap any missing model startup
                 // with the take, including the first one after an explicit Esc.
                 workspace.PrepareSelectedSpeech(this, false);
@@ -427,7 +502,7 @@ namespace ProseWindows
                         finally { Array.Clear(wave, 0, wave.Length); }
                     });
                     if (decoding == operation && !IsDisposed && !operation.IsCancellationRequested)
-                        AppendRecognized(words);
+                        DeliverSpeech(words);
                 }
                 catch (Exception error)
                 {

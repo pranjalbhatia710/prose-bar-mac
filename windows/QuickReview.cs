@@ -118,7 +118,7 @@ namespace ProseWindows
             Spot = AddLabel("Type here or press F8 or Ctrl+Alt+Space to start and stop dictation.",
                 29, 59, 521, 24, 14, Muted, false);
             Box(Review, 31, 94, 518, 101, "Quick Review draft", true, 0);
-            microphone = Command("Dictate   F8", 30, 209, 130, ToggleSpeech, false);
+            microphone = Command("Dictate   F8", 30, 209, 130, SpeechButton, false);
             Command("Hide   Esc", 172, 209, 119, delegate { DismissReview(true); }, false);
             insert = Command("Copy and hide   Ctrl+Enter", 303, 209, 247, CopyAndHide, true);
             insert.Enabled = false;
@@ -201,6 +201,7 @@ namespace ProseWindows
                 "This draft was kept from an earlier review. Check it before copying.", false);
             if (Native.GetForegroundWindow() != source.Window) return;
             origin = source;
+            draftVersion++;
             RefreshInsert();
             Show();
             Activate();
@@ -226,6 +227,7 @@ namespace ProseWindows
         {
             QuickOrigin source = origin;
             if (source == null || dismissing || !Visible || !InScope(Review)) return;
+            if (heldSpeech != null) { Say(HeldHint,true); return; }
             if (Busy) { Say("Finish dictation and read the words before copying.", true); return; }
             string approved = Review.Text;
             if (String.IsNullOrWhiteSpace(approved)) { Say("Type or dictate a draft first.", true); return; }
@@ -261,6 +263,8 @@ namespace ProseWindows
             try
             {
                 if (Busy) StopSpeech(true);
+                draftVersion++;
+                ForgetHeldSpeech();
                 RefreshInsert();
                 if (restore && Visible && InScope(Review)) source.ReturnFrom(Handle);
                 Hide();
