@@ -381,7 +381,9 @@ final class BarPanel: NSPanel {
                 }
             }
         } else {
-            if state.streaming { Task { try? await SpeechModel.shared.prepare() } }
+            if state.streaming && SpeechModel.shared.precision {
+                Task { try? await SpeechModel.shared.prepare(installedOnly:true) }
+            }
             show()
         }
     }
@@ -668,7 +670,8 @@ enum ProseBar {
             app.run()
             return
         }
-        if CommandLine.arguments.contains("--stream-check") || CommandLine.arguments.contains("--speed-check")
+        if CommandLine.arguments.contains("--resume-check") ||
+            CommandLine.arguments.contains("--stream-check") || CommandLine.arguments.contains("--speed-check")
             || CommandLine.arguments.contains("--accent-check") {
             SpeechModel.shared.configure(precision:ProcessInfo.processInfo.environment["PROSE_PRECISION"] == "1")
             let app = ProseApplication.shared
@@ -676,7 +679,9 @@ enum ProseBar {
             app.finishLaunching()
             Task { @MainActor in
                 let ok: Bool
-                if CommandLine.arguments.contains("--accent-check") {
+                if CommandLine.arguments.contains("--resume-check") {
+                    ok = await ResumeCheck.run()
+                } else if CommandLine.arguments.contains("--accent-check") {
                     ok = await AccentCheck.run()
                 } else if CommandLine.arguments.contains("--speed-check") {
                     ok = await SpeedCheck.run()

@@ -97,6 +97,14 @@ jobs:
           gh release download v0.6.0 -p "$file" --dir "$RUNNER_TEMP"
           cd "$RUNNER_TEMP"
           printf '%s  %s\n' 43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d "$file" | shasum -a 256 -c -
+      - name: Reload both installed models, stop during startup and check intact public speech
+        if: ${{ !cancelled() && inputs.record && steps.compile.outcome == 'success' }}
+        timeout-minutes: 3
+        env:
+          PROSE_PRECISION: '1'
+        run: |
+          set -euo pipefail
+          "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --resume-check | tee dist/resume.txt
       - name: Record native setup, two styles, speech, insertion and undo
         if: ${{ !cancelled() && inputs.record && steps.compile.outcome == 'success' }}
         timeout-minutes: 5

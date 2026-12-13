@@ -53,7 +53,9 @@ import Foundation
                   let first = samples.firstIndex(where: { abs($0) >= 0.002 }),
                   let last = samples.lastIndex(where: { abs($0) >= 0.002 }),
                   Double(last - first) >= hz * 0.25 else { throw Problem.invalidAudio }
-            let end = min(samples.count, last + 1 + Int(hz * 0.040))
+            // The fixed public WAV is also used on Windows. Preserve every
+            // sample for the same-input comparison, including quiet ends.
+            let end = id == "public-reading" ? samples.count : min(samples.count, last + 1 + Int(hz * 0.040))
             let size = Int((hz * 0.020).rounded())
             var frames = [AVAudioPCMBuffer]()
             for i in stride(from: 0, to: end, by: size) {

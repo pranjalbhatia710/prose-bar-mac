@@ -59,7 +59,8 @@ cp KeyboardChoice.swift Insertion.swift Pad.swift PadSweep.swift ProseSettings.s
     DictationMetrics.swift SpeechAgreement.swift SpeechInput.swift Target.swift ProseConnector.swift \
     tests/SelectionCheck.swift tests/InputClientCheck.swift tests/DirectAdversary.swift \
     tests/APIPathCheck.swift tests/VoiceCheck.swift tests/StreamingCheck.swift \
-    tests/SpeedCheck.swift tests/AccentCheck.swift tests/PadCheck.swift tests/FilmCheck.swift "$pkg/Sources/ProseBar/"
+    tests/SpeedCheck.swift tests/AccentCheck.swift tests/PadCheck.swift tests/FilmCheck.swift \
+    tests/ResumeCheck.swift "$pkg/Sources/ProseBar/"
 # Compile C separately as a module so the Swift package works without an Xcode project.
 args=(--package-path "$pkg" --configuration release --jobs 2 --product ProseBar)
 # Only the disposable timing build includes selectable preview controls.

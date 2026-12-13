@@ -20,6 +20,8 @@ import CoreML
     }
     private var engines: Engines?
     private var loading: Task<Engines, Error>?
+    private var loadingFromDisk = false
+    private var folder:URL { ProseAccount.folder.appendingPathComponent("Speech",isDirectory:true) }
     private(set) var precision = false
     private var revision = 0
     private var leased = false
@@ -33,7 +35,50 @@ import CoreML
         precision = wanted
     }
 
-    func prepare() async throws {
+    // Setup is the only path allowed to fetch weights. Starting Prose or
+    // taking a second dictation after Escape only opens installed files.
+    private nonisolated static func openFinal(_ directory:URL) async throws -> AsrManager {
+        let location = directory.appendingPathComponent(Repo.parakeetV3.folderName,isDirectory:true)
+        guard AsrModels.modelsExist(at:location,version:.v3) else { throw Failure.unavailable }
+        try Task.checkCancellation()
+        let models = try AsrModels.loadLocal(from:location,version:.v3)
+        try Task.checkCancellation()
+        return AsrManager(models:models)
+    }
+
+    private nonisolated static func openPreview(_ directory:URL) async throws -> StreamingEouAsrManager {
+        let engine = StreamingEouAsrManager(chunkSize:.ms320,eouDebounceMs:320)
+        let location = directory.appendingPathComponent(Repo.parakeetEou320.folderName,isDirectory:true)
+        try await engine.loadModels(from:location)
+        try Task.checkCancellation()
+        await engine.injectSilence(0.64)
+        try await engine.processBufferedAudio()
+        await engine.reset()
+        return engine
+    }
+
+    // This test is deliberately conservative. Never take audio before
+    // permission, during a network install, or without both local engines.
+    var canBufferStartup:Bool {
+        guard engines == nil, precision, !leased, loading == nil || loadingFromDisk else { return false }
+        let root = folder
+        let stream = root.appendingPathComponent(Repo.parakeetEou320.folderName,isDirectory:true)
+        let tdt = root.appendingPathComponent(Repo.parakeetV3.folderName,isDirectory:true)
+        return ModelNames.ParakeetEOU.requiredModels.allSatisfy {
+            FileManager.default.fileExists(atPath:stream.appendingPathComponent($0).path)
+        } && AsrModels.modelsExist(at:tdt,version:.v3)
+    }
+
+    // Exercise the final decoder outside the first spoken take. Synthetic
+    // silence has private state and no transcript can be published from it.
+    private nonisolated static func warm(_ manager:AsrManager) async throws {
+        try Task.checkCancellation()
+        var state = try TdtDecoderState(decoderLayers:await manager.decoderLayerCount)
+        _ = try await manager.transcribe([Float](repeating:0,count:24_000),decoderState:&state)
+        try Task.checkCancellation()
+    }
+
+    func prepare(installedOnly:Bool = false, preheat:Bool = true) async throws {
         try Task.checkCancellation()
         if engines != nil { return }
         let token = revision
@@ -41,10 +86,19 @@ import CoreML
         if let loading { job = loading }
         else {
             phase = .preparing
-            let directory = ProseAccount.folder.appendingPathComponent("Speech", isDirectory:true)
+            let directory = folder
             let wantsFinalPass = precision
+            loadingFromDisk = installedOnly
             job = Task {
                 try Task.checkCancellation()
+                if installedOnly {
+                    guard wantsFinalPass else { throw Failure.unavailable }
+                    async let live = Self.openPreview(directory)
+                    async let final = Self.openFinal(directory)
+                    let pair = try await Engines(stream:live,finalPass:final)
+                    if preheat, let manager = pair.finalPass { try await Self.warm(manager) }
+                    return pair
+                }
                 #if PROSE_TIMING_BUILD
                 let size: StreamingChunkSize = TimingVariant.small ? .ms160 : .ms320
                 #else
@@ -89,10 +143,11 @@ import CoreML
                     print("Encoder windows",models.encoderLadder.map(\.seconds))
                     if TimingVariant.preheat, let manager = finalPass {
                         let clock = ProcessInfo.processInfo.systemUptime
-                        var state = try TdtDecoderState(decoderLayers:await manager.decoderLayerCount)
-                        _ = try await manager.transcribe([Float](repeating:0,count:24_000),decoderState:&state)
+                        try await Self.warm(manager)
                         print("TDT silence preheat ms",Int(1000*(ProcessInfo.processInfo.systemUptime-clock)))
                     }
+                    #else
+                    if preheat, let manager = finalPass { try await Self.warm(manager) }
                     #endif
                 }
                 return Engines(stream:engine, finalPass:finalPass)
@@ -111,8 +166,8 @@ import CoreML
         }
     }
 
-    func acquire() async throws -> Engines {
-        try await prepare()
+    func acquire(installedOnly:Bool = false) async throws -> Engines {
+        try await prepare(installedOnly:installedOnly,preheat:false)
         try Task.checkCancellation()
         guard !leased, let engines else { throw Failure.busy }
         leased = true
@@ -138,7 +193,9 @@ import CoreML
 @MainActor final class StreamingSpeech {
     enum Failure: Error { case device, buffer, interruption, empty }
     typealias Audio = AsyncThrowingStream<AVAudioPCMBuffer, Error>
-    private let input = Audio.makeStream(bufferingPolicy:.bufferingOldest(96))
+    // Covers four seconds of normal microphone packets even during a local
+    // model reload. Exhaustion fails the whole take instead of clipping it.
+    private let input = Audio.makeStream(bufferingPolicy:.bufferingOldest(384))
     private var device: AVAudioEngine?
     private var observer: NSObjectProtocol?
     private var work: Task<Void,Never>?
@@ -150,6 +207,7 @@ import CoreML
     private var last = ""
     private var done: ((String,String?) -> Void)?
     private var timeout: Task<Void,Never>?
+    private var startupLimit: Task<Void,Never>?
     private var latencyActivity: NSObjectProtocol?
 
     // One click in an otherwise silent take should never enlist a second
@@ -192,7 +250,7 @@ import CoreML
         if case .dropped = sink.yield(copy) { sink.finish(throwing:Failure.buffer) }
     }
 
-    private func openMicrophone() throws {
+    private func openMicrophone(level:@escaping (Double)->Void) throws {
         let engine = AVAudioEngine()
         let mic = engine.inputNode
         let format = mic.outputFormat(forBus:0)
@@ -200,9 +258,14 @@ import CoreML
               mic.inputFormat(forBus:0).sampleRate == format.sampleRate else { throw Failure.device }
         let sink = input.continuation
         let end = DispatchTime.now() + .seconds(55)
-        mic.installTap(onBus:0,bufferSize:1024,format:format) { pcm,_ in
+        mic.installTap(onBus:0,bufferSize:1024,format:format) { [weak self] pcm,_ in
             guard DispatchTime.now() < end else { sink.finish(throwing:Failure.interruption); return }
             StreamingSpeech.enqueue(pcm,sink)
+            let energy = SpeechInput.meter(pcm)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.closed, !self.stopping else { return }
+                level(energy)
+            }
         }
         device = engine
         observer = NotificationCenter.default.addObserver(
@@ -222,6 +285,19 @@ import CoreML
         input.continuation.finish()
     }
 
+    private func startInput(fixture:((Audio.Continuation)->Void)?, level:@escaping (Double)->Void) throws {
+        guard !started, !closed, !stopping, !Task.isCancelled else { throw Failure.interruption }
+        latencyActivity = ProcessInfo.processInfo.beginActivity(
+            options:[.userInitiatedAllowingIdleSystemSleep,.latencyCritical],reason:"Process live dictation")
+        started = true
+        if let fixture { fixture(input.continuation) }
+        else {
+            // SpeechInput has already checked the microphone permission.
+            try openMicrophone(level:level)
+            level(0)
+        }
+    }
+
     // The synthetic check uses the identical stream, decoder and EOF path.
     func start(partial:@escaping (String)->Void, level:@escaping (Double)->Void,
                fixture: ((Audio.Continuation)->Void)? = nil,
@@ -231,25 +307,28 @@ import CoreML
         work = Task(priority:.userInitiated) { @MainActor [weak self] in
             guard let self, !self.closed, !self.stopping, !Task.isCancelled else { return }
             do {
-                // Never open the mic while waiting for a cold model download.
-                let pair = try await SpeechModel.shared.acquire()
+                let local = fixture == nil || CommandLine.arguments.contains("--resume-check")
+                if local && SpeechModel.shared.canBufferStartup {
+                    checksCompleteTake = true
+                    try startInput(fixture:fixture,level:level)
+                    startupLimit = Task { @MainActor [weak self] in
+                        do { try await Task.sleep(for:.seconds(4)) } catch { return }
+                        guard let self, !closed, decoder == nil, !stopping else { return }
+                        complete("","Speech is still starting. This take was discarded. Try again when ready.")
+                    }
+                }
+                let pair = try await SpeechModel.shared.acquire(installedOnly:local)
                 let engine = pair.stream
-                guard !closed, !stopping, !Task.isCancelled else {
+                startupLimit?.cancel()
+                guard !closed, !Task.isCancelled else {
                     SpeechModel.shared.release(engine,afterFailure:false)
                     return
                 }
                 decoder = engine
                 checksCompleteTake = pair.finalPass != nil
                 await engine.reset()
-                guard !closed, !stopping, !Task.isCancelled else { return }
-                // Keep the menu-bar process responsive only for this short
-                // recording. The activity ends on success, error or cancel.
-                latencyActivity = ProcessInfo.processInfo.beginActivity(
-                    options:[.userInitiatedAllowingIdleSystemSleep,.latencyCritical],
-                    reason:"Process live dictation")
-                started = true
-                if let fixture { fixture(input.continuation) }
-                else { try openMicrophone(); level(0) }
+                guard !closed, !Task.isCancelled else { return }
+                if !started { try startInput(fixture:fixture,level:level) }
                 // The causal encoder needs left context. Without it a speaker
                 // who starts immediately can lose the first word. Warm only
                 // the streaming decoder while incoming microphone audio queues.
@@ -264,7 +343,7 @@ import CoreML
                 var take = [Float]()
                 for try await pcm in input.stream {
                     try Task.checkCancellation()
-                    if DispatchTime.now() >= nextMeter && !stopping {
+                    if fixture != nil && DispatchTime.now() >= nextMeter && !stopping {
                         level(SpeechInput.meter(pcm))
                         nextMeter = DispatchTime.now() + .milliseconds(45)
                     }
@@ -393,6 +472,7 @@ import CoreML
             self.latencyActivity = nil
         }
         closeInput()
+        startupLimit?.cancel()
         timeout?.cancel()
         work?.cancel()
         work = nil

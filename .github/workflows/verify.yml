@@ -37,6 +37,9 @@ jobs:
           test "$(uname -m)" = arm64
           sw_vers
           test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          file=LibriSpeech-1272-135031-0018.wav
+          gh release download v0.6.0 -p "$file" --dir "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP" && echo "43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d  $file" | shasum -a 256 -c -)
           if [[ "$CANDIDATE" = true ]]; then
             gh release download v0.6.0 -p candidate.dmg -p candidate.sha256 -p candidate.txt --dir dist
             mv dist/candidate.dmg dist/Prose-Bar.dmg

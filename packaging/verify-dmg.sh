@@ -33,5 +33,6 @@ if [[ "${1:-}" = --host-check && "${RUNNER_ENVIRONMENT:-}" = github-hosted ]]; t
         "$payload/Contents/MacOS/ProseBar" --layout-check
         "$payload/Contents/MacOS/ProseBar" --input-check
         "$payload/Contents/MacOS/ProseBar" --stream-check
+        "$payload/Contents/MacOS/ProseBar" --resume-check
     fi
 fi
