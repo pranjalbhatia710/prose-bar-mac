@@ -43,6 +43,7 @@ TITLES = {
     "email-undone": "Undo restores the email and the first draft",
     "idle": "Dictate in Prose Pad",
     "listening": "Watch the words arrive at the caret",
+    "wrapped": "Keep talking as the line wraps",
     "stopping": "Finishing on this Mac",
     "inserted": "Inserted in the active field",
     "undo": "Undo restores the exact draft",
@@ -140,7 +141,27 @@ def render(src, target):
     if any(b["ms"] < a["ms"] for a, b in zip(frames, frames[1:])):
         raise ValueError("Capture clock reversed")
     win = os.environ["RUNNER_OS"] == "Windows"
-    audit = audit_suggestions(src,frames) if src.name == "styles" else None
+    pace = src.name == "pace"
+    audit = audit_suggestions(src,frames) if src.name == "styles" or (pace and not win) else None
+    if pace and not win:
+        # Require physical glyphs on the second line of the actual Pad view
+        # while listening, independently of the Swift layout assertions.
+        seen = set()
+        for entry in frames:
+            if entry["scene"] != "wrapped":
+                continue
+            file = src / entry["file"]
+            if file.parent != src or file.suffix != ".png":
+                raise ValueError("Unexpected wrap fixture")
+            with Image.open(file) as frame:
+                factor = frame.width / 650
+                second = frame.crop(tuple(round(x*factor) for x in (32,193,610,220))).convert("RGB")
+                dark = sum(b < 142 and abs(b-r) < 30 for r,_,b in second.getdata())
+                if dark > 36:
+                    seen.add(hashlib.sha256(second.tobytes()).digest())
+        if len(seen) < 2:
+            raise ValueError("No visible live words on line two")
+        print("Live multi-line capture passed",len(seen),"observed ink states")
     motion = {}
     if win and src.name == "demo":
         if meta["sample"] != "i just wanted to let you know that i will send the revised drawings by noon on Tuesday":
@@ -202,14 +223,18 @@ def render(src, target):
     target.parent.mkdir(parents=True, exist_ok=True)
     ff = imageio_ffmpeg.get_ffmpeg_exe()
     audio = ["-an"]
-    if reading:
+    if reading or pace:
         start = meta["voiceStartMs"]
-        if not isinstance(start,int) or not 0 < start < meta["elapsedMs"] - 2445:
+        voice_frames = 73561 if pace else 39119
+        if not isinstance(start,int) or not 0 < start < meta["elapsedMs"] - voice_frames/16:
             raise ValueError("Missing PCM onset in native recording")
-        source = Path(os.environ["RUNNER_TEMP"])/"LibriSpeech-1272-135031-0018.wav"
-        if hashlib.sha256(source.read_bytes()).hexdigest() != "43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d":
+        source = Path(os.environ["RUNNER_TEMP"])/("Prose-pace.wav" if pace else "LibriSpeech-1272-135031-0018.wav")
+        expected = ("cddf196aef59a82d875e4d84615f0fd0407f722ec332ee71641c2f41ab75b96b" if pace else
+                    "43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d")
+        if hashlib.sha256(source.read_bytes()).hexdigest() != expected or source.stat().st_size != 44+2*voice_frames:
             raise ValueError("Unrecognized audio input")
-        attribution = "LibriSpeech 1272-135031-0018, Panayotov et al. • CC BY 4.0 • openslr.org/12"
+        attribution = ("Synthetic voice • Piper, en_US-ljspeech-medium • 18 words in 4.60 seconds" if pace else
+                       "LibriSpeech 1272-135031-0018, Panayotov et al. • CC BY 4.0 • openslr.org/12")
         pen.text((width//2,height-24),attribution,font=font(win,16),anchor="mm",fill="#465574")
         audio = ["-i",str(source),"-map","0:v","-map","1:a",
                  "-af",f"adelay={start}:all=1,apad=whole_len={math.ceil(16000*total/fps)}",
@@ -242,6 +267,14 @@ def render(src, target):
                 out.paste(card.resize((ow,oh),Image.Resampling.LANCZOS),(left,top),mask)
                 scene = frame["scene"]
                 title = TITLES[scene]
+                if pace:
+                    title = {"idle":"One fast take, two writing styles",
+                             "listening":"Listen to the same 18 words Prose hears",
+                             "voice-speaking":"The same 18 words at 235 wpm",
+                             "inserted":"Here’s what the recognizer returned",
+                             "messages":"Preview a shorter message",
+                             "email":"Try the same recording as an email",
+                             "recovered":"Undo restores the full transcript"}.get(scene,title)
                 if reading:
                     title = {"voice-speaking":"Listen to the original recording",
                              "listening":"Watch the live words arrive",
@@ -255,8 +288,8 @@ def render(src, target):
                     out.save(target.with_name(target.stem+"-"+scene+".png"))
                     saved.add(scene)
                 raw = out.tobytes()
-            if scene in ("messages", "email", "listening") and scene not in saved:
-                if i - scenes[scene] >= (93 if scene == "listening" else 14):
+            if scene in ("messages", "email", "listening", "wrapped") and scene not in saved:
+                if i - scenes[scene] >= (110 if scene == "listening" else 14):
                     out.save(target.with_name(target.stem+"-"+scene+".png"))
                     saved.add(scene)
             job.stdin.write(raw)
@@ -273,14 +306,17 @@ def render(src, target):
         record["wholeSentences"] = audit
     if motion:
         record["signatureVariants"] = motion
-    if reading:
+    if reading or pace:
         import array
         sound = subprocess.check_output([ff,"-v","error","-i",str(target),"-map","0:a:0",
                                          "-ac","1","-ar","16000","-f","s16le","pipe:1"])
         samples = array.array("h",sound)
-        if abs(len(samples)/16-total*1000/fps) > 80 or max(map(abs,samples[start*16:(start+2445)*16])) < 600:
-            raise ValueError("Missing or truncated public speech")
-        record.update(audio=attribution,voiceStartMs=start,audioSamples=len(samples))
+        heard = samples[start*16:start*16+voice_frames]
+        if (abs(len(samples)/16-total*1000/fps) > 80 or len(heard) != voice_frames or
+                any(max(map(abs,heard[i*voice_frames//3:(i+1)*voice_frames//3])) < 600 for i in range(3))):
+            raise ValueError("Missing or truncated audio")
+        record.update(audio=attribution,voiceStartMs=start,voiceSamples=voice_frames,audioSamples=len(samples),
+                      sourceWavSha256=expected)
     print(json.dumps(record))
     target.with_suffix(".json").write_text(json.dumps(record,indent=2)+"\n",encoding="utf-8")
 

@@ -98,7 +98,7 @@ import Foundation
     static func reading(at file:URL, reference:String) throws -> [AVAudioPCMBuffer] {
         let environment = ProcessInfo.processInfo.environment
         guard environment["RUNNER_ENVIRONMENT"] == "github-hosted",
-              file.lastPathComponent == "LibriSpeech-1272-135031-0018.wav",
+              ["LibriSpeech-1272-135031-0018.wav","Prose-pace.wav"].contains(file.lastPathComponent),
               file.deletingLastPathComponent().path == environment["RUNNER_TEMP"]
         else { throw Problem.configuration }
         return try wav(file.path,reference,id:"public-reading").packets

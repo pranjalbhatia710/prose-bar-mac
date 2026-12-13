@@ -127,13 +127,47 @@ import SwiftUI
         try film.finish()
     }
 
+    private static func compareSpeech(_ pad:ProsePad, _ film:ViewRecorder, _ words:String) async throws {
+        // Feed the actual returned text into the editor. Do not retype, tidy
+        // punctuation or copy the normalized scoring reference into the Pad.
+        for channel in [Channel.messages,.email] {
+            pad.select(channel)
+            pad.review()
+            guard let item = pad.preview,
+                  item.before.utf8.elementsEqual(words.utf8), pad.field.string.utf8.elementsEqual(words.utf8),
+                  item.after.contains("revised drawings by noon on Tuesday"),
+                  item.after == (channel == .messages ? "i'll send the revised drawings by noon on Tuesday" :
+                                "I will send the revised drawings by noon on Tuesday.") else {
+                print("Pace preview",channel.label,pad.preview?.after.debugDescription ?? pad.notice)
+                throw PadCheck.Failure("Spoken style or deadline changed")
+            }
+            film.scene = channel == .messages ? "messages" : "email"
+            try await PadCheck.wait(1.5)
+            guard pad.visibleEdit && pad.field.string.utf8.elementsEqual(words.utf8)
+            else { throw PadCheck.Failure("Unapproved change while reading the spoken suggestion") }
+            pad.apply(item)
+            guard pad.field.string.utf8.elementsEqual(item.after.utf8) else { throw PadCheck.Failure("Apply failed") }
+            film.scene = channel == .messages ? "applied" : "deadline"
+            try await PadCheck.wait(1.0)
+            pad.undo()
+            guard pad.field.string.utf8.elementsEqual(words.utf8) else { throw PadCheck.Failure("Lost recognition bytes") }
+            film.scene = channel == .messages ? "restored" : "recovered"
+            try await PadCheck.wait(1.05)
+            print("PASS  Spoken style",channel.label,"held deadline and restored every byte")
+        }
+    }
+
     private static func speak(_ pad:ProsePad, _ model:BarState, _ root:URL, _ board:NSPasteboard,
-                              reading:Bool = false) async throws {
-        let phrase = reading ? "Oh no, I'm quite sure he didn't." : "I might be free on Friday after six"
+                              reading:Bool = false, fast:Bool = false) async throws {
+        let phrase = fast ? ProsePad.example :
+            (reading ? "Oh no, I'm quite sure he didn't." : "I might be free on Friday after six")
         let packets:[AVAudioPCMBuffer]
-        if reading {
-            let file = root.deletingLastPathComponent().appendingPathComponent("LibriSpeech-1272-135031-0018.wav")
+        if reading || fast {
+            let file = root.deletingLastPathComponent().appendingPathComponent(
+                fast ? "Prose-pace.wav" : "LibriSpeech-1272-135031-0018.wav")
             packets = try SpeedCheck.reading(at:file,reference:phrase)
+            guard packets.reduce(0,{ $0+Int($1.frameLength) }) == (fast ? 73561 : 39119)
+            else { throw PadCheck.Failure("Incomplete recording") }
         } else { packets = try await SpeedCheck.packets(for:phrase,rate:0.48) }
         try await SpeechModel.shared.prepare()
         guard let window = pad.window else { throw PadCheck.Failure("No Pad destination") }
@@ -142,9 +176,10 @@ import SwiftUI
         model.capture = { ProsePad.capture() }
         pad.select(.messages)
         try await PadCheck.ready(pad)
-        let film = try ViewRecorder(window:window,root:root,name:reading ? "reading" : "speech",
-                                    label:reading ? "LibriSpeech  /  local Parakeet" : "Synthesized voice  /  local Parakeet",
-                                    scene:"idle")
+        let label = fast ? "235 wpm  /  synthetic speech" :
+            (reading ? "LibriSpeech  /  local Parakeet" : "Synthesized voice  /  local Parakeet")
+        let film = try ViewRecorder(window:window,root:root,name:fast ? "pace" : (reading ? "reading" : "speech"),
+                                    label:label,scene:"idle")
         model.resized = { [weak model,weak pad] in
             guard let model else { return }
             pad?.layoutLive(model)
@@ -152,7 +187,7 @@ import SwiftUI
         defer { film.cancel(); model.reset(); model.resized = nil }
         film.start()
         try await PadCheck.wait(0.85)
-        for move in (reading ? [false] : [false,true]) {
+        for move in ((reading || fast) ? [false] : [false,true]) {
             model.reset()
             let initial = move ? "Friday or Tuesday?" : ""
             if move {
@@ -166,9 +201,11 @@ import SwiftUI
             var feeder:Task<Void,Never>?
             defer { feeder?.cancel() }
             var watchedInline = false
+            var wrapped = false, premature = false
+            var heard = Set<String>()
             model.begin(fixture:{ sink in
                 feeder = Task { @MainActor in
-                    if reading { film.startReading() }
+                    if reading || fast { film.startReading() }
                     let start = ProcessInfo.processInfo.systemUptime
                     var seconds = 0.0
                     for (i,pcm) in packets.enumerated() {
@@ -181,6 +218,12 @@ import SwiftUI
                         StreamingSpeech.enqueue(pcm,sink)
                         if let line = pad.liveLine, !line.text.isEmpty, model.stage == .listening {
                             watchedInline = true
+                            if fast, let ink = pad.liveInk {
+                                heard.insert(ink.source)
+                                if !ink.rows.isEmpty { wrapped = true; film.scene = "wrapped" }
+                                if ink.source != model.original || pad.field.string != initial ||
+                                    ink.rows.joined() + line.text != model.original { premature = true }
+                            }
                         }
                         if move && i == packets.count*2/3 {
                             pad.field.setSelectedRange(NSRange(location:0,length:6))
@@ -197,7 +240,8 @@ import SwiftUI
                 try await PadCheck.wait(0.02)
             }
             let words = model.original
-            print(reading ? "Reading demo" : "Synthetic demo","move",move,"partial visible",watchedInline,"final",words.debugDescription,model.message)
+            print(fast ? "Fast demo" : (reading ? "Reading demo" : "Synthetic demo"),
+                  "move",move,"partial visible",watchedInline,"final",words.debugDescription,model.message)
             guard model.copiedAndHidden, DictationMetrics.wordErrorRate(reference:phrase,transcript:words) == 0 else {
                 throw PadCheck.Failure("Speech demo did not finish with the exact normalized reference")
             }
@@ -206,6 +250,14 @@ import SwiftUI
                       board.string(forType:.string) == "UNTOUCHED" else { throw PadCheck.Failure("Unverified inline insertion") }
                 film.scene = "inserted"
                 try await PadCheck.wait(reading ? 2.65 : 1.4)
+                if fast {
+                    guard heard.count >= 3, wrapped, !premature, pad.liveInk == nil else {
+                        throw PadCheck.Failure("Lost or duplicated the live multi-line transcript")
+                    }
+                    print("PASS  Fast PCM wrapped live",heard.count,"different partials. No premature write")
+                    try await compareSpeech(pad,film,words)
+                    continue
+                }
                 pad.undo()
                 guard pad.field.string.isEmpty else { throw PadCheck.Failure("Dictation Undo failed") }
                 film.scene = "undo"
@@ -261,6 +313,12 @@ import SwiftUI
             try await PadCheck.ready(pad)
             try await speak(pad,model,root,board,reading:true)
         } catch { print("FAIL  Reading recording",error.localizedDescription); okay = false }
+        pad.window?.close()
+        pad.show(state:model,fullMotionFilm:true)
+        do {
+            try await PadCheck.ready(pad)
+            try await speak(pad,model,root,board,fast:true)
+        } catch { print("FAIL  Fast recording",error.localizedDescription); okay = false }
         return okay
     }
 }

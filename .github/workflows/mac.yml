@@ -95,7 +95,9 @@ jobs:
           set -eu
           file=LibriSpeech-1272-135031-0018.wav
           gh release download v0.6.0 -p "$file" --dir "$RUNNER_TEMP"
+          gh release download v0.6.0 -p Prose-pace.wav --dir "$RUNNER_TEMP"
           cd "$RUNNER_TEMP"
+          echo "cddf196aef59a82d875e4d84615f0fd0407f722ec332ee71641c2f41ab75b96b  Prose-pace.wav" | shasum -a 256 -c -
           printf '%s  %s\n' 43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d "$file" | shasum -a 256 -c -
       - name: Reload both installed models, stop during startup and check intact public speech
         if: ${{ !cancelled() && inputs.record && steps.compile.outcome == 'success' }}
@@ -119,7 +121,7 @@ jobs:
           export PATH="$RUNNER_TEMP/film/bin:$PATH"
           python -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0 Pillow==12.3.0
           rc=0
-          for name in speech styles setup reading; do
+          for name in speech styles setup reading pace; do
             if ! python capture/encode.py "$RUNNER_TEMP/native-films/$name" "dist/Prose-$name.mp4"; then
               rm -f "dist/Prose-$name.mp4" "dist/Prose-$name.json"
               rc=1
