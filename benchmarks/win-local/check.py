@@ -41,7 +41,17 @@ def check(ok, message):
         raise ValueError(message)
 
 
-def build(folder):
+NOTICES = {
+    "sherpa-onnx-LICENSE.txt": ("k2-fsa/sherpa-onnx/4d40f91e0ddedf4bc7937aee5a2ca5862785a745/LICENSE",
+                                 "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"),
+    "onnxruntime-LICENSE.txt": ("microsoft/onnxruntime/v1.28.2/LICENSE",
+                                  "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"),
+    "onnxruntime-NOTICES.txt": ("microsoft/onnxruntime/v1.28.2/ThirdPartyNotices.txt",
+                                  "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2"),
+}
+
+
+def build(folder, bundle=False):
     for pkg, (size, expected) in BINARIES.items():
         url = "https://api.nuget.org/v3-flatcontainer/{0}/2.0.4/{0}.2.0.4.nupkg".format(pkg)
         with urllib.request.urlopen(url, timeout=25) as link:
@@ -59,6 +69,23 @@ def build(folder):
     source = Path(__file__).resolve().with_name("ProseDecoder.cs")
     sp.run([csc, "/nologo", "/target:exe", "/platform:x64", "/warnaserror+", "/optimize+",
             "/reference:sherpa-onnx.dll", "/out:ProseDecoder.exe", source], cwd=folder, check=True)
+    if bundle:
+        for name, (path, digest) in NOTICES.items():
+            with urllib.request.urlopen("https://raw.githubusercontent.com/"+path, timeout=20) as link:
+                payload = link.read(1500000)
+            check(sha256(payload).hexdigest() == digest, "Wrong license file")
+            (folder/name).write_bytes(payload)
+        (folder / "Sources.txt").write_text(
+            "sherpa-onnx 2.0.4 (Apache-2.0) by the sherpa-onnx contributors.\n"
+            "https://github.com/k2-fsa/sherpa-onnx\n"
+            "ONNX Runtime (MIT) by Microsoft and contributors.\n"
+            "https://github.com/microsoft/onnxruntime\n"
+            "Optional weights (CC BY 4.0, downloaded separately) from NVIDIA, Parakeet TDT 0.6B v3.\n"
+            "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3\n"
+            "Converted to ONNX, INT8 by csukuangfj, revision "+REVISION+".\n"
+            "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8\n"
+            "https://creativecommons.org/licenses/by/4.0/\n", encoding="utf-8")
+        return
     for name, (size, expected) in FILES.items():
         digest = sha256()
         with urllib.request.urlopen(WEIGHTS+name, timeout=60) as link, (folder/name).open("xb") as out:
@@ -132,6 +159,16 @@ def measure(folder, corpus):
 if __name__ == "__main__":
     check(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and os.environ.get("RUNNER_OS") == "Windows",
           "Use a temporary hosted Windows machine")
+    if len(sys.argv) == 3 and sys.argv[1] == "--package":
+        dest = Path(sys.argv[2])
+        check(dest.resolve() == Path(__file__).resolve().parents[2]/"windows/out/decoder",
+              "Use the Windows build output")
+        dest.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as tmp:
+            build(Path(tmp), bundle=True)
+            for f in Path(tmp).iterdir():
+                (dest/f.name).write_bytes(f.read_bytes())
+        sys.exit(0)
     with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as tmp:
         build(Path(tmp))
         measure(Path(tmp), Path(sys.argv[1]))

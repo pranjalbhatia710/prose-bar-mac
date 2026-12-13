@@ -61,8 +61,13 @@ namespace ProseWindows
 
         internal static void Select(bool enabled)
         {
+            if (!enabled)
+            {
+                if (File.Exists(Choice)) File.Delete(Choice);
+                return;
+            }
             Directory.CreateDirectory(Home);
-            File.WriteAllText(Choice, enabled ? "whisper" : "windows", Encoding.ASCII);
+            File.WriteAllText(Choice, "whisper", Encoding.ASCII);
         }
 
         internal static bool Matches(Stream input, string digest)
@@ -78,7 +83,6 @@ namespace ProseWindows
         {
             if (!Supported) throw new PlatformNotSupportedException("Whisper requires x64 Windows.");
             Directory.CreateDirectory(root);
-            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             Fetch(ReleaseUrl, root, Archive, RuntimeHash, ZipLimit, "Windows engine", progress, stop);
             Fetch(Model, root, Weights, ModelHash, WeightBytes, "English model", progress, stop);
         }
@@ -92,9 +96,10 @@ namespace ProseWindows
                 host.EndsWith(".hf.co", StringComparison.Ordinal));
         }
 
-        private static void Fetch(string address, string root, string name, string digest, long limit,
+        internal static void Fetch(string address, string root, string name, string digest, long limit,
             string label, Action<string> progress, CancellationToken stop)
         {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             string target = Path.Combine(root, name);
             stop.ThrowIfCancellationRequested();
             progress("Checking " + label + "…");
@@ -255,23 +260,13 @@ namespace ProseWindows
             }
         }
 
-        // Each encoder position covers two 160-sample mel hops, or 20 ms
-        // at 16 kHz. Additional WAV chunks only enlarge this conservative bound.
-        internal static int AudioContext(byte[] wave)
-        {
-            if (wave.Length < 44 || BitConverter.ToUInt16(wave, 20) != 1 ||
-                BitConverter.ToUInt16(wave, 22) != 1 || BitConverter.ToInt32(wave, 24) != 16000 ||
-                BitConverter.ToUInt16(wave, 34) != 16) return 0;
-            int bytes = wave.Length - 44;
-            if (bytes > 15 * 32000) return 0; // Full context for long or multi-window takes.
-            int tokens = (bytes + 639) / 640 + 100; // Two seconds of trailing headroom.
-            return Math.Max(256, ((tokens + 63) / 64) * 64);
-        }
+        // Keep the model's full context. Reducing it improved latency but increased
+        // word errors in the fixed 16-clip comparison.
 
         private static string Recognize(string work, byte[] wave, CancellationToken cancel, DecoderStats stats)
         {
             int threads = Math.Min(Environment.ProcessorCount, 4);
-            stats.audioContext = AudioContext(wave);
+            stats.audioContext = 0;
             // v1.9.2 cli.cpp:1045-1052 defaults the output basename to the input.
             // Stdin "-" would disable the segment callback. A non-dash basename
             // keeps that callback on stdout. No output-format flag means no file.

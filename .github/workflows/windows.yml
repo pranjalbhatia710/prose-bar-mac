@@ -7,7 +7,7 @@ jobs:
   windows:
     if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 19
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -19,9 +19,11 @@ jobs:
           python benchmarks/fetch_accents.py $env:PROSE_ACCENT_DIR
           if ($LASTEXITCODE -ne 0) { throw 'EdAcc fixture setup failed.' }
           try {
-            ./windows/build.ps1 -Test -Demo -Accent -InstallWhisper
+            ./windows/build.ps1 -Test -Demo -Accent -InstallWhisper -InstallParakeet
           } finally {
             Remove-Item -LiteralPath $env:PROSE_ACCENT_DIR -Recurse -Force
+            $privateWeights = Join-Path $env:RUNNER_TEMP 'prose-parakeet-v3-int8'
+            if (Test-Path -LiteralPath $privateWeights) { Remove-Item -LiteralPath $privateWeights -Recurse -Force }
           }
       - name: Encode timed app captures at 60 fps
         if: ${{ !cancelled() && hashFiles('windows/out/demo/frames.json') != '' }}
@@ -37,7 +39,20 @@ jobs:
           Set-Content -Path windows/out/evidence/source.txt -Value $env:GITHUB_SHA
           Compress-Archive -Path windows/out/evidence/*.png,windows/out/evidence/*.json,windows/out/evidence/source.txt -DestinationPath Windows-Checks.zip
           if (Test-Path windows/out/ProseWindows.exe) {
-            Compress-Archive -Path windows/out/README.md,windows/out/ProseWindows.exe -DestinationPath Prose-Windows-Lab.zip
+            $manifest = Get-Content -LiteralPath windows/out/evidence/accents.json -Raw | ConvertFrom-Json
+            if ($manifest.requiredPassed -and $manifest.requiredEngine -eq 'parakeet' -and
+                (Test-Path -LiteralPath windows/out/decoder/ProseDecoder.exe)) {
+              Compress-Archive -Path windows/out/README.md,windows/out/ProseWindows.exe,windows/out/decoder -DestinationPath Prose-Windows-Lab.zip
+              $test = Join-Path $env:RUNNER_TEMP 'Prose Extract'
+              Expand-Archive -LiteralPath Prose-Windows-Lab.zip -DestinationPath $test
+              foreach ($file in 'ProseWindows.exe','decoder/ProseDecoder.exe','decoder/onnxruntime.dll','decoder/sherpa-onnx.dll','decoder/sherpa-onnx-c-api.dll','decoder/Sources.txt') {
+                if ((Get-FileHash -LiteralPath (Join-Path $test $file)).Hash -ne (Get-FileHash -LiteralPath "windows/out/$file").Hash) { throw "Archive mismatch for $file" }
+              }
+              $program = Start-Process -FilePath (Join-Path $test 'ProseWindows.exe') -ArgumentList '--test' -WorkingDirectory $test -PassThru
+              if (!$program.WaitForExit(90000)) { $program.Kill(); throw 'Extracted app timed out.' }
+              if ($program.ExitCode -ne 0) { throw 'Extracted app failed native tests.' }
+              Write-Host 'PASS extracted native application, decoder files verified.'
+            }
           }
       - name: Stage for review only in an existing draft
         if: ${{ !cancelled() && hashFiles('Windows-Checks.zip') != '' }}
@@ -51,4 +66,4 @@ jobs:
           if [[ -s Prose-Windows.mp4 && -s Prose-Windows.json ]]; then
             gh release upload v0.6.0 Prose-Windows.mp4 Prose-Windows.json Prose-Windows-*.png --clobber
           fi
-          if [[ -s Prose-Windows-Lab.zip ]]; then gh release upload v0.6.0 Prose-Windows-Lab.zip --clobber; fi
+          if [[ -s Prose-Windows-Lab.zip && "${{ job.status }}" == success ]]; then gh release upload v0.6.0 Prose-Windows-Lab.zip --clobber; fi

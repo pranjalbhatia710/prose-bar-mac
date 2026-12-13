@@ -52,7 +52,8 @@ namespace ProseWindows
         [DataMember] public int referenceWords, wordEdits, swappedEdits, missingFinals, editFailures;
         [DataMember] public int slowerWords, slowerEdits, fasterWords, fasterEdits;
         [DataMember] public double wordErrorRate, swappedReferenceWordErrorRate;
-        [DataMember] public long p50Ms, p95Ms;
+        [DataMember] public long p50Ms, p95Ms, firstMs, warmP50Ms;
+        [DataMember] public int exactClips;
 
         internal void Summarize()
         {
@@ -73,6 +74,9 @@ namespace ProseWindows
             long[] times = rows.Select(row => row.finalMs).OrderBy(t => t).ToArray();
             p50Ms = (times[7] + times[8]) / 2;
             p95Ms = times[15]; // Nearest rank at n=16.
+            firstMs = rows[0].finalMs;
+            warmP50Ms = rows.Skip(1).Select(row => row.finalMs).OrderBy(t => t).ElementAt(7);
+            exactClips = rows.Count(row => row.state == "recognized" && row.wordEdits == 0);
         }
     }
 
@@ -82,17 +86,20 @@ namespace ProseWindows
         private const string Revision = "ccdbc4e8a8b09450eb5fa07e02b9004853fcebd5";
         [DataMember] public string revision = Revision;
         [DataMember] public string source = "Sanabria et al., EdAcc test subset, https://doi.org/10.7488/ds/7914. Selected and paired. CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/";
-        [DataMember] public string timing = "Whole WAV in memory to Review. Includes engine creation and process start, plus verification and extraction on first Whisper call. Excludes recording reads, installation, microphone and insertion. p95 nearest rank, all attempts.";
+        [DataMember] public string timing = "Whole WAV in memory to Review. Includes engine startup on first use. Parakeet stays loaded, Whisper starts a fresh process for each clip. Excludes recording reads, installation, microphone and insertion. p95 nearest rank over all attempts. Warm median excludes the first clip.";
         [DataMember] public string scoring = "Word edit distance, case and punctuation folded, internal apostrophes kept. Missing finals count as all deletions. Swapped control uses the other reference for that speaker.";
         [DataMember] public string status = "starting", failure = "", model = "", modelSha256 = "", runtimeSha256 = "";
-        [DataMember] public long setupMs = 0;
+        [DataMember] public long setupMs = 0, whisperSetupMs = 0, parakeetSetupMs = 0;
+        [DataMember] public string parakeetVersion = "", parakeetModelHash = "";
+        [DataMember] public int parakeetBetter = 0, parakeetEqual = 0, parakeetWorse = 0;
+        [DataMember] public string parakeetComparator = "";
         [DataMember] public string requiredEngine = "", controlStatus = "not-run";
         [DataMember] public bool requiredPassed = false;
         [DataMember] public int whisperBetter = 0, equal = 0, whisperWorse = 0;
         [DataMember] public List<Condition> engines = new List<Condition>();
         private readonly Stopwatch budget = Stopwatch.StartNew();
 
-        internal static int Run(bool includeWhisper)
+        internal static int Run(bool includeWhisper, bool includeParakeet)
         {
             string evidence = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "evidence");
             Directory.CreateDirectory(evidence);
@@ -104,7 +111,7 @@ namespace ProseWindows
                     Writer window = workspace.Open(0);
                     window.BeginInvoke((Action)delegate
                     {
-                        try { report.Perform(window, includeWhisper); }
+                        try { report.Perform(workspace, window, includeWhisper, includeParakeet); }
                         catch (Exception error) { report.failure = error.GetType().Name; }
                         finally { workspace.ExitThread(); }
                     });
@@ -164,9 +171,9 @@ namespace ProseWindows
             return wav;
         }
 
-        private void Perform(Writer window, bool includeWhisper)
+        private void Perform(Workspace workspace, Writer window, bool includeWhisper, bool includeParakeet)
         {
-            requiredEngine = includeWhisper ? "whisper" : "windows";
+            requiredEngine = includeParakeet ? "parakeet" : includeWhisper ? "whisper" : "windows";
             status = "fixture-validation";
             string input = Environment.GetEnvironmentVariable("PROSE_ACCENT_DIR");
             string temp = Environment.GetEnvironmentVariable("RUNNER_TEMP");
@@ -175,7 +182,8 @@ namespace ProseWindows
             try
             {
                 status = "windows-dictation";
-                engines.Add(Measure(window, set, input, null));
+                workspace.SetFixtureChoice(SpeechChoice.Windows);
+                engines.Add(Measure(window, set, input, null, workspace.ActiveSpeech));
                 Condition baseline = engines[0];
                 controlStatus = baseline.complete ? "complete" : "failed-control";
                 if (includeWhisper)
@@ -191,9 +199,12 @@ namespace ProseWindows
                             status = "setup / " + phase;
                             Application.DoEvents();
                         }, stop.Token);
-                    setupMs = setup.ElapsedMilliseconds;
+                    whisperSetupMs = setup.ElapsedMilliseconds;
+                    setupMs += whisperSetupMs;
                     status = "whisper-dictation";
-                    engines.Add(Measure(window, set, input, root));
+                    workspace.SetFixtureChoice(SpeechChoice.Whisper);
+                    engines.Add(Measure(window, set, input, root, workspace.ActiveSpeech));
+                    LocalModel.Release();
                     for (int i = 0; i < set.clips.Count; i++)
                     {
                         int difference = engines[1].rows[i].wordEdits - engines[0].rows[i].wordEdits;
@@ -202,9 +213,40 @@ namespace ProseWindows
                         else equal++;
                     }
                 }
-                if (includeWhisper)
+                if (includeParakeet)
                 {
-                    Condition candidate = engines[1];
+                    status = "parakeet-install";
+                    parakeetVersion = Parakeet.Version;
+                    parakeetModelHash = Parakeet.ModelHash;
+                    Stopwatch setup = Stopwatch.StartNew();
+                    using (CancellationTokenSource stop = new CancellationTokenSource(240000))
+                        Parakeet.EnsureInstalled(delegate(string phase)
+                        {
+                            status = "parakeet-setup";
+                            Application.DoEvents();
+                        }, stop.Token);
+                    parakeetSetupMs = setup.ElapsedMilliseconds;
+                    // Setup checks that its worker loads. Release it here to measure the
+                    // next launch as well as the subsequent warm calls in one report.
+                    Parakeet.Release();
+                    setupMs += parakeetSetupMs;
+                    status = "parakeet-dictation";
+                    Condition previous = engines.Last();
+                    parakeetComparator = previous.engine;
+                    workspace.SetFixtureChoice(SpeechChoice.Parakeet);
+                    Condition measured = Measure(window, set, input, null, workspace.ActiveSpeech);
+                    engines.Add(measured);
+                    for (int i = 0; i < set.clips.Count; i++)
+                    {
+                        int difference = measured.rows[i].wordEdits - previous.rows[i].wordEdits;
+                        if (difference < 0) parakeetBetter++;
+                        else if (difference > 0) parakeetWorse++;
+                        else parakeetEqual++;
+                    }
+                }
+                if (includeWhisper || includeParakeet)
+                {
+                    Condition candidate = engines.Last();
                     requiredPassed = candidate.complete && candidate.wordEdits < baseline.wordEdits &&
                         candidate.wordEdits < candidate.swappedEdits;
                 }
@@ -214,20 +256,21 @@ namespace ProseWindows
             }
             finally
             {
+                Parakeet.Release();
                 LocalModel.Release();
                 if (Directory.Exists(root)) Directory.Delete(root, true);
             }
         }
 
-        private Condition Measure(Writer window, FixtureSet set, string input, string modelFolder)
+        private Condition Measure(Writer window, FixtureSet set, string input, string modelFolder, SpeechChoice choice)
         {
-            Condition condition = new Condition { engine = modelFolder == null ? "windows" : "whisper" };
+            Condition condition = new Condition { engine = choice.ToString().ToLowerInvariant() };
 #if LOCAL_SPEECH
-            RecognizerInfo recognizer = Writer.SelectRecognizer();
-            if (modelFolder == null && (recognizer == null || recognizer.Culture.TwoLetterISOLanguageName != "en"))
+            RecognizerInfo recognizer = choice == SpeechChoice.Windows ? Writer.SelectRecognizer() : null;
+            if (choice == SpeechChoice.Windows && (recognizer == null || recognizer.Culture.TwoLetterISOLanguageName != "en"))
                 throw new InvalidOperationException("No English recognizer.");
 #else
-            if (modelFolder == null) throw new PlatformNotSupportedException("No local Windows recognizer.");
+            if (choice == SpeechChoice.Windows) throw new PlatformNotSupportedException("No local Windows recognizer.");
 #endif
             for (int i = 0; i < set.clips.Count; i++)
             {
@@ -235,11 +278,11 @@ namespace ProseWindows
                 Utterance clip = set.clips[i];
                 byte[] wave = ReadWave(input, clip);
                 ProbeTake take = new ProbeTake { reference = clip.reference };
-                DecoderStats stats = modelFolder == null ? null : new DecoderStats();
+                DecoderStats stats = choice == SpeechChoice.Whisper ? new DecoderStats() : null;
                 Stopwatch elapsed = Stopwatch.StartNew();
                 try
                 {
-                    if (modelFolder != null) MeasureWhisper(window, modelFolder, wave, take, stats);
+                    if (choice != SpeechChoice.Windows) MeasureLocal(window, modelFolder, wave, take, stats);
 #if LOCAL_SPEECH
                     else using (MemoryStream stream = new MemoryStream(wave, false))
                         SpeechProbe.MeasureTake(window, recognizer, stream, take);
@@ -267,7 +310,7 @@ namespace ProseWindows
             return condition;
         }
 
-        private static void MeasureWhisper(Writer window, string modelFolder, byte[] wave, ProbeTake take, DecoderStats stats)
+        private static void MeasureLocal(Writer window, string modelFolder, byte[] wave, ProbeTake take, DecoderStats stats)
         {
             const string original = "Replace this sentence.";
             window.Body.Text = original;
@@ -278,7 +321,7 @@ namespace ProseWindows
             Stopwatch clock = Stopwatch.StartNew();
             using (CancellationTokenSource stop = new CancellationTokenSource(45000))
             {
-                Task<string> job = Task.Run(() => LocalModel.Decode(modelFolder, wave, stop.Token, stats));
+                Task<string> job = Task.Run(() => window.DecodeRecording(wave, stop.Token, modelFolder, stats));
                 while (!job.IsCompleted)
                 {
                     Application.DoEvents();

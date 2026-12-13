@@ -20,15 +20,17 @@ namespace ProseWindows
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             if (args.Length == 1 && (args[0] == "--test" || args[0] == "--demo" ||
-                args[0] == "--accent" || args[0] == "--accent-whisper"))
+                args[0] == "--accent" || args[0] == "--accent-whisper" ||
+                args[0] == "--accent-parakeet" || args[0] == "--accent-all"))
             {
                 IsFixture = true;
                 FixtureInput filter = new FixtureInput();
                 Application.AddMessageFilter(filter);
                 try
                 {
-                    if (args[0] == "--accent" || args[0] == "--accent-whisper")
-                        return AccentBench.Run(args[0] == "--accent-whisper");
+                    if (args[0].StartsWith("--accent", StringComparison.Ordinal))
+                        return AccentBench.Run(args[0] == "--accent-whisper" || args[0] == "--accent-all",
+                            args[0] == "--accent-parakeet" || args[0] == "--accent-all");
                     return args[0] == "--test" ? WindowChecks.Run() : Demo.Run();
                 }
                 finally { Application.RemoveMessageFilter(filter); }
@@ -37,11 +39,13 @@ namespace ProseWindows
             {
                 workspace.Open(0);
                 try { Application.Run(workspace); }
-                finally { LocalModel.Release(); }
+                finally { Parakeet.Release(); LocalModel.Release(); }
             }
             return 0;
         }
     }
+
+    internal enum SpeechChoice { Windows, Whisper, Parakeet }
 
     // Each context owns an independent top-level window and its own in-memory draft.
     internal sealed class Workspace : ApplicationContext
@@ -49,20 +53,41 @@ namespace ProseWindows
         private readonly Dictionary<int, Writer> open = new Dictionary<int, Writer>();
 
         internal readonly bool Demonstrating;
-        internal bool UseWhisper { get; private set; }
+        internal SpeechChoice ActiveSpeech { get; private set; }
 
-        internal void SetChoice(bool whisper)
+        internal void SetChoice(SpeechChoice choice)
         {
-            LocalModel.Select(whisper);
-            if (!whisper) LocalModel.Release();
-            UseWhisper = whisper;
+            if (Program.IsFixture) throw new InvalidOperationException("Fixture selection must not be persisted.");
+            if (choice == SpeechChoice.Parakeet)
+            {
+                Parakeet.Choose(true);
+                LocalModel.Select(false);
+            }
+            else
+            {
+                LocalModel.Select(choice == SpeechChoice.Whisper);
+                Parakeet.Choose(false);
+            }
+            if (choice != SpeechChoice.Whisper) LocalModel.Release();
+            if (choice != SpeechChoice.Parakeet) Parakeet.Release();
+            ActiveSpeech = choice;
             foreach (Writer item in open.Values) item.SpeechChoiceChanged(true);
+        }
+
+        internal void SetFixtureChoice(SpeechChoice choice)
+        {
+            if (!Program.IsFixture) throw new InvalidOperationException("Not in fixture mode.");
+            ActiveSpeech = choice;
+            foreach (Writer item in open.Values) item.SpeechChoiceChanged(false);
         }
 
         internal Workspace(bool demonstrating = false)
         {
             Demonstrating = demonstrating;
-            UseWhisper = !Program.IsFixture && LocalModel.IsSelected();
+            if (Program.IsFixture) return;
+            if (Parakeet.Supported && Parakeet.Selected && Parakeet.IsInstalled)
+                ActiveSpeech = SpeechChoice.Parakeet;
+            else if (LocalModel.IsSelected()) ActiveSpeech = SpeechChoice.Whisper;
         }
 
         internal Writer Open(int kind)
@@ -291,7 +316,10 @@ namespace ProseWindows
             BottomLeft(Command("Copy draft   Ctrl+Alt+C", 233, 501, 221,
                 delegate { CopyText(Review.Text); }, false));
             BottomRight(Command("Release   Esc", 583, 501, 143, Release, false));
-            Status = BottomLeft(AddLabel("Set a target above, then review your draft. Closing this window clears it.",
+            string hint = workspace.ActiveSpeech == SpeechChoice.Windows && Parakeet.Supported && !Program.IsFixture ?
+                "F2 sets a target. F4 sets up Parakeet for offline speech. Closing clears this window." :
+                "Set a target above, then review your draft. Closing this window clears it.";
+            Status = BottomLeft(AddLabel(hint,
                 29, 550, 700, 43, 14, Muted, false));
             Status.Anchor |= AnchorStyles.Right;
             Status.AccessibleName = "Insertion status";

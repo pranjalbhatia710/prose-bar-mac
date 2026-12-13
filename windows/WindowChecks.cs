@@ -170,12 +170,11 @@ namespace ProseWindows
                 BitConverter.ToInt16(wave, 22) == 1 && BitConverter.ToInt16(wave, 34) == 16 &&
                 BitConverter.ToInt32(wave, 40) == samples.Length && wave[45] == 8,
                 "Capture | PCM bytes form a 16 kHz mono WAV entirely in memory");
-            byte[] longer = new byte[16 * 32000];
-            longer[1] = 8;
-            Check(LocalModel.AudioContext(wave) == 256 &&
-                LocalModel.AudioContext(WaveCapture.Pack(longer, 5 * 32000)) == 384 &&
-                LocalModel.AudioContext(WaveCapture.Pack(longer, longer.Length)) == 0,
-                "Capture | Short WAVs have two seconds of headroom. Longer takes keep full context.");
+            bool refused = false;
+            try { workspace.SetChoice(SpeechChoice.Parakeet); }
+            catch (InvalidOperationException) { refused = true; }
+            Check(refused && workspace.ActiveSpeech == SpeechChoice.Windows,
+                "Setup | Scripted mode cannot persist an engine choice");
             using (SpeechOptions setup = new SpeechOptions(workspace))
             {
                 setup.Show(message);
@@ -189,7 +188,13 @@ namespace ProseWindows
                 Result.images.Add("08-speech-setup.png");
                 setup.Close();
             }
-            Check(!workspace.UseWhisper, "Setup | Opening and closing the chooser leaves speech selection unchanged");
+            Check(workspace.ActiveSpeech == SpeechChoice.Windows,
+                "Setup | Opening and closing the chooser leaves speech selection unchanged");
+            workspace.SetFixtureChoice(SpeechChoice.Whisper);
+            Check(workspace.ActiveSpeech == SpeechChoice.Whisper, "Setup | Fixture selects Whisper in memory");
+            workspace.SetFixtureChoice(SpeechChoice.Parakeet);
+            Check(workspace.ActiveSpeech == SpeechChoice.Parakeet, "Setup | Fixture selects Parakeet in memory");
+            workspace.SetFixtureChoice(SpeechChoice.Windows);
         }
 
         private static void Exercise(Workspace workspace, Writer message)

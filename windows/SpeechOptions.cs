@@ -10,7 +10,7 @@ namespace ProseWindows
     internal sealed class SpeechOptions : Form
     {
         private readonly Workspace workspace;
-        private readonly Button desktop, whisper, close;
+        private readonly Button desktop, whisper, parakeet, close;
         private readonly Label status;
         private readonly ProgressBar progress;
         private CancellationTokenSource download;
@@ -27,34 +27,55 @@ namespace ProseWindows
             ShowInTaskbar = false;
             AutoScaleMode = AutoScaleMode.None;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(586, 446);
+            ClientSize = new Size(598, 548);
             Surface.Dock = DockStyle.Fill;
             Surface.BackColor = Color.FromArgb(248, 249, 253);
             Controls.Add(Surface);
-            LabelAt("Local speech", 28, 19, 528, 38, 25, true);
-            LabelAt("F8 starts a take. You review every transcript before inserting.", 29, 59, 532, 34, 15, false);
-            LabelAt("Windows speech", 29, 105, 330, 26, 17, true);
-            LabelAt("Uses an installed speech pack. Pause to finish a phrase.", 29, 134, 326, 50, 14, false);
-            desktop = Option(workspace.UseWhisper ? "Use Windows" : "Selected", 372, 113, 184, false, ChooseDesktop);
-            desktop.Enabled = workspace.UseWhisper;
-#if !LOCAL_SPEECH
-            desktop.Text = workspace.UseWhisper ? "Use typing only" : "Typing only";
-#endif
-            LabelAt("Whisper Small  ·  English", 29, 193, 335, 29, 17, true);
-            LabelAt("Press F8 again to finish. Uses your CPU on x64 Windows. No account or key.", 29, 226, 327, 55, 14, false);
-            bool installed = !Program.IsFixture && LocalModel.HasFiles(LocalModel.Folder);
-            whisper = Option(installed ? "Verify and use" : "Download and use", 372, 207, 184, true, Install);
+            LabelAt("Local speech", 28, 19, 544, 38, 25, true);
+            LabelAt("Choose one engine for all three windows. F8 starts a take.", 29, 59, 542, 31, 15, false);
+
+            LabelAt("Parakeet · recommended", 29, 103, 336, 27, 17, true);
+            LabelAt("671 MB download for x64 Windows. Press F8 again to finish. Stays ready until you switch engines or quit.",
+                29, 134, 337, 61, 14, false);
+            bool haveParakeet = !Program.IsFixture && Parakeet.IsInstalled;
+            parakeet = Option(haveParakeet ? "Verify and use" : "Download and use", 385, 120, 184, true,
+                delegate { Install(SpeechChoice.Parakeet); });
+            parakeet.Enabled = Parakeet.Supported;
+            if (!parakeet.Enabled) parakeet.Text = "Unavailable";
+
+            LabelAt("Whisper Small · English", 29, 204, 336, 27, 17, true);
+            LabelAt("198 MB download for x64 Windows. Press F8 again to finish. Loads the model for each take.",
+                29, 235, 337, 61, 14, false);
+            bool haveWhisper = !Program.IsFixture && LocalModel.HasFiles(LocalModel.Folder);
+            whisper = Option(haveWhisper ? "Verify and use" : "Download and use", 385, 221, 184, false,
+                delegate { Install(SpeechChoice.Whisper); });
             whisper.Enabled = LocalModel.Supported;
-            LabelAt("Setup downloads up to 198 MB from GitHub and Hugging Face and checks both files. Your audio stays on this PC.",
-                29, 283, 530, 57, 14, false);
+            if (!whisper.Enabled) whisper.Text = "Unavailable";
+
+            LabelAt("Windows speech", 29, 303, 336, 27, 17, true);
+#if LOCAL_SPEECH
+            LabelAt("Uses an installed speech pack. Pause to finish a phrase. No additional download from Prose.",
+                29, 334, 337, 56, 14, false);
+            desktop = Option(workspace.ActiveSpeech == SpeechChoice.Windows ? "Selected" : "Use Windows",
+                385, 320, 184, false, ChooseDesktop);
+#else
+            LabelAt("This build has no Windows speech runtime. You can still type and paste in Review.",
+                29, 334, 337, 56, 14, false);
+            desktop = Option("Use typing only", 385, 320, 184, false, ChooseDesktop);
+#endif
+            desktop.Enabled = workspace.ActiveSpeech != SpeechChoice.Windows;
+            LabelAt("Setup checks files from Hugging Face and GitHub. Your audio stays on this PC. The microphone stays off during setup.",
+                29, 395, 539, 55, 14, false);
             progress = new ProgressBar();
-            progress.SetBounds(31, 345, 523, 7);
+            progress.SetBounds(31, 452, 535, 7);
             progress.Style = ProgressBarStyle.Marquee;
             progress.Visible = false;
             Surface.Controls.Add(progress);
-            status = LabelAt(LocalModel.Supported ? "No microphone access during setup." :
-                "Whisper requires x64 Windows.", 29, 365, 376, 63, 14, false);
-            close = Option("Close", 426, 375, 130, false, Close);
+            string current = workspace.ActiveSpeech == SpeechChoice.Parakeet ? "Parakeet" :
+                workspace.ActiveSpeech == SpeechChoice.Whisper ? "Whisper" : "Windows mode";
+            status = LabelAt(Parakeet.Supported ? current + " is selected." :
+                "Parakeet needs the packaged x64 decoder folder.", 29, 472, 386, 66, 14, false);
+            close = Option("Close", 438, 477, 130, false, Close);
             Shown += delegate { close.Focus(); };
             FormClosing += delegate(object sender, FormClosingEventArgs e)
             {
@@ -100,20 +121,22 @@ namespace ProseWindows
             if (Program.IsFixture) return;
             try
             {
-                workspace.SetChoice(false);
+                workspace.SetChoice(SpeechChoice.Windows);
                 Close();
             }
             catch (Exception) { status.Text = "Could not save your selection. Check local folder access."; }
         }
 
-        private async void Install()
+        private async void Install(SpeechChoice choice)
         {
-            if (Program.IsFixture || download != null || !LocalModel.Supported) return;
-            desktop.Enabled = whisper.Enabled = false;
+            bool useParakeet = choice == SpeechChoice.Parakeet;
+            if (Program.IsFixture || download != null ||
+                !(useParakeet ? Parakeet.Supported : LocalModel.Supported)) return;
+            desktop.Enabled = whisper.Enabled = parakeet.Enabled = false;
             close.Text = "Cancel";
             progress.Visible = true;
             bool ready = false;
-            using (CancellationTokenSource operation = new CancellationTokenSource(180000))
+            using (CancellationTokenSource operation = new CancellationTokenSource(360000))
             {
                 download = operation;
                 IProgress<string> updates = new Progress<string>(delegate(string note)
@@ -122,9 +145,13 @@ namespace ProseWindows
                 });
                 try
                 {
-                    await Task.Run(() => LocalModel.EnsureInstalled(LocalModel.Folder, updates.Report, operation.Token));
+                    await Task.Run(delegate
+                    {
+                        if (useParakeet) Parakeet.EnsureInstalled(updates.Report, operation.Token);
+                        else LocalModel.EnsureInstalled(LocalModel.Folder, updates.Report, operation.Token);
+                    });
                     operation.Token.ThrowIfCancellationRequested();
-                    workspace.SetChoice(true);
+                    workspace.SetChoice(choice);
                     ready = true;
                 }
                 catch (Exception error)
@@ -135,8 +162,11 @@ namespace ProseWindows
                 }
                 finally
                 {
+                    if (!ready && useParakeet && workspace.ActiveSpeech != SpeechChoice.Parakeet)
+                        Parakeet.Release();
                     download = null;
-                    desktop.Enabled = workspace.UseWhisper;
+                    desktop.Enabled = workspace.ActiveSpeech != SpeechChoice.Windows;
+                    parakeet.Enabled = Parakeet.Supported;
                     whisper.Enabled = LocalModel.Supported;
                     progress.Visible = false;
                     close.Text = "Close";
@@ -163,7 +193,7 @@ namespace ProseWindows
 
         private void ConfigureSpeech()
         {
-            captureLimit.Tick += delegate { EndWhisper(); };
+            captureLimit.Tick += delegate { EndLocalRecording(); };
             FormClosed += delegate { captureLimit.Dispose(); };
             SpeechChoiceChanged(false);
         }
@@ -171,16 +201,19 @@ namespace ProseWindows
         internal void SpeechChoiceChanged(bool announce)
         {
             if (workspace.Demonstrating) return;
-            speechLabel.Text = workspace.UseWhisper ? "WINDOWS     /     WHISPER SMALL.EN" : "WINDOWS     /     LOCAL";
+            speechLabel.Text = workspace.ActiveSpeech == SpeechChoice.Parakeet ? "WINDOWS     /     PARAKEET" :
+                workspace.ActiveSpeech == SpeechChoice.Whisper ? "WINDOWS     /     WHISPER SMALL.EN" :
+                "WINDOWS     /     LOCAL";
 #if LOCAL_SPEECH
             microphone.Enabled = true;
 #else
-            microphone.Enabled = workspace.UseWhisper;
+            microphone.Enabled = workspace.ActiveSpeech != SpeechChoice.Windows;
 #endif
             microphone.Text = microphone.Enabled ? "Dictate   F8" : "Type only";
             if (announce)
-                Say(workspace.UseWhisper ? "Whisper is ready. Press F8 to start and again to finish." :
-                    "Windows mode selected. You can type a draft at any time.", false);
+                Say(workspace.ActiveSpeech == SpeechChoice.Windows ?
+                    "Windows mode selected. You can type a draft at any time." :
+                    workspace.ActiveSpeech + " is ready. Press F8 to start and again to finish.", false);
         }
 
         private void OpenSpeechOptions()
@@ -193,12 +226,14 @@ namespace ProseWindows
         private void ToggleSpeech()
         {
             if (Program.IsFixture) return;
-            if (!workspace.UseWhisper) { ToggleWindowsSpeech(); return; }
-            if (capture != null) { EndWhisper(); return; }
+            if (workspace.ActiveSpeech == SpeechChoice.Windows) { ToggleWindowsSpeech(); return; }
+            if (capture != null) { EndLocalRecording(); return; }
             if (decoding != null) { Say("Transcribing on this PC. Esc cancels.", false); return; }
-            if (!LocalModel.HasFiles(LocalModel.Folder))
+            bool installed = workspace.ActiveSpeech == SpeechChoice.Parakeet ?
+                Parakeet.IsInstalled : LocalModel.HasFiles(LocalModel.Folder);
+            if (!installed)
             {
-                Say("Whisper files are missing. Press F4 to repair setup or use Windows speech.", true);
+                Say("Speech files are missing. Press F4 to repair setup or choose another engine.", true);
                 return;
             }
             if (Body.Focused || Heading.Focused) Pin();
@@ -221,7 +256,7 @@ namespace ProseWindows
         private void StopSpeech(bool cancel)
         {
             if (capture == null && decoding == null) { StopWindowsSpeech(cancel); return; }
-            if (!cancel) { EndWhisper(); return; }
+            if (!cancel) { EndLocalRecording(); return; }
             captureLimit.Stop();
             if (capture != null) { capture.Dispose(); capture = null; }
             if (decoding != null)
@@ -235,7 +270,17 @@ namespace ProseWindows
             Say("Take canceled. Your draft is unchanged.", false);
         }
 
-        private async void EndWhisper()
+        // Both the user-facing take and the fixed benchmark use this dispatch.
+        internal string DecodeRecording(byte[] wave, CancellationToken stop, string folder, DecoderStats stats)
+        {
+            SpeechChoice choice = workspace.ActiveSpeech;
+            if (choice == SpeechChoice.Parakeet) return Parakeet.Decode(wave, stop);
+            if (choice == SpeechChoice.Whisper)
+                return LocalModel.Decode(folder ?? LocalModel.Folder, wave, stop, stats);
+            throw new InvalidOperationException("Expected a local model.");
+        }
+
+        private async void EndLocalRecording()
         {
             if (capture == null) return;
             captureLimit.Stop();
@@ -257,12 +302,12 @@ namespace ProseWindows
             {
                 decoding = operation;
                 RefreshInsert();
-                Say("Transcribing with Whisper on this PC. Esc cancels.", false);
+                Say("Transcribing with " + workspace.ActiveSpeech + " on this PC. Esc cancels.", false);
                 try
                 {
                     string words = await Task.Run(delegate
                     {
-                        try { return LocalModel.Decode(LocalModel.Folder, wave, operation.Token); }
+                        try { return DecodeRecording(wave, operation.Token, null, null); }
                         finally { Array.Clear(wave, 0, wave.Length); }
                     });
                     if (decoding == operation && !IsDisposed && !operation.IsCancellationRequested)
@@ -271,8 +316,8 @@ namespace ProseWindows
                 catch (Exception error)
                 {
                     if (decoding == operation && !IsDisposed)
-                        Say(error is InvalidDataException ? "Whisper verification failed. Press F4 to repair the files." :
-                            "Could not finish locally. Press F4 to choose Windows speech or type a draft.", true);
+                        Say(error is InvalidDataException ? "Speech verification failed. Press F4 to repair the files." :
+                            "Could not finish locally. Press F4 to choose another engine or type a draft.", true);
                 }
                 finally
                 {

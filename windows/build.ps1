@@ -1,6 +1,8 @@
 [CmdletBinding()]
-param([switch] $Test, [switch] $Demo, [switch] $Accent, [switch] $InstallWhisper)
-if ($InstallWhisper -and !$Accent) { throw 'Use -InstallWhisper with -Accent only for the disposable runner benchmark.' }
+param([switch] $Test, [switch] $Demo, [switch] $Accent, [switch] $InstallWhisper, [switch] $InstallParakeet)
+if (($InstallWhisper -or $InstallParakeet) -and !$Accent) {
+    throw 'Model setup flags require -Accent on a disposable hosted Windows runner.'
+}
 $ErrorActionPreference = 'Stop'
 $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 if (!(Test-Path "$framework\csc.exe")) {
@@ -30,7 +32,19 @@ if ($speechAssembly) {
 }
 $sources = @("$PSScriptRoot\ProseWindows.cs", "$PSScriptRoot\WindowChecks.cs",
              "$PSScriptRoot\Demo.cs", "$PSScriptRoot\SpeechProbe.cs", "$PSScriptRoot\AccentBench.cs",
-             "$PSScriptRoot\LocalModel.cs", "$PSScriptRoot\WaveCapture.cs", "$PSScriptRoot\SpeechOptions.cs")
+             "$PSScriptRoot\LocalModel.cs", "$PSScriptRoot\WaveCapture.cs", "$PSScriptRoot\SpeechOptions.cs",
+             "$PSScriptRoot\Parakeet.cs")
+if ($InstallParakeet) {
+    if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
+        throw 'Packaging requires the disposable hosted Windows runner.'
+    }
+    $packageScript = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\benchmarks\win-local\check.py'))
+    $decoderDir = [IO.Path]::GetFullPath((Join-Path $outDir 'decoder'))
+    & python $packageScript --package $decoderDir
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath "$decoderDir\ProseDecoder.exe")) {
+        throw 'The x64 Parakeet worker could not be packaged.'
+    }
+}
 & "$framework\csc.exe" /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /warn:4 /warnaserror+ @refs "/out:$exe" @sources
 if ($LASTEXITCODE -ne 0) { throw 'The Windows companion did not compile.' }
 Copy-Item -LiteralPath "$PSScriptRoot\README.md" -Destination $outDir -Force
@@ -77,7 +91,10 @@ if ($Accent) {
     }
     $scores = Join-Path $outDir 'evidence\accents.json'
     if (Test-Path -LiteralPath $scores) { Remove-Item -LiteralPath $scores -Force }
-    $mode = if ($InstallWhisper) { '--accent-whisper' } else { '--accent' }
+    $mode = if ($InstallWhisper -and $InstallParakeet) { '--accent-all' }
+            elseif ($InstallParakeet) { '--accent-parakeet' }
+            elseif ($InstallWhisper) { '--accent-whisper' }
+            else { '--accent' }
     $process = Start-Process -FilePath $exe -WorkingDirectory $outDir -ArgumentList $mode -PassThru
     if (!$process.WaitForExit(690000)) {
         $process.Kill()
@@ -94,24 +111,41 @@ if ($Accent) {
     if ($process.ExitCode -ne 0 -or !$pairs.requiredPassed) {
         throw "Accent status $($pairs.status). $($pairs.failure) See evidence/accents.json."
     }
-    if ($InstallWhisper) {
+    if ($InstallWhisper -or $InstallParakeet) {
+        $name = if ($InstallParakeet) { 'parakeet' } else { 'whisper' }
         $baseline = $pairs.engines[0]
-        $candidate = $pairs.engines[1]
-        if ($pairs.requiredEngine -ne 'whisper' -or $baseline.engine -ne 'windows' -or $candidate.engine -ne 'whisper' -or
+        $candidate = $pairs.engines[-1]
+        if ($pairs.requiredEngine -ne $name -or $baseline.engine -ne 'windows' -or $candidate.engine -ne $name -or
             !$candidate.complete -or $candidate.rows.Count -ne 16 -or $baseline.rows.Count -ne 16 -or
             $candidate.referenceWords -ne 167 -or $baseline.referenceWords -ne 167 -or
             $candidate.wordEdits -ge $baseline.wordEdits -or $candidate.wordEdits -ge $candidate.swappedEdits) {
-            throw 'Whisper must have complete, paired results and beat both Windows and swapped references.'
+            throw "The required $name engine must have complete, paired results and beat both Windows and swapped references."
         }
-        for ($index = 0; $index -lt 16; $index++) {
-            $row = $candidate.rows[$index]
-            $other = $baseline.rows[$index]
-            if ($row.id -ne $other.id -or $row.referenceWords -ne $other.referenceWords -or
-                $row.state -ne 'recognized' -or !$row.insertVerified -or !$row.undoVerified -or
-                $row.decoder.exitCode -ne 0 -or $row.decoder.diagnostic -ne 'received') {
-                throw "Whisper failed pairing, recognition, insertion or undo at clip $index."
+        if ($InstallWhisper -and $InstallParakeet -and ($pairs.engines.Count -ne 3 -or $pairs.engines[1].engine -ne 'whisper')) {
+            throw 'The three-engine comparison is incomplete.'
+        }
+        foreach ($engine in $pairs.engines) {
+            if ($engine.rows.Count -ne 16 -or $engine.referenceWords -ne 167) { throw 'Incomplete paired rows.' }
+            for ($index = 0; $index -lt 16; $index++) {
+                $row = $engine.rows[$index]
+                $other = $baseline.rows[$index]
+                if ($row.id -ne $other.id -or $row.referenceWords -ne $other.referenceWords -or
+                    $row.pace -ne $other.pace -or $row.seconds -ne $other.seconds) {
+                    throw "Fixture alignment failed for $($engine.engine) at clip $index."
+                }
+                if ($row.state -ne 'recognized' -and $row.wordEdits -ne $row.referenceWords) {
+                    throw 'A missing final must cost every reference word.'
+                }
+                if ($engine.engine -eq $name -and
+                    ($row.state -ne 'recognized' -or !$row.insertVerified -or !$row.undoVerified)) {
+                    throw "$name failed recognition, insertion or undo at clip $index."
+                }
+                if ($engine.engine -eq 'whisper' -and $row.state -eq 'recognized' -and
+                    ($row.decoder.exitCode -ne 0 -or $row.decoder.diagnostic -ne 'received' -or $row.decoder.audioContext -ne 0)) {
+                    throw "Whisper decoder check failed at clip $index."
+                }
             }
         }
-        Write-Host "Whisper passed. Windows control status $($pairs.controlStatus)."
+        Write-Host "Required engine $name passed. Windows control status $($pairs.controlStatus)."
     }
 }
