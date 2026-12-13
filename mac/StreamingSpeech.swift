@@ -107,6 +107,7 @@ import Foundation
     private var observer: NSObjectProtocol?
     private var work: Task<Void,Never>?
     private var decoder: StreamingEouAsrManager?
+    private var checksCompleteTake = false
     private var stopping = false
     private var started = false
     private var closed = false
@@ -202,6 +203,7 @@ import Foundation
                     return
                 }
                 decoder = engine
+                checksCompleteTake = pair.finalPass != nil
                 await engine.reset()
                 guard !closed, !stopping, !Task.isCancelled else { return }
                 // Keep the menu-bar process responsive only for this short
@@ -230,12 +232,16 @@ import Foundation
                         let mono = try converter.resampleBuffer(pcm)
                         guard take.count + mono.count <= 16_000 * 57 else { throw Failure.buffer }
                         take.append(contentsOf:mono)
+                        // After Stop only the full-take decoder supplies the final.
+                        // Drain every queued sample into it, without making that
+                        // result wait behind preview frames nobody will see.
+                        if stopping { continue }
                     }
                     _ = try await engine.process(audioBuffer:pcm)
                     if await engine.eouDetected { try await engine.rearm(keepTranscript:true) }
                     let text = await engine.getPartialTranscript().trimmingCharacters(in:.whitespacesAndNewlines)
                     guard !closed else { return }
-                    if !text.isEmpty && text != last {
+                    if !(stopping && checksCompleteTake) && !text.isEmpty && text != last {
                         last = text
                         partial(text)
                     }
@@ -300,8 +306,11 @@ import Foundation
             return
         }
         closeInput()
+        // A CPU-only Mac can need more than four seconds to check a take.
+        // This is only a watchdog. Deliver on completion, never on a timer.
+        let deadline = checksCompleteTake ? 8 : 4
         timeout = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for:.seconds(4)) } catch { return }
+            do { try await Task.sleep(for:.seconds(deadline)) } catch { return }
             guard let self, !closed else { return }
             complete(last,"Only a partial transcript arrived. Check the last words.")
         }

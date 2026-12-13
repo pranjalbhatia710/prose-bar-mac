@@ -283,7 +283,7 @@ import SwiftUI
                 .font(.callout)
             HStack {
                 Image(systemName:wizard.selected ? "checkmark.circle.fill" : "keyboard")
-                Text(wizard.selected ? "Prose Bar selected" : "Optional direct insertion").bold()
+                Text(wizard.selected ? "Prose Bar is on" : "Direct typing").bold()
                 Spacer()
                 if !wizard.selected {
                     Button(wizard.canSelect ? "Select" : wizard.requested ? "Requested" : "Enable & select…") {
@@ -295,7 +295,7 @@ import SwiftUI
             }
             Text(wizard.selected ?
                 "Dictate at an empty caret in compatible apps. If focus moves before insertion, Prose copies your draft. Paste it with ⌘V." :
-                "Without the Prose keyboard, use ⌘V to paste in other apps. Enabling it allows access to the active field. Prose ignores ordinary typing. You can switch back from the input menu.")
+                "The Prose keyboard is optional. It can access the active field and ignores ordinary typing. Switch back in the input menu, or leave it off and paste with ⌘V.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             Text("Finishing setup turns off automatic API edits. Prose never presses Send.")
                 .font(.caption).foregroundStyle(.secondary)

@@ -86,6 +86,47 @@ def font(win, size, bold=False):
     raise RuntimeError("No local UI font")
 
 
+def audit_suggestions(src, frames):
+    """Check the exact native pixels of both complete single-line previews.
+
+    The editor is fixed at 650 x 364 points for this one fixture. The draft
+    initially occupies two lines. Never let any part of line two survive
+    behind the replacement. Leave a separate strip for the moving signature.
+    """
+    results = {}
+    for scene in ("messages", "email"):
+        group = [entry for entry in frames if entry["scene"] == scene]
+        if len(group) < 3:
+            raise ValueError(f"{scene} did not animate")
+        sentences, signatures = set(), set()
+        for entry in group:
+            file = src / entry["file"]
+            if file.parent != src or file.suffix != ".png":
+                raise ValueError("Unknown review image")
+            with Image.open(file) as frame:
+                scale = frame.width / 650
+                if frame.height != round(364 * scale):
+                    raise ValueError("Re-measure the native review fixture")
+                def strip(top, bottom):
+                    box = tuple(round(p * scale) for p in (28, top, 612, bottom))
+                    return frame.crop(box).convert("RGB")
+                sentence = strip(162,191)
+                if max(ImageStat.Stat(sentence).stddev) < 12:
+                    raise ValueError("Empty suggestion")
+                sentences.add(hashlib.sha256(sentence.tobytes()).hexdigest())
+                signatures.add(hashlib.sha256(strip(192,219).tobytes()).digest())
+                if max(ImageStat.Stat(strip(222,263)).stddev) > 3:
+                    raise ValueError("Unwanted words under the preview")
+        results[scene] = dict(captures=len(group), textVariants=len(sentences),
+                              signatureVariants=len(signatures), digest=next(iter(sentences)))
+        print("Whole sentence check", scene, results[scene])
+        if len(sentences) != 1 or len(signatures) < 3:
+            raise ValueError("Only the signature should move during review")
+    if results["messages"]["digest"] == results["email"]["digest"]:
+        raise ValueError("Styles look identical")
+    return results
+
+
 def render(src, target):
     meta = json.loads((src / "frames.json").read_text(encoding="utf-8-sig"))
     frames = meta["frames"]
@@ -94,6 +135,7 @@ def render(src, target):
     if any(b["ms"] < a["ms"] for a, b in zip(frames, frames[1:])):
         raise ValueError("Capture clock reversed")
     win = os.environ["RUNNER_OS"] == "Windows"
+    audit = audit_suggestions(src,frames) if src.name == "styles" else None
     reading = src.name == "reading"
     width, height = (1200, 1024) if win else (1440, 944)
     if src.name == "quick":
@@ -204,6 +246,8 @@ def render(src, target):
     record = dict(commit=os.environ["GITHUB_SHA"], source=meta["source"], durationMs=meta["elapsedMs"],
                   captured=len(frames), distinct=len(unique), fps=fps, outputFrames=total, scenes=scenes,
                   nativeSizes=sorted(sizes), sha256=hashlib.sha256(target.read_bytes()).hexdigest())
+    if audit:
+        record["wholeSentences"] = audit
     if reading:
         import array
         sound = subprocess.check_output([ff,"-v","error","-i",str(target),"-map","0:a:0",

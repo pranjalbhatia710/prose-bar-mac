@@ -255,7 +255,7 @@ struct InkPreview {
     // 620 ms, independent of scroll length or the number of changed words.
     var sweepSeconds:Double { min(0.62,0.36 + 0.058*Double(lines)) }
     var textHeight: CGFloat { CGFloat(lines)*23 + 4 }
-    var height: CGFloat { textHeight + 66 }
+    var height: CGFloat { textHeight + 86 }
 
     init(version:UInt64, before:String, after:String, anchor:NSRect?) {
         self.version = version
@@ -280,31 +280,47 @@ struct InkPreview {
         return NSRect(x:max(screen.minX+5,min(screen.maxX-w-5,x.rounded())),
                       y:max(screen.minY+5,min(screen.maxY-h-5,y.rounded())),width:w,height:h)
     }
-    static func progress(_ lane:Int, time:Double) -> Double {
-        easeInk((time - (0.21+Double(lane)*0.055))/0.425)
-    }
 }
 
-// Simultaneous passes reveal only a complete, checked suggestion. On a short
-// line the slashes run as a group. A long page gets three parallel bands.
-struct InkSweepMask: Shape {
+// A separate baseline for the mark. Never splice differently wrapped strings,
+// crossfade letters, or drag the mark across a word the writer is checking.
+struct InkSignature: View {
     let phase: Double
-    let incoming: Bool
-    let lanes: Int
-    static func bands(_ height:CGFloat) -> Int {
-        min(3,max(1,Int((height/26).rounded())))
-    }
-    func path(in bounds:CGRect) -> Path {
-        var path = Path()
-        let lanes = self.lanes > 0 ? self.lanes : Self.bands(bounds.height)
-        let h = bounds.height/CGFloat(lanes)
-        for i in 0..<lanes {
-            let lane = lanes == 1 ? 1 : (lanes == 2 ? i*2 : i)
-            let end = bounds.width*InkPreview.progress(lane,time:phase)
-            path.addRect(CGRect(x:incoming ? 0 : end,y:h*CGFloat(i),
-                                width:incoming ? end : bounds.width-end,height:h))
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let tint = inkTint(scheme)
+        Canvas { g, size in
+            let amount = min(1,max(0,phase))
+            let fade = easeInk(amount/0.10) * (1-easeInk((amount-0.82)/0.18))
+            guard fade > 0 else { return }
+            let opening = sin(.pi*easeInk(amount))
+            let width = max(1,size.width-22)
+            let progress = easeInk((amount-0.04)/0.85)
+            // The strokes separate as a group, then gather back into the mark.
+            // Their order is invariant, even in a very narrow window.
+            for i in -1...1 {
+                let k = Double(i)
+                let offset = 5.1 + min(0.054*width,28)*opening
+                let x = 11 + width*progress + k*offset
+                let y = size.height/2 - k*(0.8+2.3*opening)
+                let length = 15.5-4*abs(k)
+                let ink = tint.opacity(fade * (i == 0 ? 1 : 0.84))
+                let tip = CGPoint(x:x-0.1575*length,y:y+length/2)
+                let tail = CGPoint(x:max(0,tip.x-(i == -1 ? 48 : 14)*opening),y:tip.y)
+                if tip.x-tail.x > 0.5 {
+                    var path = Path()
+                    path.move(to:tail)
+                    path.addLine(to:tip)
+                    g.stroke(path,with:.linearGradient(
+                        Gradient(colors:[.clear,ink.opacity(0.5)]),startPoint:tail,endPoint:tip),
+                        style:StrokeStyle(lineWidth:1.1,lineCap:.round))
+                }
+                inkStroke(&g,x,y,length,ink,1.1*opening)
+            }
         }
-        return path
+        .frame(height:20).clipped()
+        .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
@@ -312,7 +328,6 @@ struct InkReview: View {
     @ObservedObject var model: BarState
     let item: InkPreview
     @Environment(\.accessibilityReduceMotion) private var still
-    @Environment(\.colorScheme) private var scheme
     @State private var start = ProcessInfo.processInfo.systemUptime
     @State private var finished = false
 
@@ -325,61 +340,21 @@ struct InkReview: View {
         }
         .frame(height:item.textHeight)
     }
-    private func paint(_ g: inout GraphicsContext, _ size: CGSize, _ phase: Double, _ tint: Color) {
-        let w = size.width-28
-        let h = item.textHeight
-        for i in 0..<3 {
-            let k = Double(i-1)
-            let entry = 0.21 + Double(i)*0.055
-            let departure = entry + 0.425
-            let spread = easeInk(phase/entry)
-            let returnHome = easeInk((phase-departure)/(1-departure))
-            let fly = InkPreview.progress(i,time:phase)
-            let origin = min(w-12, CGFloat(item.before.utf8.prefix(48).count)*7.4+13)
-            let dockX = 24 + k*4.8
-            let dockY = size.height-26
-            let tip = 14+w*fly
-            let y = 10+h/2 + k*(item.lines==1 ? 1.2 : h/3)
-            let travel = origin+(tip-origin)*spread
-            let baseline = 10+h-12+(y-(10+h-12))*spread
-            let x = travel + (dockX-travel)*returnHome
-            let cy = baseline+(dockY-baseline)*returnHome
-            let lift = sin(.pi*returnHome)*(4+3*Double(i))
-            if fly>0 && fly<1 {
-                var trail = Path()
-                trail.move(to:CGPoint(x:max(14,x-36),y:cy+10))
-                trail.addLine(to:CGPoint(x:x,y:cy+10))
-                g.stroke(trail,with:.color(tint.opacity(0.33)),lineWidth:1.2)
-            }
-            let span = i == 1 ? 16.0 : 12.0
-            inkStroke(&g,x+4.8*k*(1-spread),cy+lift,span+(21-span)*spread*(1-returnHome),
-                      tint.opacity(i == 1 ? 1 : 0.85))
-        }
-    }
-
     var body: some View {
         InkTimeline(paused:still || finished) { instant in
             let elapsed = instant-start
             let t = still || finished ? 1 : min(1,max(0,elapsed/item.sweepSeconds))
-            let lanes = min(item.lines,3)
-            let tint = inkTint(scheme)
             VStack(spacing:0) {
-                ZStack(alignment:.topLeading) {
-                    if t < 1 {
-                        draft(item.before)
-                            .mask(InkSweepMask(phase:t,incoming:false,lanes:lanes))
-                            .accessibilityHidden(true).allowsHitTesting(false)
-                    }
-                    draft(item.after)
-                        .mask(InkSweepMask(phase:t,incoming:true,lanes:lanes))
-                        .accessibilityLabel("Suggested edit")
-                }
-                .padding(.top,10)
+                draft(item.after)
+                    .accessibilityLabel("Suggested edit")
+                    .accessibilityValue(item.after)
+                    .padding(.top,10)
+                InkSignature(phase:t)
                 Spacer(minLength:0)
                 Divider()
                 HStack(spacing:11) {
                     Button("Compare") { model.openReview(item) }
-                        .padding(.leading,25).help("See both versions and edit your draft")
+                        .help("See both versions and edit your draft")
                     Spacer(minLength:3)
                     Button("Keep original") { model.openReview(item, keepWords:true) }
                         .help("Return to review with your original words")
@@ -402,10 +377,6 @@ struct InkReview: View {
             .frame(width:InkPreview.width,height:item.height)
             .background(Color(nsColor:.textBackgroundColor),in:RoundedRectangle(cornerRadius:14))
             .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(.primary.opacity(0.11)))
-            .overlay {
-                Canvas { g, size in paint(&g,size,t,tint) }
-                    .allowsHitTesting(false).accessibilityHidden(true)
-            }
             .background {
                 if t >= 1 {
                     Color.clear.onAppear { model.previewRevealed(item) }
