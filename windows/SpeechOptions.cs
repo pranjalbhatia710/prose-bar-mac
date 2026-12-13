@@ -54,7 +54,7 @@ namespace ProseWindows
     internal sealed class SpeechOptions : Form
     {
         private readonly Workspace workspace;
-        private readonly Button desktop, whisper, parakeet, close;
+        private readonly Button desktop, whisper, parakeet, close, shortcut;
         private readonly Label status;
         private readonly ProgressBar progress;
         private CancellationTokenSource download;
@@ -65,17 +65,17 @@ namespace ProseWindows
         internal SpeechOptions(Workspace owner)
         {
             workspace = owner;
-            Text = "Prose  /  Local speech";
+            Text = "Prose  /  Speech and shortcut";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MinimizeBox = MaximizeBox = false;
             ShowInTaskbar = false;
             AutoScaleMode = AutoScaleMode.None;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(598, 548);
+            ClientSize = new Size(598, 634);
             Surface.Dock = DockStyle.Fill;
             Surface.BackColor = Color.FromArgb(248, 249, 253);
             Controls.Add(Surface);
-            LabelAt("Local speech", 28, 19, 544, 38, 25, true);
+            LabelAt("Speech and shortcut", 28, 19, 544, 38, 25, true);
             LabelAt("Choose one engine for all three windows. F8 starts a take.", 29, 59, 542, 31, 15, false);
 
             LabelAt("Parakeet · recommended", 29, 103, 336, 27, 17, true);
@@ -108,18 +108,23 @@ namespace ProseWindows
             desktop = Option("Use typing only", 385, 320, 184, false, ChooseDesktop);
 #endif
             desktop.Enabled = workspace.ActiveSpeech != SpeechChoice.Windows;
+            LabelAt("Quick Review  ·  Ctrl+Alt+Space", 29, 395, 353, 27, 17, true);
+            LabelAt("Open from another app while Prose is running. Copy after review and paste yourself.",
+                29, 425, 344, 58, 14, false);
+            shortcut = Option(workspace.QuickEnabled ? "Turn shortcut off" : "Enable this session",
+                385, 409, 184, false, ToggleShortcut);
             LabelAt("Setup checks files from Hugging Face and GitHub. Your audio stays on this PC. The microphone stays off during setup.",
-                29, 395, 539, 55, 14, false);
+                29, 488, 539, 52, 14, false);
             progress = new ProgressBar();
-            progress.SetBounds(31, 452, 535, 7);
+            progress.SetBounds(31, 541, 535, 7);
             progress.Style = ProgressBarStyle.Marquee;
             progress.Visible = false;
             Surface.Controls.Add(progress);
             string current = workspace.ActiveSpeech == SpeechChoice.Parakeet ? "Parakeet" :
                 workspace.ActiveSpeech == SpeechChoice.Whisper ? "Whisper" : "Windows mode";
             status = LabelAt(Parakeet.Supported ? current + " is selected." :
-                "Parakeet needs the packaged x64 decoder folder.", 29, 472, 386, 66, 14, false);
-            close = Option("Close", 438, 477, 130, false, Close);
+                "Parakeet needs the packaged x64 decoder folder.", 29, 562, 386, 65, 14, false);
+            close = Option("Close", 438, 567, 130, false, Close);
             Shown += delegate { close.Focus(); };
             FormClosing += delegate(object sender, FormClosingEventArgs e)
             {
@@ -160,6 +165,22 @@ namespace ProseWindows
             return button;
         }
 
+        private void ToggleShortcut()
+        {
+            if (download != null || Program.IsFixture) return;
+            bool enable = !workspace.QuickEnabled;
+            if (!workspace.SetQuickEnabled(enable))
+            {
+                status.Text = enable ?
+                    "Ctrl+Alt+Space is unavailable. Another app may be using it. The shortcut is off." :
+                    "Could not release the shortcut. Close all Prose windows to release it.";
+                return;
+            }
+            shortcut.Text = enable ? "Turn shortcut off" : "Enable this session";
+            status.Text = enable ? "Shortcut on. Close settings, switch to another app and press Ctrl+Alt+Space." :
+                "Shortcut off. Any Quick Review draft stays in memory until you quit Prose.";
+        }
+
         private void ChooseDesktop()
         {
             if (Program.IsFixture) return;
@@ -176,7 +197,7 @@ namespace ProseWindows
             bool useParakeet = choice == SpeechChoice.Parakeet;
             if (Program.IsFixture || download != null ||
                 !(useParakeet ? Parakeet.Supported : LocalModel.Supported)) return;
-            desktop.Enabled = whisper.Enabled = parakeet.Enabled = false;
+            desktop.Enabled = whisper.Enabled = parakeet.Enabled = shortcut.Enabled = false;
             close.Text = "Cancel";
             progress.Visible = true;
             bool ready = false;
@@ -212,6 +233,7 @@ namespace ProseWindows
                     desktop.Enabled = workspace.ActiveSpeech != SpeechChoice.Windows;
                     parakeet.Enabled = Parakeet.Supported;
                     whisper.Enabled = LocalModel.Supported;
+                    shortcut.Enabled = true;
                     progress.Visible = false;
                     close.Text = "Close";
                 }
@@ -266,7 +288,12 @@ namespace ProseWindows
             if (Busy) { Say("Finish this take first, or press Esc to cancel.", true); return; }
             if (workspace.CancelPreparation())
                 Say("Startup canceled. F8 will load the selected engine on demand.", false);
-            using (SpeechOptions options = new SpeechOptions(workspace)) options.ShowDialog(this);
+            workspace.SettingsVisible = true;
+            try
+            {
+                using (SpeechOptions options = new SpeechOptions(workspace)) options.ShowDialog(this);
+            }
+            finally { workspace.SettingsVisible = false; }
         }
 
         private void ToggleSpeech()

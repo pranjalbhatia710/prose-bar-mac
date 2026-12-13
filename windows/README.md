@@ -10,6 +10,17 @@ A native scratchpad with three separate windows for a message, an email and a no
 4. Press **F2** again, type a draft and switch to **Email**. Return to **Message**. The draft is still there, but the target has been released. Choose a new spot and press **F2** or use **Copy draft**.
 5. Use **Copy body** to take a finished reply elsewhere. Copy a subject or title separately. Closing a window discards its contents.
 
+## Write from another app
+
+Open **Speech** with **F4** and choose **Enable this session** beside **Quick Review**. Windows reserves **Ctrl+Alt+Space** until you turn it off or close the last Prose editor. If another app has the shortcut, setup explains the conflict. Leave at least one Prose editor open.
+
+1. Switch to the app you are writing in. Press **Ctrl+Alt+Space** to open Quick Review on that display. The microphone stays off.
+2. Type or press **F8** or the shortcut again to dictate. Use the same key to finish. Review the actual words, especially dates, names and promises.
+3. Press **Ctrl+Enter** or choose **Copy and hide**. Prose copies the draft, clears the panel and asks Windows to return to the original window. Check that the right app and field are active before pasting with **Ctrl+V**. If Windows declines the focus request, switch back yourself.
+4. Press **Esc** to cancel and keep the draft. Switching away also cancels any take and hides the panel. The next invocation reopens the unsent draft, even from a different app. A failed copy leaves the panel open.
+
+Quick Review has its own draft. It never reads another window’s title, text, keyboard input or selection, and it never inserts or sends anything there. Windows handles the [registered shortcut](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey). Prose keeps only the window, thread and process identifiers while the panel is open for a [best-effort focus return](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow). It does not inspect the clipboard. Windows history and sync can retain text you explicitly copy. Disabling the shortcut keeps the draft in memory until you close Prose.
+
 ## Keyboard
 
 | Shortcut | Action inside Prose |
@@ -17,7 +28,7 @@ A native scratchpad with three separate windows for a message, an email and a no
 | Ctrl+1, Ctrl+2, Ctrl+3 | Open or switch to Message, Email or Notes |
 | Tab, Shift+Tab | Move between the fields |
 | F2 | Bind the current caret or selection and move to Review |
-| F4 | Choose Windows speech, Parakeet or Whisper |
+| F4 | Choose speech and enable or disable the Quick Review shortcut |
 | F8 | Dictate one phrase or finish listening, when local speech is available |
 | Ctrl+Enter | Insert the draft into the checked target once |
 | Ctrl+Z | Use the focused field’s native Undo |
@@ -45,7 +56,7 @@ If an engine is unavailable or verification fails, press **F4** and choose **Ver
 
 ## Privacy and storage
 
-Prose opens the microphone only when you start dictation. The two downloadable engines receive audio from an in-memory recording buffer through a local process pipe. Prose does not save recordings or drafts to disk or send them to a transcription service. Optional setup uses HTTPS downloads from Hugging Face and GitHub. No account, key or model API is used. Windows clipboard history or sync can keep a copy of text you explicitly copy. Closing a window discards your writing.
+Prose opens the microphone only when you start dictation. The two downloadable engines receive audio from an in-memory recording buffer through a local process pipe. Prose does not save recordings or drafts to disk or send them to a transcription service. Optional setup uses HTTPS downloads from Hugging Face and GitHub. No account, key or model API is used. Windows clipboard history or sync can keep a copy of text you explicitly copy. Closing an editor discards its writing. The close button in Quick Review hides the panel and keeps its draft until you copy it, clear it or quit Prose.
 
 Your engine choice and optional files live under `%LOCALAPPDATA%\Prose\Windows`. To reclaim space, switch to Windows speech, exit Prose and remove either `parakeet-v3-int8` or `whisper-1.9.2-small-en-q5_1`. Removing `speech-choice.txt` and `parakeet-selected.txt` there resets the saved choice.
 
@@ -75,6 +86,16 @@ The script invokes the installed .NET Framework compiler. The executable’s `--
 Read `windows/out/evidence/results.json` for the outcome and the available speech runtime. The PNGs are [captures of the visible client controls](https://learn.microsoft.com/en-us/dotnet/api/system.windows.forms.control.drawtobitmap?view=netframework-4.8.1) rendered by Windows Forms. They exclude the desktop and other apps. On a noninteractive Windows station with no foreground window the checks still require the active native window and the focused child on the same UI thread. The report records whether the station was interactive and whether the first window had foreground status.
 
 The checks dispatch commands directly. To check physical keys and the mouse, repeat the first try in person, speak an invented phrase with F8, cancel a second take with Esc and paste a deliberately copied phrase into a blank local document. Third-party insertion and microphone permissions are outside the automated checks.
+
+## Check Quick Review on a hosted runner
+
+```powershell
+./windows/build.ps1 -Test -QuickCheck
+```
+
+Only a disposable GitHub-hosted Windows runner can use `-QuickCheck`. The test launches a second native process containing invented text. It checks actual shortcut registration and a conflict, then calls the shortcut handler directly. It requires the other process to regain foreground focus after Esc and after explicit confirmation. The child reports whether its own text changed. The test also checks draft retention, a failed copy, an expired confirmation and shortcut release.
+
+The copy destination is an in-memory test substitute. No system clipboard, microphone or synthesized global keystrokes are involved. Inspect `windows/out/evidence/quick.json` and `09-quick-review.png`. For a manual check, use a blank local document, verify that the first hotkey press leaves the microphone off, cancel a draft and reopen it, then confirm. Verify the document stays unchanged until you paste.
 
 ## Inspect the synthetic speech test
 

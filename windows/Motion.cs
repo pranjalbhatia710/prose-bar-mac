@@ -78,7 +78,8 @@ namespace ProseWindows
                     clock.Reset();
                     phase = strength = 0;
                 }
-                else if (SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast)
+                else if ((Program.IsFixture && owner.workspace.Demonstrating) ||
+                         (SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast))
                     pulse.Start();
                 Invalidate();
             }

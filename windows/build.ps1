@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param([switch] $Test, [switch] $Demo, [switch] $Accent, [switch] $InstallWhisper, [switch] $InstallParakeet,
-      [switch] $Spoken)
+      [switch] $Spoken, [switch] $QuickCheck)
 if (($InstallWhisper -or $InstallParakeet) -and !$Accent) {
     throw 'Model setup flags require -Accent on a disposable hosted Windows runner.'
 }
@@ -34,7 +34,8 @@ if ($speechAssembly) {
 $sources = @("$PSScriptRoot\ProseWindows.cs", "$PSScriptRoot\WindowChecks.cs",
              "$PSScriptRoot\Demo.cs", "$PSScriptRoot\SpeechProbe.cs", "$PSScriptRoot\AccentBench.cs",
              "$PSScriptRoot\LocalModel.cs", "$PSScriptRoot\WaveCapture.cs", "$PSScriptRoot\SpeechOptions.cs",
-             "$PSScriptRoot\Parakeet.cs", "$PSScriptRoot\SpokenDemo.cs", "$PSScriptRoot\Motion.cs")
+             "$PSScriptRoot\Parakeet.cs", "$PSScriptRoot\SpokenDemo.cs", "$PSScriptRoot\Motion.cs",
+             "$PSScriptRoot\QuickReview.cs", "$PSScriptRoot\QuickChecks.cs")
 if ($InstallParakeet) {
     if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
         throw 'Packaging requires the disposable hosted Windows runner.'
@@ -68,6 +69,29 @@ if ($Test) {
     Write-Host "Synthetic speech: $($probe.status). $($probe.detail)"
     foreach ($take in $probe.takes) {
         Write-Host "Expected '$($take.reference)', heard '$($take.transcript)' ($($take.state)). Edits $($take.wordEdits)/$($take.referenceWords), $($take.elapsedMs) ms."
+    }
+}
+if ($QuickCheck) {
+    if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:GITHUB_ACTIONS -ne 'true') {
+        throw 'Quick Review focus checks require a disposable GitHub-hosted Windows runner.'
+    }
+    $quickFile = Join-Path $outDir 'evidence\quick.json'
+    $quickImage = Join-Path $outDir 'evidence\09-quick-review.png'
+    foreach ($file in @($quickFile, $quickImage)) {
+        if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
+    }
+    $process = Start-Process -FilePath $exe -WorkingDirectory $outDir -ArgumentList '--quick-check' -PassThru
+    if (!$process.WaitForExit(35000)) {
+        $process.Kill()
+        throw 'Quick Review checks exceeded 35 seconds.'
+    }
+    if (!(Test-Path -LiteralPath $quickFile)) { throw "No Quick Review report, exit code $($process.ExitCode)." }
+    $quick = Get-Content -LiteralPath $quickFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $quick.checks | ForEach-Object { Write-Host $_ }
+    if ($process.ExitCode -ne 0 -or !$quick.passed -or !$quick.registered -or !$quick.externalForeground -or
+        !$quick.returnedAfterEscape -or !$quick.returnedAfterCopy -or !$quick.childUnchanged -or
+        $quick.explicitCopies -ne 1 -or !(Test-Path -LiteralPath $quickImage)) {
+        throw "Quick Review check failed. $($quick.failure)"
     }
 }
 if ($Demo) {

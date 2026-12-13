@@ -20,6 +20,7 @@ namespace ProseWindows
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             if (args.Length == 1 && (args[0] == "--test" || args[0] == "--demo" || args[0] == "--spoken" ||
+                args[0] == "--quick-check" || args[0] == "--quick-origin" ||
                 args[0] == "--accent" || args[0] == "--accent-whisper" ||
                 args[0] == "--accent-parakeet" || args[0] == "--accent-all"))
             {
@@ -28,6 +29,8 @@ namespace ProseWindows
                 Application.AddMessageFilter(filter);
                 try
                 {
+                    if (args[0] == "--quick-check" || args[0] == "--quick-origin")
+                        return QuickChecks.Run(args[0] == "--quick-origin");
                     if (args[0].StartsWith("--accent", StringComparison.Ordinal))
                         return AccentBench.Run(args[0] == "--accent-whisper" || args[0] == "--accent-all",
                             args[0] == "--accent-parakeet" || args[0] == "--accent-all");
@@ -40,7 +43,7 @@ namespace ProseWindows
                 Writer initial = workspace.Open(0);
                 initial.BeginInvoke((Action)delegate { workspace.PrepareSelectedSpeech(initial); });
                 try { Application.Run(workspace); }
-                finally { workspace.CancelPreparation(); Parakeet.Release(); LocalModel.Release(); }
+                finally { workspace.CloseQuickReview(); workspace.CancelPreparation(); Parakeet.Release(); LocalModel.Release(); }
             }
             return 0;
         }
@@ -102,7 +105,7 @@ namespace ProseWindows
                 window.FormClosed += delegate
                 {
                     open.Remove(kind);
-                    if (open.Count == 0) { CancelPreparation(); ExitThread(); }
+                    if (open.Count == 0) { CloseQuickReview(); CancelPreparation(); ExitThread(); }
                 };
                 window.Show();
             }
@@ -319,9 +322,9 @@ namespace ProseWindows
             BottomLeft(Command("Copy draft   Ctrl+Alt+C", 233, 501, 221,
                 delegate { CopyText(Review.Text); }, false));
             BottomRight(Command("Release   Esc", 583, 501, 143, Release, false));
-            string hint = workspace.ActiveSpeech == SpeechChoice.Windows && Parakeet.Supported && !Program.IsFixture ?
-                "F2 sets a target. F4 sets up Parakeet for offline speech. Closing clears this window." :
-                "Set a target above, then review your draft. Closing this window clears it.";
+            string hint = Program.IsFixture ?
+                "Set a target above, then review your draft. Closing this window clears it." :
+                "F2 sets a target. F4 sets up Parakeet and the optional Ctrl+Alt+Space shortcut. Closing clears this window.";
             Status = BottomLeft(AddLabel(hint,
                 29, 550, 700, 43, 14, Muted, false));
             Status.Anchor |= AnchorStyles.Right;
@@ -336,6 +339,11 @@ namespace ProseWindows
                 if (Busy) StopSpeech(true);
                 InvalidateTarget("Window changed. Set the target again or copy the draft.");
             };
+            WireSpeech();
+        }
+
+        private void WireSpeech()
+        {
 #if LOCAL_SPEECH
             limit.Tick += delegate
             {
@@ -349,7 +357,7 @@ namespace ProseWindows
 #else
             microphone.Enabled = false;
             microphone.Text = "Type only";
-            Spot.Text = "Type or paste a draft";
+            if (!compact) Spot.Text = "Type or paste a draft";
 #endif
             FormClosed += delegate { StopSpeech(true); limit.Dispose(); };
             ConfigureSpeech();
@@ -476,7 +484,7 @@ namespace ProseWindows
         private void RefreshInsert()
         {
             ink.RefreshState();
-            insert.Enabled = HasTarget && !Busy && !String.IsNullOrWhiteSpace(Review.Text);
+            insert.Enabled = (compact ? origin != null : HasTarget) && !Busy && !String.IsNullOrWhiteSpace(Review.Text);
         }
 
         private void InvalidateTarget(string reason)
@@ -620,6 +628,7 @@ namespace ProseWindows
 
         protected override bool ProcessCmdKey(ref Message message, Keys keys)
         {
+            if (compact) return QuickCommand(keys) || base.ProcessCmdKey(ref message, keys);
             if (keys == (Keys.Control | Keys.D1)) workspace.Open(0);
             else if (keys == (Keys.Control | Keys.D2)) workspace.Open(1);
             else if (keys == (Keys.Control | Keys.D3)) workspace.Open(2);
@@ -645,7 +654,8 @@ namespace ProseWindows
             string prefix = Review.TextLength > 0 && !Char.IsWhiteSpace(Review.Text[Review.TextLength - 1])
                 ? " " : "";
             Review.AppendText(prefix + words);
-            Say(HasTarget ? "Read it back before you insert. Ctrl+Enter confirms." :
+            Say(compact ? "Check the words. Ctrl+Enter copies and hides. Paste it yourself in the other app." :
+                HasTarget ? "Read it back before you insert. Ctrl+Enter confirms." :
                 "Draft ready. Set a target with F2 or copy it.", false);
         }
 

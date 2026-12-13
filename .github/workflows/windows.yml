@@ -20,7 +20,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'EdAcc fixture setup failed.' }
           $heldout = Join-Path $env:RUNNER_TEMP 'edacc-holdout'
           try {
-            ./windows/build.ps1 -Test -Demo -Accent -InstallWhisper -InstallParakeet -Spoken
+            ./windows/build.ps1 -Test -QuickCheck -Demo -Accent -InstallWhisper -InstallParakeet -Spoken
+            python benchmarks/win-local/edges.py
+            if ($LASTEXITCODE -ne 0) { throw 'Endpoint controls failed.' }
             python benchmarks/holdout.py $heldout
             if ($LASTEXITCODE -ne 0) { throw 'Held-out speaker setup failed.' }
             python benchmarks/win-local/check.py --holdout $heldout
@@ -46,7 +48,7 @@ jobs:
           Get-Content windows/out/evidence/results.json
           Set-Content -Path windows/out/evidence/source.txt -Value $env:GITHUB_SHA
           Compress-Archive -Path windows/out/evidence/*.png,windows/out/evidence/*.json,windows/out/evidence/source.txt -DestinationPath Windows-Checks.zip
-          if (Test-Path windows/out/ProseWindows.exe) {
+          if ((Test-Path windows/out/ProseWindows.exe) -and (Test-Path windows/out/evidence/accents.json)) {
             $manifest = Get-Content -LiteralPath windows/out/evidence/accents.json -Raw | ConvertFrom-Json
             if ($manifest.requiredPassed -and $manifest.requiredEngine -eq 'parakeet' -and
                 (Test-Path -LiteralPath windows/out/decoder/ProseDecoder.exe)) {
