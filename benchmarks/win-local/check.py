@@ -118,10 +118,11 @@ def query(proc, pcm):
     return answer.decode("utf-8").strip()
 
 
-def measure(folder, corpus, worker=None, report=None):
+def measure(folder, corpus, worker=None, report=None, lead_ms=0):
     data = json.loads((corpus / "manifest.json").read_text())
     clips = data["clips"]
     holdout = data.get("split") == "holdout"
+    check(not lead_ms or (not holdout and lead_ms == 80), "Context trial needs the development split")
     check(holdout == (report is not None), "Unexpected split for this check")
     if holdout:
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -140,7 +141,7 @@ def measure(folder, corpus, worker=None, report=None):
                 check(wav.getparams()[:3] == (1, 2, 16000), "Incorrect PCM")
                 pcm = wav.readframes(wav.getnframes())
             start = now()
-            result = query(proc, pcm)
+            result = query(proc, bytes(lead_ms * 32) + pcm if lead_ms else pcm)
             ms = round((now()-start)*1000, 2)
             n, err = edits(c["reference"], result)
             check(n == c["referenceWords"], "Changed denominator")
@@ -174,6 +175,36 @@ def measure(folder, corpus, worker=None, report=None):
     print(json.dumps(record))
     check(totals["missing"] == 0 and totals["errors"] < totals["swapped"], "Missing or unaligned finals")
     return record
+
+
+def compare_paths(folder, corpus):
+    """Same pinned model and audio. Only disposable workers see different search paths."""
+    csc = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    source = Path(__file__).resolve().with_name("ProseDecoder.cs").read_text(encoding="utf-8")
+    pattern = r'cfg\.DecodingMethod = "(greedy_search|modified_beam_search)";(?:\s*cfg\.MaxActivePaths = \d+;)?'
+    check(len(re.findall(pattern, source)) == 1, "Expected one search setting")
+    workers = {}
+    for n in [1,2,4]:
+        rule = ('cfg.DecodingMethod = "greedy_search";' if n == 1 else
+                f'cfg.DecodingMethod = "modified_beam_search"; cfg.MaxActivePaths = {n};')
+        variant = folder / ("Path" + str(n) + ".cs")
+        variant.write_text(re.sub(pattern, rule, source), encoding="utf-8")
+        exe = variant.with_suffix(".exe")
+        sp.run([csc, "/nologo", "/target:exe", "/platform:x64", "/warnaserror+", "/optimize+",
+                "/reference:sherpa-onnx.dll", "/out:" + exe.name, variant], cwd=folder, check=True)
+        workers[n] = exe
+    baseline = None
+    for n, lead in ((1,0),(2,80),(4,0),(4,80),(2,0),(1,80),(1,0)):
+        score = measure(folder, corpus, workers[n], lead_ms=lead)
+        rows = score["rows"]
+        if baseline is None:
+            baseline = rows
+        check([r["id"] for r in rows] == [r["id"] for r in baseline], "Unpaired turns")
+        delta = [r["errors"]-b["errors"] for r,b in zip(rows,baseline)]
+        print("SEARCH", json.dumps(dict(paths=n, left=lead, p50=round(score["p50"]), p95=round(score["p95"]),
+              errors=score["totals"]["errors"], swapped=score["totals"]["swapped"], exact=score["exact"],
+              improved=sum(d < 0 for d in delta), worse=sum(d > 0 for d in delta),
+              faster=sum(r["errors"] for r in rows if r["pace"] == "faster"))), flush=True)
 
 
 def compare_threads(folder, corpus):
@@ -223,5 +254,7 @@ if __name__ == "__main__":
         build(Path(tmp))
         if len(sys.argv) == 3 and sys.argv[2] == "--compare-threads":
             compare_threads(Path(tmp), Path(sys.argv[1]))
+        elif len(sys.argv) == 3 and sys.argv[2] == "--compare-paths":
+            compare_paths(Path(tmp), Path(sys.argv[1]))
         else:
             measure(Path(tmp), Path(sys.argv[1]))

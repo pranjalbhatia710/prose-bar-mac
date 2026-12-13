@@ -6,6 +6,10 @@ on:
         description: Compare one to four CPU threads on the same 16 development turns in both orders
         type: boolean
         default: false
+      paths:
+        description: Compare greedy to two and four paths with and without an 80 ms left context
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -21,12 +25,15 @@ jobs:
         shell: pwsh
         env:
           THREADS: ${{ inputs.threads }}
+          PATHS_TRIAL: ${{ inputs.paths }}
         run: |
           $folder = Join-Path $env:RUNNER_TEMP 'prose-accents'
           python benchmarks/fetch_accents.py $folder
           if ($LASTEXITCODE -ne 0) { throw 'EdAcc setup failed.' }
           try {
-            if ($env:THREADS -eq 'true') {
+            if ($env:PATHS_TRIAL -eq 'true') {
+              python -u benchmarks/win-local/check.py $folder --compare-paths
+            } elseif ($env:THREADS -eq 'true') {
               python -u benchmarks/win-local/check.py $folder --compare-threads
             } else {
               python -u benchmarks/win-local/check.py $folder
