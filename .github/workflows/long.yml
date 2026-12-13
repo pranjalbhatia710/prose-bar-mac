@@ -10,10 +10,11 @@ on:
         description: Replay complete passages at recording speed
         type: boolean
         default: false
-      steady:
-        description: Use a single warmed 112 frame graph in the paced run
-        type: boolean
-        default: false
+      study:
+        description: For paced runs, change order, test the wide encoder, or isolate background work
+        type: choice
+        options: [normal, reverse, steady, factors, factors-reverse]
+        default: normal
       further:
         description: Compare additional EdAcc recordings beyond the earlier cutoff
         type: boolean
@@ -99,7 +100,7 @@ jobs:
         timeout-minutes: 23
         env:
           PROSE_PRECISION: '1'
-          STEADY: ${{ inputs.steady }}
+          STUDY: ${{ inputs.study }}
           PRIME: ${{ inputs.prime }}
           COMBINED: ${{ inputs.combined }}
           RESIDENCY: ${{ inputs.residency }}
@@ -109,7 +110,15 @@ jobs:
           set -euo pipefail
           order=(prior candidate)
           if [[ "$(sw_vers -productVersion)" = 15.* ]]; then order=(candidate prior); fi
-          if [[ "$STEADY" == true ]]; then order=(steady); fi
+          if [[ "$STUDY" == reverse ]]; then order=("${order[1]}" "${order[0]}"); fi
+          if [[ "$STUDY" == steady ]]; then order=(steady); fi
+          if [[ "$STUDY" == factors* ]]; then
+            # All four warm both shapes at startup. Cross silent predictions
+            # during speech with dispatch of second and later completed windows.
+            export PROSE_FACTORS=1
+            order=(live-all setup-first live-first setup-all)
+            if [[ "$STUDY" == factors-reverse ]]; then order=(setup-all live-first setup-first live-all); fi
+          fi
           if [[ "$PRIME" == true ]]; then
             order=(prime triple)
             if [[ "$(sw_vers -productVersion)" = 15.* ]]; then order=(triple prime); fi
@@ -132,6 +141,11 @@ jobs:
           for name in "${order[@]}"; do
             echo "START BLOCK $name"
             export PROSE_DURATION="$name" PROSE_PASSAGES="$RUNNER_TEMP/$name.json"
+            if [[ "$STUDY" == factors* ]]; then
+              export PROSE_DURATION=pair PROSE_FIRST_ONLY=0
+              if [[ "$name" == live-* ]]; then export PROSE_DURATION=candidate; fi
+              if [[ "$name" == *-first ]]; then export PROSE_FIRST_ONLY=1; fi
+            fi
             if [[ "$SWITCHES" == true ]]; then
               export PROSE_DURATION=prime PROSE_SERIAL=0
               if [[ "$COMBINED" == true ]]; then export PROSE_DURATION=combined; fi

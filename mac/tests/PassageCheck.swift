@@ -159,6 +159,9 @@ import Foundation
             if env["PROSE_SWITCHES"] == "1" {
                 sequence = ["mid0","cap","mid0","reply","two","reply","mid0","cap","mid0"]
             }
+            if env["PROSE_FACTORS"] == "1" {
+                sequence = ["reply","mid0","mid2","reply","near","two","past","cap","reply"]
+            }
             #endif
             guard clips.values.allSatisfy({$0.count == 1}), sequence.allSatisfy({ clips[$0] != nil })
             else { throw Problem.fixture }

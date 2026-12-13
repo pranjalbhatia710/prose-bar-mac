@@ -88,7 +88,7 @@ def prepare(dest):
                 break
             options.append((total, pool[i:j+1]+[last]))
     for name, seconds in (("before",14.9), ("after",15.1), ("one",23), ("two",30),
-                          ("three",43), ("limit",54), ("cap",55)):
+                          ("three",43), ("limit",54), ("cap",55), ("near",28.1), ("past",33)):
         n = int(seconds*16000)
         # Use the same complete utterances at the 15-second boundary.
         ids = max((item for item in options if item[0] <= (238400 if name == "after" else n)))[1]

@@ -74,6 +74,9 @@ import Foundation
     func offer(_ samples:[Float],worker:AsrManager,stream:StreamingEouAsrManager) {
         guard let due = next, samples.count >= due, task == nil else { return }
         repeat { next = opportunities.next() } while (next ?? Int.max) <= samples.count
+        #if PROSE_LONG_TEST
+        if due > 250_880 && ProcessInfo.processInfo.environment["PROSE_FIRST_ONLY"] == "1" { return }
+        #endif
         // Never strand an extra slow decode at the hard 55-second cap.
         // Reserve the final opportunity for a worker with measured room.
         if due == 865_280 {
@@ -87,6 +90,9 @@ import Foundation
             let start = ProcessInfo.processInfo.systemUptime
             defer {
                 self?.previousSeconds = ProcessInfo.processInfo.systemUptime-start
+                #if PROSE_LONG_TEST
+                print("PREFILL",due,"ms",Int(1000*(ProcessInfo.processInfo.systemUptime-start)))
+                #endif
                 self?.task = nil
             }
             do {
