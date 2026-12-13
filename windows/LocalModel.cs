@@ -33,7 +33,7 @@ namespace ProseWindows
         private const string Weights = "ggml-small.en-q5_1.bin";
         private const long WeightBytes = 190098681;
         private const long ZipLimit = 12 * 1024 * 1024;
-        private const string Release = "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/" + Archive;
+        private const string ReleaseUrl = "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/" + Archive;
         private const string Model = "https://huggingface.co/ggerganov/whisper.cpp/resolve/" + Revision + "/" + Weights;
         private static readonly string Home = Path.Combine(Environment.GetFolderPath(
             Environment.SpecialFolder.LocalApplicationData), "Prose", "Windows");
@@ -79,7 +79,7 @@ namespace ProseWindows
             if (!Supported) throw new PlatformNotSupportedException("Whisper requires x64 Windows.");
             Directory.CreateDirectory(root);
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            Fetch(Release, root, Archive, RuntimeHash, ZipLimit, "Windows engine", progress, stop);
+            Fetch(ReleaseUrl, root, Archive, RuntimeHash, ZipLimit, "Windows engine", progress, stop);
             Fetch(Model, root, Weights, ModelHash, WeightBytes, "English model", progress, stop);
         }
 
