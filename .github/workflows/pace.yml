@@ -1,0 +1,28 @@
+name: Make the fast synthetic test recording
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  synthesize:
+    if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Synthesize the public test sentence offline with Piper on the hosted CPU
+        run: |
+          set -eu
+          python3 -m venv "$RUNNER_TEMP/voice"
+          source "$RUNNER_TEMP/voice/bin/activate"
+          python -m pip install --only-binary=:all: piper-tts==1.9.1 imageio-ffmpeg==0.6.0
+          python benchmarks/fast_voice.py
+      - name: Stage only the new WAV for subsequent pinned checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          gh release upload v0.6.0 "$RUNNER_TEMP/Prose-pace.wav"
