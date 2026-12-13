@@ -153,8 +153,13 @@ import Foundation
             let items = try JSONDecoder().decode([Clip].self,
                 from:Data(contentsOf:folder.appendingPathComponent("manifest.json")))
             let clips = Dictionary(grouping:items,by:\.id)
-            let sequence = ["reply","mid0","mid1","mid2","mid3","reply","before","after","book0","one",
+            var sequence = ["reply","mid0","mid1","mid2","mid3","reply","before","after","book0","one",
                             "two","three","limit","cap","mid0","reply"]
+            #if PROSE_LONG_TEST
+            if env["PROSE_SWITCHES"] == "1" {
+                sequence = ["mid0","cap","mid0","reply","two","reply","mid0","cap","mid0"]
+            }
+            #endif
             guard clips.values.allSatisfy({$0.count == 1}), sequence.allSatisfy({ clips[$0] != nil })
             else { throw Problem.fixture }
             var rows = [Trial](), words = [String]()

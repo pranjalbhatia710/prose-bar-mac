@@ -34,6 +34,10 @@ on:
         description: Compare just the full encoder against short and full with identical overlap handling
         type: boolean
         default: false
+      switches:
+        description: Compare serial versus default final decoding when switching back to a short reply
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -90,6 +94,7 @@ jobs:
           PRIME: ${{ inputs.prime }}
           COMBINED: ${{ inputs.combined }}
           RESIDENCY: ${{ inputs.residency }}
+          SWITCHES: ${{ inputs.switches }}
         run: |
           set -euo pipefail
           order=(prior extended)
@@ -104,10 +109,20 @@ jobs:
             order=(whole pair)
             if [[ "$(sw_vers -productVersion)" = 15.* ]]; then order=(pair whole); fi
           fi
+          if [[ "$SWITCHES" == true ]]; then
+            export PROSE_SWITCHES=1
+            order=(parallel serial)
+            if [[ "$(sw_vers -productVersion)" = 15.* ]]; then order=(serial parallel); fi
+          fi
           rc=0
           for name in "${order[@]}"; do
             echo "START BLOCK $name"
             export PROSE_DURATION="$name" PROSE_PASSAGES="$RUNNER_TEMP/$name.json"
+            if [[ "$SWITCHES" == true ]]; then
+              export PROSE_DURATION=prime PROSE_SERIAL=0
+              if [[ "$COMBINED" == true ]]; then export PROSE_DURATION=combined; fi
+              if [[ "$name" == serial ]]; then export PROSE_SERIAL=1; fi
+            fi
             /usr/bin/time -l "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --passage-check || rc=1
             if [[ -f "$PROSE_PASSAGES" ]]; then
               jq -c '.[]' "$PROSE_PASSAGES"

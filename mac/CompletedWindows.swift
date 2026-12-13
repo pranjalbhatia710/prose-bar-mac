@@ -13,6 +13,15 @@ import Foundation
     private var cache:BatchWindowReuseContext?
     var isRunning:Bool { task != nil }
 
+    nonisolated static func finalDecoder(_ models:AsrModels) -> AsrManager {
+        #if PROSE_LONG_TEST
+        if ProcessInfo.processInfo.environment["PROSE_SERIAL"] == "1" {
+            return AsrManager(config:ASRConfig(parallelChunkConcurrency:1),models:models)
+        }
+        #endif
+        return AsrManager(models:models)
+    }
+
     nonisolated static func worker(_ models:AsrModels) -> AsrManager? {
         guard ShortEncoder.extended else { return nil }
         // Share immutable model objects and thus the cache's model identity,

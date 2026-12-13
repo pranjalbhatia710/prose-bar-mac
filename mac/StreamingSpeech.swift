@@ -53,7 +53,7 @@ import CoreML
         let window = try await ShortEncoder.available(models,at:location,allowBuild:false)
         let pending = window == nil || (ShortEncoder.extended && window?.medium == nil)
         let active = window?.sharedFull ?? models
-        return (AsrManager(models:active),CompletedWindows.worker(active),window,pending ? models : nil)
+        return (CompletedWindows.finalDecoder(active),CompletedWindows.worker(active),window,pending ? models : nil)
     }
 
     private nonisolated static func openPreview(_ directory:URL) async throws -> StreamingEouAsrManager {
@@ -155,7 +155,7 @@ import CoreML
                     let models = try await AsrModels.downloadAndLoad(to:location, version:.v3, encoderPrecision:encoding)
                     #endif
                     try Task.checkCancellation()
-                    finalPass = AsrManager(models:models)
+                    finalPass = CompletedWindows.finalDecoder(models)
                     #if PROSE_TIMING_BUILD
                     print("Encoder windows",models.encoderLadder.map(\.seconds))
                     if TimingVariant.preheat, let manager = finalPass {
@@ -168,7 +168,7 @@ import CoreML
                         compact = try await ShortEncoder.available(models,at:location,allowBuild:true)
                         let active = compact?.sharedFull ?? models
                         prefixPass = CompletedWindows.worker(active)
-                        if compact?.sharedFull != nil { finalPass = AsrManager(models:active) }
+                        if compact?.sharedFull != nil { finalPass = CompletedWindows.finalDecoder(active) }
                     }
                     if preheat, let manager = finalPass {
                         #if PROSE_LONG_TEST
@@ -235,7 +235,7 @@ import CoreML
             if let window {
                 engines?.compact = window
                 if let shared = window.sharedFull {
-                    engines?.finalPass = AsrManager(models:shared)
+                    engines?.finalPass = CompletedWindows.finalDecoder(shared)
                     engines?.prefixPass = CompletedWindows.worker(shared)
                 }
             }
