@@ -157,7 +157,8 @@ enum Channel: String, CaseIterable {
         guard ProseAccount.load(into:api,includeSamples:false) else { return }
         sessionKeyActive = true
         workspaceKey = true
-        useAPIForSpeech = !verbatim && UserDefaults.standard.bool(forKey:"EditDictationWithProse")
+        useAPIForSpeech = !verbatim && UserDefaults.standard.bool(forKey:"ProseSetupComplete")
+            && UserDefaults.standard.bool(forKey:"EditDictationWithProse")
     }
     @Published private(set) var destination: Insertion?
     private var capturedCaret: NSRect?

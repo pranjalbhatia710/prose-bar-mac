@@ -1,0 +1,29 @@
+#!/bin/bash
+# Exercise the exact installer shipped in the image without installing for the
+# current user. Check mode never asks Launch Services to open either app.
+set -euo pipefail
+unset CDPATH
+cd -P -- "$(dirname "$0")/.."
+image="$PWD/dist/Prose-Bar.dmg"
+(cd dist && shasum -a 256 -c Prose-Bar.dmg.sha256)
+hdiutil verify -quiet "$image"
+mount=$(mktemp -d /private/tmp/ProseMount.XXXXXX)
+attached=0
+cleanup() {
+    if (( attached )); then hdiutil detach -quiet "$mount"; fi
+    if [[ -d "$mount" ]]; then rmdir "$mount"; fi
+}
+trap cleanup EXIT
+hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mount" "$image"
+attached=1
+app="$mount/Install Prose.app"
+payload="$app/Contents/Helpers/Prose Bar.app"
+[[ -x "$app/Contents/MacOS/ProseInstaller" && -x "$payload/Contents/MacOS/ProseBar" ]]
+[[ $(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist") == local.fieldnotes.ProseBarInstaller ]]
+codesign --verify --strict --deep "$app"
+codesign --verify --strict --deep "$payload"
+if [[ -d 'mac/build/Prose Bar.app' ]]; then
+    diff -qr 'mac/build/Prose Bar.app' "$payload"
+fi
+echo 'PASS  Mounted read-only disk image, verified both signatures.'
+"$app/Contents/MacOS/ProseInstaller" --check

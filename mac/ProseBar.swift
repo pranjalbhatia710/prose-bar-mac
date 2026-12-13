@@ -618,12 +618,17 @@ final class BarPanel: NSPanel {
 @main
 enum ProseBar {
     @MainActor static func main() {
-        if CommandLine.arguments.contains("--stream-check") {
+        if CommandLine.arguments.contains("--stream-check") || CommandLine.arguments.contains("--speed-check") {
             let app = ProseApplication.shared
             app.setActivationPolicy(.accessory)
             app.finishLaunching()
             Task { @MainActor in
-                let ok = await StreamingCheck.run()
+                let ok: Bool
+                if CommandLine.arguments.contains("--speed-check") {
+                    ok = await SpeedCheck.run()
+                } else {
+                    ok = await StreamingCheck.run()
+                }
                 exit(ok ? 0 : 1)
             }
             RunLoop.main.run(until:Date().addingTimeInterval(420))

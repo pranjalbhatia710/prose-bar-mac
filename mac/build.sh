@@ -58,11 +58,17 @@ cp Insertion.swift ProseSettings.swift Setup.swift Account.swift Voice.swift \
     Writing.swift ModernSpeech.swift StreamingSpeech.swift Vocabulary.swift LiveCheck.swift \
     DictationMetrics.swift SpeechInput.swift Target.swift ProseConnector.swift \
     tests/SelectionCheck.swift tests/InputClientCheck.swift tests/DirectAdversary.swift \
-    tests/APIPathCheck.swift tests/VoiceCheck.swift tests/StreamingCheck.swift "$pkg/Sources/ProseBar/"
+    tests/APIPathCheck.swift tests/VoiceCheck.swift tests/StreamingCheck.swift \
+    tests/SpeedCheck.swift "$pkg/Sources/ProseBar/"
 # Compile C separately as a module so the Swift package works without an Xcode project.
 swift build --package-path "$pkg" --configuration release --jobs 2 --product ProseBar
 bin=$(swift build --package-path "$pkg" --configuration release --show-bin-path)
 cp "$bin/ProseBar" "$app/Contents/MacOS/ProseBar"
+audio="$pkg/.build/checkouts/FluidAudio"
+cp "$audio/LICENSE" "$app/Contents/Resources/FluidAudio-LICENSE.txt"
+if [[ -f "$audio/NOTICE" ]]; then
+    cp "$audio/NOTICE" "$app/Contents/Resources/FluidAudio-NOTICE.txt"
+fi
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 if (( run_checks )); then

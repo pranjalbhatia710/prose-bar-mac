@@ -21,6 +21,21 @@ jobs:
           xcrun --sdk macosx --show-sdk-version
       - name: Compile and run the controller, safety and UI checks
         run: bash mac/build.sh
+      - name: Build, mount and check installer and update recovery
+        id: packaging
+        run: |
+          bash packaging/dmg.sh
+          bash packaging/verify-dmg.sh
+      - name: Time cold and warm Parakeet decoding on paced speech at two rates
+        if: ${{ !cancelled() && steps.packaging.outcome != 'skipped' }}
+        id: speed
+        env:
+          PROSE_SPEED_REPORT: ${{ github.workspace }}/dist/speed.json
+        run: |
+          mkdir -p dist
+          trap 'if [[ -s "$PROSE_SPEED_REPORT" ]]; then cat "$PROSE_SPEED_REPORT"; fi' EXIT
+          "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --speed-check
       - name: Decode synthetic speech locally and check both destinations
+        if: ${{ !cancelled() && steps.speed.outcome != 'skipped' }}
         run: |
           "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --stream-check
