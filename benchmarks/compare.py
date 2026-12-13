@@ -42,6 +42,11 @@ def audit(quick, precise, speeds):
         check(set(Counter((r["pair"],r["pace"]) for r in rows).values()) == {1}, "Repeated pair/pace")
         check(Counter(r["pair"] for r in rows) == {i:2 for i in range(1,9)}, "Missing speaker")
         full = summary(rows)
+        check(data["split"] == "development", "Expected the development recordings")
+        check(data["overall"]["failed"] == full["failed"] and
+              data["status"] == ("failedFinals" if full["failed"] else "complete"), "Missing failure evidence")
+        if index == 1:
+            check(full["failed"] == 0, "The required local model did not return all finals")
         check(full["words"] == 167 and full["errors"] == data["overall"]["errors"], "Invalid denominator")
         check(abs(full["wer"] - data["overall"]["wordErrorRate"]) < 1e-5, "WER discrepancy")
         check(all(r["errors"] >= 0 and ("failure" not in r or r["errors"] == r["referenceWords"])
@@ -54,7 +59,7 @@ def audit(quick, precise, speeds):
         test = report["warmRuns"]
         check(len(test) == report["requestedWarmRuns"] and len(test) >= 20 and all(
             r.get("failure") is None and "wordErrorRate" in r for r in test), "Missing speed samples")
-        results[label] = dict(overall=full, incorrectReferencesWER=round(shuffle,5),
+        results[label] = dict(overall=full, status=data["status"], required=index == 1, incorrectReferencesWER=round(shuffle,5),
                               slower=summary([r for r in rows if r["pace"]=="slower"]),
                               faster=summary([r for r in rows if r["pace"]=="faster"]),
                               synthetic=dict(n=len(test), exact=sum(r["wordErrorRate"]==0 for r in test),

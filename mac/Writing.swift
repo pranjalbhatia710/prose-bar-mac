@@ -338,6 +338,13 @@ enum Channel: String, CaseIterable {
         let ownsPad = pad.state === self && pad.window?.isKeyWindow == true
         guard !ownsPad || pad.preview == nil else { return }
         reset()
+        if !typing && fixture == nil && streaming && !SpeechModel.shared.precision {
+            // Never silently expand a previous streaming-only download or
+            // insert that engine's partial text as a finished transcript.
+            message = "Open Set up Prose to download the final speech model or choose Apple Speech."
+            stage = .review
+            return
+        }
         let host = NSWorkspace.shared.frontmostApplication
         chooseApp(host?.bundleIdentifier ?? "unknown",name:host?.localizedName ?? "This app")
         let request = generation

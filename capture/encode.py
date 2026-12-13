@@ -81,9 +81,20 @@ def render(src, target):
         raise ValueError("Capture clock reversed")
     win = os.environ["RUNNER_OS"] == "Windows"
     width, height = (1200, 1024) if win else (1440, 944)
-    first = Image.open(src / frames[0]["file"])
-    scale = min((width - (206 if win else 160)) / first.width, (height - 248) / first.height)
-    ow, oh = round(first.width * scale), round(first.height * scale)
+    # A real resizable window can gain a few pixels when controls change.
+    # Keep a fixed scale and preserve every pixel, including the edges.
+    sizes = set()
+    for file in {f["file"] for f in frames}:
+        entry = src / file
+        if entry.parent != src or entry.suffix != ".png":
+            raise ValueError("Only app PNGs in this take")
+        with Image.open(entry) as candidate:
+            sizes.add(candidate.size)
+    extent = max(w for w,h in sizes), max(h for w,h in sizes)
+    if any(w < 0.75*extent[0] or h < 0.70*extent[1] for w,h in sizes):
+        raise ValueError(f"Unexpected window resize {sorted(sizes)}")
+    scale = min((width - (206 if win else 160)) / extent[0], (height - 248) / extent[1])
+    ow, oh = round(extent[0] * scale), round(extent[1] * scale)
     left, top = (width - ow) // 2, (height - oh) // 2
     corner = 14 if win else 26
     # Fixed, subtle surround. All UI and its movement come from the app.
@@ -115,6 +126,7 @@ def render(src, target):
     pointer, last = 0, -1
     unique = set()
     scenes = {}
+    saved = set()
     with subprocess.Popen(encode,stdin=subprocess.PIPE) as job:
         for i in range(total):
             while pointer + 1 < len(frames) and frames[pointer+1]["ms"] <= i * 1000 / fps:
@@ -126,12 +138,10 @@ def render(src, target):
                 if path.parent != src or path.suffix != ".png":
                     raise ValueError("Only app PNGs in this take")
                 image = Image.open(path).convert("RGBA")
-                if image.size != first.size:
-                    raise ValueError("Changing canvas dimensions")
                 unique.add(hashlib.sha256(path.read_bytes()).digest())
                 if len(unique) <= 2 and max(ImageStat.Stat(image.convert("RGB")).stddev) < 1.2:
                     raise ValueError("Empty application capture")
-                card = Image.new("RGB",image.size,(255,255,255))
+                card = Image.new("RGB",extent,(255,255,255))
                 card.paste(image,mask=image.getchannel("A"))
                 out = paint.copy()
                 out.paste(card.resize((ow,oh),Image.Resampling.LANCZOS),(left,top),mask)
@@ -140,9 +150,14 @@ def render(src, target):
                                           fill="#1D2949",anchor="mm")
                 if scene not in scenes:
                     scenes[scene] = i
-                if scene in ("inserted","applied","deadline","message-inserted","email-refused","finish"):
+                if (scene not in saved and scene in ("inserted","applied","deadline","message-inserted","email-refused","finish")):
                     out.save(target.with_name(target.stem+"-"+scene+".png"))
+                    saved.add(scene)
                 raw = out.tobytes()
+            if scene in ("messages", "email", "listening") and scene not in saved:
+                if i - scenes[scene] >= (93 if scene == "listening" else 14):
+                    out.save(target.with_name(target.stem+"-"+scene+".png"))
+                    saved.add(scene)
             job.stdin.write(raw)
         job.stdin.close()
         if job.wait() != 0:
@@ -152,7 +167,7 @@ def render(src, target):
     subprocess.run([ff,"-nostdin","-v","error","-xerror","-i",str(target),"-f","null","-"], check=True)
     record = dict(commit=os.environ["GITHUB_SHA"], source=meta["source"], durationMs=meta["elapsedMs"],
                   captured=len(frames), distinct=len(unique), fps=fps, outputFrames=total, scenes=scenes,
-                  sha256=hashlib.sha256(target.read_bytes()).hexdigest())
+                  nativeSizes=sorted(sizes), sha256=hashlib.sha256(target.read_bytes()).hexdigest())
     print(json.dumps(record))
     target.with_suffix(".json").write_text(json.dumps(record,indent=2)+"\n",encoding="utf-8")
 

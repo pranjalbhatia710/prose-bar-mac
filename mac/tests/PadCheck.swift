@@ -103,6 +103,9 @@ import AppKit
             pad.keep()
             guard pad.preview == nil && pad.field.string == ProsePad.example else { throw Failure("Keep changed draft") }
             print("PASS  Work chat → email while reviewing, old gesture invalidated, exact original kept")
+            try await wait(0.08)
+            try await ready(pad)
+            pad.field.setSelectedRange(NSRange(location:pad.field.string.utf16.count,length:0))
             model.begin(typing:true)
             model.original = "Sample for this window"
             model.proposal = model.original

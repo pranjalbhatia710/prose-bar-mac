@@ -65,7 +65,6 @@ import SwiftUI
         self.state = state
         if UserDefaults.standard.bool(forKey:"ProseSetupComplete") {
             local = state.streaming
-            precision = SpeechModel.shared.precision
             quick = state.verbatim
         }
         refreshSource()
@@ -77,6 +76,42 @@ import SwiftUI
               let pointer = TISGetInputSourceProperty(source,kTISPropertyInputSourceID) else { return }
         let identifier = Unmanaged<CFString>.fromOpaque(pointer).takeUnretainedValue() as String
         selected = identifier == Bundle.main.bundleIdentifier
+    }
+
+    // Only the explicit setup button may request a keyboard change. Never
+    // substitute the first source from an unfiltered list or retry a refusal.
+    func enableInsertion() {
+        let expected = "local.fieldnotes.inputmethod.ProseBar"
+        let manual = "Open Keyboard settings → Text Input → Edit. Add Prose Bar under English, then select it from the input menu."
+        refreshSource()
+        guard !selected, page == 2, !working, !listening, !finishing else { return }
+        guard Bundle.main.bundleIdentifier == expected,
+              let library = FileManager.default.urls(for:.libraryDirectory,in:.userDomainMask).first,
+              library.appendingPathComponent("Input Methods/Prose Bar.app").resolvingSymlinksInPath().path ==
+                  Bundle.main.bundleURL.resolvingSymlinksInPath().path else {
+            note = "Install Prose Bar for this account before enabling it."
+            return
+        }
+        let filter = [kTISPropertyInputSourceID as String:expected] as CFDictionary
+        guard let sources = TISCreateInputSourceList(filter,true)?.takeRetainedValue(),
+              CFArrayGetCount(sources) == 1, let pointer = CFArrayGetValueAtIndex(sources,0) else {
+            note = manual
+            return
+        }
+        let source = Unmanaged<TISInputSource>.fromOpaque(pointer).takeUnretainedValue()
+        guard let rawID = TISGetInputSourceProperty(source,kTISPropertyBundleID),
+              (Unmanaged<CFString>.fromOpaque(rawID).takeUnretainedValue() as String) == expected else {
+            note = manual
+            return
+        }
+        let enabled = TISCreateInputSourceList(filter,false)?.takeRetainedValue()
+        if enabled.map({ CFArrayGetCount($0) == 1 }) != true && TISEnableInputSource(source) != noErr {
+            note = "Prose can still copy your draft. " + manual
+            return
+        }
+        let status = TISSelectInputSource(source)
+        refreshSource()
+        note = status == noErr && selected ? "Try an empty line in TextEdit after setup." : manual
     }
 
     func prepare() {
@@ -206,9 +241,7 @@ import SwiftUI
                 wizard.local = true; wizard.note = ""
             }.disabled(wizard.working)
             if wizard.local {
-                Toggle("Check the final words with Parakeet TDT v3",isOn:$wizard.precision)
-                    .disabled(wizard.working)
-                Text("Recommended for accuracy. This larger download checks your full take on this Mac after you stop.")
+                Text("Two local models download together. One previews live words. Parakeet TDT v3 listens to the full take before anything is inserted.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
             choice("Apple Speech · US English","Use the on-device system recognizer and your app vocabulary.",!wizard.local) {
@@ -240,17 +273,22 @@ import SwiftUI
                 Text("Type what I say").tag(true)
                 Text("Review local edits").tag(false)
             }.pickerStyle(.segmented).labelsHidden()
-            Text(wizard.quick ? "Insert the final transcript directly. No rewrite or approval wait." :
-                    "Check changed wording before applying it. Unchanged words go straight through.")
+            Text(wizard.quick ? "Keep the final transcript exactly as recognized." :
+                    "Review changed words before applying them. Unchanged words go straight through.")
                 .font(.callout)
             HStack {
                 Image(systemName:wizard.selected ? "checkmark.circle.fill" : "keyboard")
                 Text(wizard.selected ? "Prose Bar selected" : "Optional direct insertion").bold()
                 Spacer()
+                if !wizard.selected {
+                    Button("Enable & select…") { wizard.enableInsertion() }
+                }
                 Button("Keyboard settings") { openPane("com.apple.Keyboard-Settings.extension") }
                 Button("Check") { wizard.refreshSource() }
             }
-            Text("In Keyboard → Text Input → Edit, add Prose Bar under English and select it from the input menu. Other apps can opt in from the Prose menu. If a field can’t be verified, paste with ⌘V.")
+            Text(wizard.selected ?
+                "Dictate at an empty caret in compatible apps. If focus moves before insertion, Prose copies your draft. Paste it with ⌘V." :
+                "Without the Prose keyboard, use ⌘V to paste in other apps. Enabling it allows access to the active field. Prose ignores ordinary typing. You can switch back from the input menu.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             Text("Finishing setup turns off automatic API edits. Prose never presses Send.")
                 .font(.caption).foregroundStyle(.secondary)

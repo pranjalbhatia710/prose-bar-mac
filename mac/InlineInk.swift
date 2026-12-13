@@ -2,6 +2,30 @@ import AppKit
 import CoreText
 import SwiftUI
 
+// A keyboard accessory can remain in the background while its editor has
+// focus. Advance visual state on a monotonic clock even without an active
+// application display link. Skip missed ticks rather than lagging behind a take.
+struct InkTimeline<Content:View>: View {
+    let paused: Bool
+    @ViewBuilder var content: (Double) -> Content
+    @State private var instant = ProcessInfo.processInfo.systemUptime
+
+    var body:some View {
+        content(instant)
+            .task(id:paused) {
+                guard !paused else { return }
+                let origin = ProcessInfo.processInfo.systemUptime
+                while !Task.isCancelled {
+                    let now = ProcessInfo.processInfo.systemUptime
+                    instant = now
+                    let next = origin + (floor((now-origin)*60)+1)/60
+                    do { try await Task.sleep(for:.seconds(max(0.001,next-now)),tolerance:.milliseconds(1)) }
+                    catch { return }
+                }
+            }
+    }
+}
+
 // The preview has no text input client. One stable origin, no floating chrome.
 // Retarget a cubic Hermite curve at its *current* position on a new partial.
 struct InkGlide {
@@ -37,7 +61,8 @@ struct InkLine {
     let glide: InkGlide
     let emptyField: Bool
     init?(text: String, anchor c: NSRect, visible: NSRect, empty: Bool,
-          previous: InkLine?, now: Double = ProcessInfo.processInfo.systemUptime) {
+          previous: InkLine?, now: Double = ProcessInfo.processInfo.systemUptime,
+          availableWidth:CGFloat = 336) {
         guard (12...29).contains(c.size.height), (0...4).contains(c.size.width),
               text.utf8.prefix(513).count <= 512,
               text.rangeOfCharacter(from:.controlCharacters) == nil,
@@ -52,7 +77,7 @@ struct InkLine {
         let height = ceil(c.height + 8)
         // A clear fixed canvas prevents window resize animation on each word.
         let canvas = NSRect(x:c.minX,y:c.midY-height/2,
-                            width:min(336,floor(visible.maxX - c.minX)),height:height)
+                            width:min(availableWidth,floor(visible.maxX - c.minX)),height:height)
         guard advance.isFinite, advance >= 0, advance+30 <= canvas.width,
               visible.contains(canvas) else { return nil }
         self.text = text
@@ -93,8 +118,7 @@ struct InkAtCaret: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        TimelineView(.animation(minimumInterval:1.0/120,paused:still)) { _ in
-            let now = ProcessInfo.processInfo.systemUptime
+        InkTimeline(paused:still) { now in
             let reading = line.glide.sample(now)
             let edge = still ? line.glide.end : reading.0
             let lift = still ? 0 : min(1,abs(reading.1)/530)
@@ -316,8 +340,8 @@ struct InkReview: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval:1.0/120,paused:still || finished)) { _ in
-            let elapsed = ProcessInfo.processInfo.systemUptime-start
+        InkTimeline(paused:still || finished) { instant in
+            let elapsed = instant-start
             let t = still || finished ? 1 : min(1,max(0,elapsed/item.sweepSeconds))
             let lanes = min(item.lines,3)
             let tint = inkTint(scheme)

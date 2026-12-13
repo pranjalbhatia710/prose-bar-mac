@@ -11,13 +11,19 @@ import Carbon.HIToolbox
     }
 
     private static func listed(_ id: String, includeDisabled: Bool) throws -> Bool {
-        let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
-        let matches = includeDisabled ? TISCreateInputSourceList(filter, true)
-                                      : TISCreateInputSourceList(filter, false)
-        guard let list = matches?.takeRetainedValue() else {
-            throw InstallError("Could not inspect the requested input source.")
+        // A filtered lookup can return nil for zero matches. Check an
+        // independently positive list before treating absence as evidence.
+        guard let list = TISCreateInputSourceList(nil,includeDisabled)?.takeRetainedValue(),
+              CFArrayGetCount(list) > 0 else {
+            throw InstallError("Could not inspect the keyboard list.")
         }
-        return CFArrayGetCount(list) > 0
+        for i in 0..<CFArrayGetCount(list) {
+            guard let ptr = CFArrayGetValueAtIndex(list,i) else { continue }
+            let source = Unmanaged<TISInputSource>.fromOpaque(ptr).takeUnretainedValue()
+            guard let value = TISGetInputSourceProperty(source,kTISPropertyInputSourceID) else { continue }
+            if (Unmanaged<CFString>.fromOpaque(value).takeUnretainedValue() as String) == id { return true }
+        }
+        return false
     }
 
     static func observe(sourceID: String) async throws {

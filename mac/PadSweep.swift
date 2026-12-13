@@ -60,8 +60,8 @@ struct PadSweep: View {
 
     var body: some View {
         ScrollView {
-            TimelineView(.animation(minimumInterval:1/120,paused:reduceMotion || complete)) { _ in
-                let elapsed = ProcessInfo.processInfo.systemUptime - start
+            InkTimeline(paused:reduceMotion || complete) { instant in
+                let elapsed = max(0,instant - start)
                 let t = reduceMotion || complete ? 1 : min(1,elapsed/item.sweepSeconds)
                 let color = inkTint(scheme)
                 ZStack(alignment:.topLeading) {

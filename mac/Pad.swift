@@ -79,7 +79,11 @@ extension Channel {
             win.isMovableByWindowBackground = true
             win.minSize = NSSize(width:600,height:342)
             win.delegate = self
-            win.contentView = NSHostingView(rootView:PadView(pad:self, model:state))
+            let content = NSHostingView(rootView:PadView(pad:self, model:state))
+            // Switching from writing to review must not resize the window
+            // around the intrinsic width of a different set of buttons.
+            content.sizingOptions = []
+            win.contentView = content
             win.initialFirstResponder = field
             win.center()
             window = win
@@ -150,7 +154,7 @@ extension Channel {
         guard live, let target = model.destination, target.atEnd,
               let caret = model.markCaret, let visible = window?.screen?.visibleFrame,
               let line = InkLine(text:model.original,anchor:caret,visible:visible,
-                                 empty:target.emptyField,previous:liveLine),
+                                 empty:target.emptyField,previous:liveLine,availableWidth:field.visibleRect.width),
               follow(line) else {
             if liveLine != nil { liveLine = nil }
             return false

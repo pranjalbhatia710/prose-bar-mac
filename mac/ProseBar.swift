@@ -577,13 +577,19 @@ final class BarPanel: NSPanel {
     }
     @objc func toggle() {
         guard !settingsOpen else { return }
+        if ProsePad.shared.window?.isKeyWindow == true && ProsePad.shared.preview != nil { return }
         if state.stage == .check { state.reset(); show(); return }
         if state.canBegin { state.begin(); show() }
         else if state.recording { state.finish() }
         else if state.stage == .sending && state.ink != nil { state.cancelAPI(); show() }
         else { show() }
     }
-    @objc func typeDraft() { guard !settingsOpen else { return }; if state.canBegin { state.begin(typing:true, compact:true) }; show() }
+    @objc func typeDraft() {
+        guard !settingsOpen else { return }
+        if ProsePad.shared.window?.isKeyWindow == true && ProsePad.shared.preview != nil { return }
+        if state.canBegin { state.begin(typing:true, compact:true) }
+        show()
+    }
     @objc func pad() { guard !settingsOpen else { return }; ProsePad.shared.show(state:state) }
     @objc func vocabulary() {
         guard !settingsOpen, state.stage == .idle || state.stage == .review else { return }

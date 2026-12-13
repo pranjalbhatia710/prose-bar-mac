@@ -58,6 +58,10 @@ exit "$rc"
 * **Shared calls.** Four calls contribute both speakers. The eight `omitEachConversation` results remove a complete call at a time. A reversal after removing one call shows that the direction depends on that call. These checks cannot establish an effect across dialects, disentangle pace from wording or supply a population confidence interval.
 * **Timing.** Compare the observed first live partial and Stop-to-final timings with their missing counts and maximum packet lag. The [streaming protocol](README.md) replays the same paced audio twice. These timings omit preparation, hardware capture, editing and insertion.
 
+## Release checks
+
+The model choice and failure accounting were fixed before this split was run. On the 16 development clips, the 320 ms live recognizer returned no words twice. The local Parakeet option now requires the TDT v3 pass for every final transcript. The streaming-only run is an experimental baseline. Both reports retain every failed final as deletions. A failed baseline keeps `checksPassed` false. The release requires `requiredFinalsPassed`, which checks complete final delivery and correct reference alignment in both comparisons. A decoder crash, incomplete report, broken pairing or swapped-reference failure fails the job. Scores are reported even when a comparison goes against the expected direction.
+
 ## Credits
 
 Ramon Sanabria, Nina Markl, Andrea Carmantini, Ondrej Klejch, Peter Bell and Nikolay Bogoychev, [The Edinburgh International Accents of English Corpus](https://doi.org/10.7488/ds/7914), University of Edinburgh. The [test subset by abdsha12345](https://huggingface.co/datasets/abdsha12345/english-asr-testsets/tree/ccdbc4e8a8b09450eb5fa07e02b9004853fcebd5) provides the human reference texts and 16 kHz mono WAVs. EdAcc materials including the selected accent descriptions are credited under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). This protocol selects, pairs and orders existing recordings and trims whitespace from the descriptions. No audio or conversation transcripts are distributed with these scripts.
