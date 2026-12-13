@@ -162,17 +162,17 @@ import CoreML
                         compact = try await ShortEncoder.available(models,at:location,allowBuild:true)
                     }
                     if preheat, let manager = finalPass {
-                        // At install, pay the first-call cost on both paths,
-                        // with the common short path last. Never compile a
-                        // graph or load a wider model during an active take.
-                        try await Self.warm(manager)
+                        // Prime only the common path. Running both final
+                        // graphs at setup added work and coincided with
+                        // late previews on both small hosted machines.
                         if let short = compact {
                             do { try await Self.warm(short.recognizer) }
                             catch {
                                 try Task.checkCancellation()
                                 compact = nil
+                                try await Self.warm(manager)
                             }
-                        }
+                        } else { try await Self.warm(manager) }
                         // A first install can spend a minute fetching the
                         // second model. Prime the actual preview path again
                         // at the end of setup, including overlapping hops.
@@ -440,8 +440,10 @@ import CoreML
                 }
                 decoder = engine
                 checksCompleteTake = pair.finalPass != nil
-                await engine.reset()
-                guard !closed, !Task.isCancelled else { return }
+                // Preparation resets the stream after priming. Every successful
+                // or empty take resets it before release, and an interrupted
+                // take retires its engine. Do not rebuild its caches a second
+                // time between the hotkey and the first microphone buffer.
                 if !started { try startInput(fixture:fixture,level:level) }
                 // The causal encoder needs left context. Without it a speaker
                 // who starts immediately can lose the first word. Warm only
@@ -456,6 +458,7 @@ import CoreML
                 let converter = pair.finalPass == nil ? nil : AudioConverter()
                 var take = [Float]()
                 var preview = PreviewPackets()
+                let checkPreview = fixture != nil && CommandLine.arguments.contains("--stream-check")
                 for try await pcm in input.stream {
                     try Task.checkCancellation()
                     if fixture != nil && DispatchTime.now() >= nextMeter && !stopping {
@@ -476,21 +479,17 @@ import CoreML
                         livePacket = batch
                         #endif
                     }
-                    #if PROSE_TIMING_BUILD
-                    let predictionStart = ProcessInfo.processInfo.systemUptime
-                    #endif
+                    let predictionStart = checkPreview ? ProcessInfo.processInfo.systemUptime : 0
                     _ = try await engine.process(audioBuffer:livePacket)
                     if await engine.eouDetected { try await engine.rearm(keepTranscript:true) }
                     let text = await engine.getPartialTranscript().trimmingCharacters(in:.whitespacesAndNewlines)
-                    #if PROSE_TIMING_BUILD
-                    if TimingVariant.trace {
+                    if checkPreview {
                         let now = ProcessInfo.processInfo.systemUptime
                         if now - predictionStart > 0.005 || text != last {
                             print("Preview frame",take.count/16,"ms, spent",Int(1000*(now-predictionStart)),
                                   "ms, text length",text.count,"after Stop",stopping)
                         }
                     }
-                    #endif
                     guard !closed else { return }
                     if !(stopping && checksCompleteTake) && !text.isEmpty && text != last {
                         last = text

@@ -120,6 +120,7 @@ import SwiftUI
             let stream = StreamingSpeech()
             let start = clock()
             var partial: TimeInterval?
+            var input: TimeInterval?
             var stopped: TimeInterval?
             var lag: TimeInterval = 0
             var feed: Task<Void,Never>?
@@ -127,6 +128,7 @@ import SwiftUI
                 stream.start(partial:{ _ in
                     if partial == nil { partial = clock() }
                 },level:{ _ in },fixture:{ sink in
+                    input = clock()
                     // Pace in-memory speech by frame duration. Stop flushes the
                     // same queue as a real take, including the final short chunk.
                     feed = Task { @MainActor in
@@ -152,6 +154,10 @@ import SwiftUI
                 })
             }
             feed?.cancel()
+            if let input {
+                print("Fixture input ms",Int((input-start)*1000),
+                      "first live from input ms",partial.map { Int(($0-input)*1000) } ?? -1)
+            }
             print("Feed lag ms",Int(lag*1000),"Stop to completion ms",stopped.map { Int((clock()-$0)*1000) } ?? -1)
             // This path only ever decodes the built-in, synthetic test clip.
             print("Synthetic packets", samples.count, "first partial ms", partial.map { Int(($0-start)*1000) } ?? -1,
@@ -167,6 +173,13 @@ import SwiftUI
                   model.copiedAndHidden else { return false }
             print("PASS  Synthetic stream",moved ? "selection fallback" : "direct insertion",
                   "first partial ms",Int((partial-start)*1000),"stop to delivery ms",Int((clock()-stopped)*1000))
+            do {
+                let next = try await SpeechModel.shared.acquire()
+                let pending = await next.stream.getPartialTranscript()
+                let ended = await next.stream.eouDetected
+                SpeechModel.shared.release(next.stream,afterFailure:ended || !pending.isEmpty)
+                guard !ended && pending.isEmpty else { print("FAIL  Preview escaped the take"); return false }
+            } catch { return false }
         }
         return true
     }
