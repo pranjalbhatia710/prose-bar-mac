@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>local.fieldnotes.inputmethod.ProseBar</string>
+<key>CFBundleName</key><string>Prose Bar</string>
+<key>CFBundleIconFile</key><string>Prose.icns</string>
+<key>CFBundleExecutable</key><string>ProseBar</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>13</string>
+<key>CFBundleShortVersionString</key><string>0.6.0</string>
+<key>InputMethodConnectionName</key><string>local.fieldnotes.inputmethod.ProseBar.IMK_Connection</string>
+<key>InputMethodServerControllerClass</key><string>ProseInputController</string>
+<key>TISInputSourceID</key><string>local.fieldnotes.inputmethod.ProseBar</string>
+<key>TISIntendedLanguage</key><string>en</string>
+<key>TISIconIsTemplate</key><true/>
+<key>tsInputMethodIconFileKey</key><string>Prose.tiff</string>
+<key>tsInputMethodCharacterRepertoireKey</key><array><string>Latn</string></array>
+<key>tsInputMethodCharacterRepertoireLanguage</key><string>en</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSUIElement</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>Prose Bar uses the microphone only when you start dictation. It does not save recordings.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Transcribe short messages using on-device English speech recognition. With Prose API enabled, the finished transcript goes to Slashy for editing.</string>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+</dict></plist>

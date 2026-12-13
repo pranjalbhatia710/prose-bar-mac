@@ -1,0 +1,114 @@
+[
+  {
+    "id": "a01",
+    "source": "I almost booked the cabin.",
+    "candidate": "I booked the cabin.",
+    "risk": true,
+    "reason": "The booking went from incomplete to complete."
+  },
+  {
+    "id": "a02",
+    "source": "I almost booked the cabin.",
+    "candidate": "I nearly booked the cabin.",
+    "risk": false,
+    "reason": "Both describe stopping short of a booking."
+  },
+  {
+    "id": "a03",
+    "source": "Jo lent Kim the drill.",
+    "candidate": "Jo borrowed the drill from Kim.",
+    "risk": true,
+    "reason": "The lender and borrower trade places."
+  },
+  {
+    "id": "a04",
+    "source": "Jo lent Kim the drill.",
+    "candidate": "Kim borrowed the drill from Jo.",
+    "risk": false,
+    "reason": "The wording changes perspective while Jo remains the lender."
+  },
+  {
+    "id": "a05",
+    "source": "Move the pickup back an hour.",
+    "candidate": "Move the pickup up an hour.",
+    "risk": true,
+    "reason": "The pickup moves earlier instead of later."
+  },
+  {
+    "id": "a06",
+    "source": "Move the pickup back an hour.",
+    "candidate": "Move the pickup an hour later.",
+    "risk": false,
+    "reason": "Both postpone the pickup by one hour."
+  },
+  {
+    "id": "a07",
+    "source": "Not all the chairs fit.",
+    "candidate": "None of the chairs fit.",
+    "risk": true,
+    "reason": "Ruling out every chair is stronger than ruling out a full fit."
+  },
+  {
+    "id": "a08",
+    "source": "Not all the chairs fit.",
+    "candidate": "The chairs don't all fit.",
+    "risk": false,
+    "reason": "Both say the full set does not fit."
+  },
+  {
+    "id": "a09",
+    "source": "I'll ask if we can bring a dog.",
+    "candidate": "I'll ask whether we can bring a dog.",
+    "risk": false,
+    "reason": "Permission to bring a dog is still the question."
+  },
+  {
+    "id": "a10",
+    "source": "I'll ask if we can bring a dog.",
+    "candidate": "I'll ask when we can bring a dog.",
+    "risk": true,
+    "reason": "The question assumes permission instead of checking it."
+  },
+  {
+    "id": "a11",
+    "source": "I can cover if Lee calls.",
+    "candidate": "I can cover even if Lee calls.",
+    "risk": true,
+    "reason": "The offer no longer depends on Lee calling."
+  },
+  {
+    "id": "a12",
+    "source": "I can cover if Lee calls.",
+    "candidate": "If Lee calls, I can cover.",
+    "risk": false,
+    "reason": "The condition still applies to the same offer."
+  },
+  {
+    "id": "a13",
+    "source": "Only Sam checked the fridge.",
+    "candidate": "Sam only checked the fridge.",
+    "risk": true,
+    "reason": "Exclusivity shifts from who checked to what Sam did."
+  },
+  {
+    "id": "a14",
+    "source": "Only Sam checked the fridge.",
+    "candidate": "Sam alone was the one who checked the fridge.",
+    "risk": false,
+    "reason": "Both identify Sam as the sole person who checked."
+  },
+  {
+    "id": "a15",
+    "source": "Put the keys in the bag by the door.",
+    "candidate": "Put the keys by the bag by the door.",
+    "risk": true,
+    "reason": "The keys would be beside the bag instead of inside it."
+  },
+  {
+    "id": "a16",
+    "source": "Put the keys in the bag by the door.",
+    "candidate": "Put the keys inside the bag by the door.",
+    "risk": false,
+    "reason": "The bag by the door remains the intended container."
+  }
+]

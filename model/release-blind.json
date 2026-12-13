@@ -1,0 +1,242 @@
+[
+  {
+    "id": "r01",
+    "source": "it was a very very long walk back",
+    "target": "it was a very very long walk back",
+    "kind": "preserve"
+  },
+  {
+    "id": "r02",
+    "source": "please put the the spare key in the blue bowl",
+    "target": "please put the spare key in the blue bowl",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r03",
+    "source": "Can you check what time the train to Wagga Wagga leaves?",
+    "target": "Can you check what time the train to Wagga Wagga leaves?",
+    "kind": "preserve"
+  },
+  {
+    "id": "r04",
+    "source": "I thought that that invoice had already been paid.",
+    "target": "I thought that that invoice had already been paid.",
+    "kind": "preserve"
+  },
+  {
+    "id": "r05",
+    "source": "my flight lands at um half past eight",
+    "target": "my flight lands at half past eight",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r06",
+    "source": "We need to to renew the parking permit by June.",
+    "target": "We need to renew the parking permit by June.",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r07",
+    "source": "Could you, uh, save me an aisle seat?",
+    "target": "Could you save me an aisle seat?",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r08",
+    "source": "wait wait wait I left my headphones on the bus",
+    "target": "wait wait wait I left my headphones on the bus",
+    "kind": "preserve"
+  },
+  {
+    "id": "r09",
+    "source": "is there a a quieter table near the window",
+    "target": "is there a quieter table near the window",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r10",
+    "source": "The only change we had had approval for was the new sign.",
+    "target": "The only change we had had approval for was the new sign.",
+    "kind": "preserve"
+  },
+  {
+    "id": "r11",
+    "source": "I can bring the chairs if if you can bring the tent.",
+    "target": "I can bring the chairs if you can bring the tent.",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r12",
+    "source": "she said “um” twice before she gave her name",
+    "target": "she said “um” twice before she gave her name",
+    "kind": "preserve"
+  },
+  {
+    "id": "r13",
+    "source": "I like the green one way way more",
+    "target": "I like the green one way way more",
+    "kind": "preserve"
+  },
+  {
+    "id": "r14",
+    "source": "The question is whether the backup we had had enough space.",
+    "target": "The question is whether the backup we had had enough space.",
+    "kind": "preserve"
+  },
+  {
+    "id": "r15",
+    "source": "send the revised estimate to uh Priya before lunch",
+    "target": "send the revised estimate to Priya before lunch",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r16",
+    "source": "Are we still meeting at at the south entrance?",
+    "target": "Are we still meeting at the south entrance?",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r17",
+    "source": "Did you put the order in in time for pickup?",
+    "target": "Did you put the order in in time for pickup?",
+    "kind": "preserve"
+  },
+  {
+    "id": "r18",
+    "source": "the gate code is is on the back of the pass",
+    "target": "the gate code is on the back of the pass",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r19",
+    "source": "There are, um, six cartons left in storage.",
+    "target": "There are six cartons left in storage.",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r20",
+    "source": "please please don't tell him about the cake",
+    "target": "please please don't tell him about the cake",
+    "kind": "preserve"
+  },
+  {
+    "id": "r21",
+    "source": "could you send me me a photo of the label",
+    "target": "could you send me a photo of the label",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r22",
+    "source": "The only opening I have is uh Wednesday at noon.",
+    "target": "The only opening I have is Wednesday at noon.",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r23",
+    "source": "Add a comma after the word however.",
+    "target": "Add a comma after the word however.",
+    "kind": "preserve"
+  },
+  {
+    "id": "r24",
+    "source": "I don't think I can make it but I'll try really really hard",
+    "target": "I don't think I can make it but I'll try really really hard",
+    "kind": "preserve"
+  },
+  {
+    "id": "r25",
+    "source": "The samples are from the lab at UM Health.",
+    "target": "The samples are from the lab at UM Health.",
+    "kind": "preserve"
+  },
+  {
+    "id": "r26",
+    "source": "we should check with with payroll before changing the date",
+    "target": "we should check with payroll before changing the date",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r27",
+    "source": "What it comes down to is nobody knows who signed off on it.",
+    "target": "What it comes down to is nobody knows who signed off on it.",
+    "kind": "preserve"
+  },
+  {
+    "id": "r28",
+    "source": "my jacket's in the um coat closet by the stairs",
+    "target": "my jacket's in the coat closet by the stairs",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r29",
+    "source": "Can we book the same room we were in in March?",
+    "target": "Can we book the same room we were in in March?",
+    "kind": "preserve"
+  },
+  {
+    "id": "r30",
+    "source": "her first word was bye bye",
+    "target": "her first word was bye bye",
+    "kind": "preserve"
+  },
+  {
+    "id": "r31",
+    "source": "Please attach both copies of of the signed lease.",
+    "target": "Please attach both copies of the signed lease.",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r32",
+    "source": "I meant the band The The, not the other one.",
+    "target": "I meant the band The The, not the other one.",
+    "kind": "preserve"
+  },
+  {
+    "id": "r33",
+    "source": "is the shuttle still running after uh midnight",
+    "target": "is the shuttle still running after midnight",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r34",
+    "source": "The new label should read “no no-show fee”.",
+    "target": "The new label should read “no no-show fee”.",
+    "kind": "preserve"
+  },
+  {
+    "id": "r35",
+    "source": "I think we we left the porch light on.",
+    "target": "I think we left the porch light on.",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r36",
+    "source": "please hold off on the order until until I hear back",
+    "target": "please hold off on the order until I hear back",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r37",
+    "source": "no no that's the right address",
+    "target": "no no that's the right address",
+    "kind": "preserve"
+  },
+  {
+    "id": "r38",
+    "source": "The refund should take, um, three business days.",
+    "target": "The refund should take three business days.",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r39",
+    "source": "can you grab some milk on on your way home",
+    "target": "can you grab some milk on your way home",
+    "kind": "cleanup"
+  },
+  {
+    "id": "r40",
+    "source": "I want the old old version from before the redesign",
+    "target": "I want the old old version from before the redesign",
+    "kind": "preserve"
+  }
+]

@@ -1,0 +1,1538 @@
+{
+  "trained": {
+    "version": 1,
+    "threshold": 0.9,
+    "weights": [
+      -3.8726657,
+      7.2633886,
+      3.5096756,
+      4.4362888,
+      8.1889557,
+      -4.5338123,
+      -5.8047809,
+      -5.2183427,
+      -2.4586859,
+      0,
+      -3.9511314,
+      -6.4455432,
+      -3.614433,
+      -0.1909728,
+      2.5082582,
+      -6.6400632,
+      -7.6748917,
+      0
+    ],
+    "sentences": 5262,
+    "tokenCount": 32462
+  },
+  "scores": {
+    "release": {
+      "correct": 61,
+      "changed": 41,
+      "clean": 20,
+      "controls": 41,
+      "damaged": 0,
+      "other": 0,
+      "meanMs": 0.0595365853657628,
+      "failures": [
+        {
+          "id": "b06",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "we need a b-bigger pot"
+        },
+        {
+          "id": "b10",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "Could you you grab my coat?"
+        },
+        {
+          "id": "b12",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "Erm, I'm still waiting for a receipt."
+        },
+        {
+          "id": "b13",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "I th-think it's under the sink."
+        },
+        {
+          "id": "b18",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "that's in in the blue folder"
+        },
+        {
+          "id": "b20",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "uh it could be as late as 9:15"
+        },
+        {
+          "id": "b21",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "I'll check with with Noor before I agree."
+        },
+        {
+          "id": "b25",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "p-please don't change my seat"
+        },
+        {
+          "id": "b30",
+          "kind": "exact_phrase_restart",
+          "control": false,
+          "actual": "do we need to do we need to book ahead?"
+        },
+        {
+          "id": "b38",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "The tr-train leaves at 8:02."
+        },
+        {
+          "id": "b39",
+          "kind": "successive_hesitations",
+          "control": false,
+          "actual": "um uh is this seat taken?"
+        },
+        {
+          "id": "b42",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "we're g-going to need two more chairs"
+        },
+        {
+          "id": "b47",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "Erm we can't promise delivery by the 7th."
+        },
+        {
+          "id": "b49",
+          "kind": "exact_phrase_restart",
+          "control": false,
+          "actual": "can you send can you send the map again"
+        },
+        {
+          "id": "h03",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "we parked on on the roof"
+        },
+        {
+          "id": "h08",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "Um, could we split the fare?"
+        },
+        {
+          "id": "h09",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "The, um, green one costs less."
+        },
+        {
+          "id": "h12",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "I'll bring bring a towel just in case."
+        },
+        {
+          "id": "h14",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "uh is the pharmacy open today"
+        },
+        {
+          "id": "h21",
+          "kind": "internal_hesitation",
+          "control": false,
+          "actual": "We might uh stay until August."
+        },
+        {
+          "id": "h24",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "I can meet you at at half past two."
+        }
+      ],
+      "predictions": [
+        {
+          "id": "b01",
+          "text": "can we get a table outside?"
+        },
+        {
+          "id": "b02",
+          "text": "it's been a long long week"
+        },
+        {
+          "id": "b03",
+          "text": "I left the charger upstairs."
+        },
+        {
+          "id": "b04",
+          "text": "I'll bring what I can, no guarantees."
+        },
+        {
+          "id": "b05",
+          "text": "She said \"uh, try again\" and hung up."
+        },
+        {
+          "id": "b06",
+          "text": "we need a b-bigger pot"
+        },
+        {
+          "id": "b07",
+          "text": "Ravi might join us on the 12th."
+        },
+        {
+          "id": "b08",
+          "text": "Is that that bakery you liked?"
+        },
+        {
+          "id": "b09",
+          "text": "Meet me on June 4th, sorry, June 5th."
+        },
+        {
+          "id": "b10",
+          "text": "Could you you grab my coat?"
+        },
+        {
+          "id": "b11",
+          "text": "Type the word erm in the box."
+        },
+        {
+          "id": "b12",
+          "text": "Erm, I'm still waiting for a receipt."
+        },
+        {
+          "id": "b13",
+          "text": "I th-think it's under the sink."
+        },
+        {
+          "id": "b14",
+          "text": "nah nah I'm good lol"
+        },
+        {
+          "id": "b15",
+          "text": "Can we leave by noon?"
+        },
+        {
+          "id": "b16",
+          "text": "We had had enough by then."
+        },
+        {
+          "id": "b17",
+          "text": "Take the left exit, I mean the right one."
+        },
+        {
+          "id": "b18",
+          "text": "that's in in the blue folder"
+        },
+        {
+          "id": "b19",
+          "text": "Uh-huh, same time as usual."
+        },
+        {
+          "id": "b20",
+          "text": "uh it could be as late as 9:15"
+        },
+        {
+          "id": "b21",
+          "text": "I'll check with with Noor before I agree."
+        },
+        {
+          "id": "b22",
+          "text": "I forgot to lock up"
+        },
+        {
+          "id": "b23",
+          "text": "No, no, leave the lights on."
+        },
+        {
+          "id": "b24",
+          "text": "Mina's off May 8 through May 11."
+        },
+        {
+          "id": "b25",
+          "text": "p-please don't change my seat"
+        },
+        {
+          "id": "b26",
+          "text": "I can't go. Wait, I can if Jo drives."
+        },
+        {
+          "id": "b27",
+          "text": "It's probably on the other side."
+        },
+        {
+          "id": "b28",
+          "text": "We'll go if and only if it's dry."
+        },
+        {
+          "id": "b29",
+          "text": "Her last name is Um."
+        },
+        {
+          "id": "b30",
+          "text": "do we need to do we need to book ahead?"
+        },
+        {
+          "id": "b31",
+          "text": "It's a no-no at school."
+        },
+        {
+          "id": "b32",
+          "text": "The label says \"do not notate\"."
+        },
+        {
+          "id": "b33",
+          "text": "are we still on for the 23rd?"
+        },
+        {
+          "id": "b34",
+          "text": "I'd rather not not book it yet."
+        },
+        {
+          "id": "b35",
+          "text": "I need a ride to the shop."
+        },
+        {
+          "id": "b36",
+          "text": "I could ask around."
+        },
+        {
+          "id": "b37",
+          "text": "We can can peaches on Sunday."
+        },
+        {
+          "id": "b38",
+          "text": "The tr-train leaves at 8:02."
+        },
+        {
+          "id": "b39",
+          "text": "um uh is this seat taken?"
+        },
+        {
+          "id": "b40",
+          "text": "I said I might, I didn't say I would."
+        },
+        {
+          "id": "b41",
+          "text": "Please call Bo Bo after class."
+        },
+        {
+          "id": "b42",
+          "text": "we're g-going to need two more chairs"
+        },
+        {
+          "id": "b43",
+          "text": "uh-oh, I sent the wrong one"
+        },
+        {
+          "id": "b44",
+          "text": "I owe you about $14."
+        },
+        {
+          "id": "b45",
+          "text": "Did anyone see my other glove?"
+        },
+        {
+          "id": "b46",
+          "text": "I like you, but I don't like like you."
+        },
+        {
+          "id": "b47",
+          "text": "Erm we can't promise delivery by the 7th."
+        },
+        {
+          "id": "b48",
+          "text": "Call me after after-school care ends."
+        },
+        {
+          "id": "b49",
+          "text": "can you send can you send the map again"
+        },
+        {
+          "id": "b50",
+          "text": "The pin is seven seven two five."
+        },
+        {
+          "id": "h01",
+          "text": "Do you know who Whoopi plays?"
+        },
+        {
+          "id": "h02",
+          "text": "My flight lands at nine."
+        },
+        {
+          "id": "h03",
+          "text": "we parked on on the roof"
+        },
+        {
+          "id": "h04",
+          "text": "Tell her I really really miss her."
+        },
+        {
+          "id": "h05",
+          "text": "I put the spare key in the jar."
+        },
+        {
+          "id": "h06",
+          "text": "What it is is a loose wire."
+        },
+        {
+          "id": "h07",
+          "text": "He asked, \"Um, where's my bag?\""
+        },
+        {
+          "id": "h08",
+          "text": "Um, could we split the fare?"
+        },
+        {
+          "id": "h09",
+          "text": "The, um, green one costs less."
+        },
+        {
+          "id": "h10",
+          "text": "I do do the dishes most nights."
+        },
+        {
+          "id": "h11",
+          "text": "Wait, wait, I'm still on mute."
+        },
+        {
+          "id": "h12",
+          "text": "I'll bring bring a towel just in case."
+        },
+        {
+          "id": "h13",
+          "text": "It's a ten minute walk."
+        },
+        {
+          "id": "h14",
+          "text": "uh is the pharmacy open today"
+        },
+        {
+          "id": "h15",
+          "text": "The last two digits are four four."
+        },
+        {
+          "id": "h16",
+          "text": "Can you take the trash out? Actually, I'll do it."
+        },
+        {
+          "id": "h17",
+          "text": "Keep the um in the recording."
+        },
+        {
+          "id": "h18",
+          "text": "is there a lift near gate six"
+        },
+        {
+          "id": "h19",
+          "text": "I think we owe Pat $30."
+        },
+        {
+          "id": "h20",
+          "text": "A win is a win."
+        },
+        {
+          "id": "h21",
+          "text": "We might uh stay until August."
+        },
+        {
+          "id": "h22",
+          "text": "You know, like, just hang out."
+        },
+        {
+          "id": "h23",
+          "text": "Lee said that that would be fine."
+        },
+        {
+          "id": "h24",
+          "text": "I can meet you at at half past two."
+        },
+        {
+          "id": "h25",
+          "text": "I won't have cash until payday."
+        },
+        {
+          "id": "h26",
+          "text": "Uh-uh, that's my dad's bike."
+        },
+        {
+          "id": "h27",
+          "text": "Could you check the oven?"
+        },
+        {
+          "id": "h28",
+          "text": "It's due on the 18th, no, the 19th."
+        },
+        {
+          "id": "h29",
+          "text": "We have to pick a new route."
+        },
+        {
+          "id": "h30",
+          "text": "That's a very, very small chance."
+        },
+        {
+          "id": "h31",
+          "text": "Please put it back in the fridge."
+        },
+        {
+          "id": "h32",
+          "text": "The sign says \"Go go go!\""
+        }
+      ]
+    },
+    "untouched": {
+      "correct": 41,
+      "changed": 41,
+      "clean": 0,
+      "controls": 41,
+      "damaged": 0,
+      "other": 0,
+      "meanMs": 0.00012195121951219512,
+      "failures": [
+        {
+          "id": "b01",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "um, can we get a table outside?"
+        },
+        {
+          "id": "b03",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "I left the the charger upstairs."
+        },
+        {
+          "id": "b06",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "we need a b-bigger pot"
+        },
+        {
+          "id": "b07",
+          "kind": "internal_hesitation",
+          "control": false,
+          "actual": "Ravi might uh join us on the 12th."
+        },
+        {
+          "id": "b10",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "Could you you grab my coat?"
+        },
+        {
+          "id": "b12",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "Erm, I'm still waiting for a receipt."
+        },
+        {
+          "id": "b13",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "I th-think it's under the sink."
+        },
+        {
+          "id": "b15",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "Can we, um, leave by noon?"
+        },
+        {
+          "id": "b18",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "that's in in the blue folder"
+        },
+        {
+          "id": "b20",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "uh it could be as late as 9:15"
+        },
+        {
+          "id": "b21",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "I'll check with with Noor before I agree."
+        },
+        {
+          "id": "b22",
+          "kind": "hesitation_and_duplicate",
+          "control": false,
+          "actual": "um, I forgot to to lock up"
+        },
+        {
+          "id": "b25",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "p-please don't change my seat"
+        },
+        {
+          "id": "b27",
+          "kind": "internal_hesitation",
+          "control": false,
+          "actual": "It's erm probably on the other side."
+        },
+        {
+          "id": "b30",
+          "kind": "exact_phrase_restart",
+          "control": false,
+          "actual": "do we need to do we need to book ahead?"
+        },
+        {
+          "id": "b33",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "uh, are we still on for the 23rd?"
+        },
+        {
+          "id": "b35",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "I need a a ride to the shop."
+        },
+        {
+          "id": "b36",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "I could, uh, ask around."
+        },
+        {
+          "id": "b38",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "The tr-train leaves at 8:02."
+        },
+        {
+          "id": "b39",
+          "kind": "successive_hesitations",
+          "control": false,
+          "actual": "um uh is this seat taken?"
+        },
+        {
+          "id": "b42",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "we're g-going to need two more chairs"
+        },
+        {
+          "id": "b44",
+          "kind": "internal_hesitation",
+          "control": false,
+          "actual": "I owe you um, about $14."
+        },
+        {
+          "id": "b45",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "Did anyone see my my other glove?"
+        },
+        {
+          "id": "b47",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "Erm we can't promise delivery by the 7th."
+        },
+        {
+          "id": "b49",
+          "kind": "exact_phrase_restart",
+          "control": false,
+          "actual": "can you send can you send the map again"
+        },
+        {
+          "id": "h02",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "My flight, uh, lands at nine."
+        },
+        {
+          "id": "h03",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "we parked on on the roof"
+        },
+        {
+          "id": "h05",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "I put the spare key in the the jar."
+        },
+        {
+          "id": "h08",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "Um, could we split the fare?"
+        },
+        {
+          "id": "h09",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "The, um, green one costs less."
+        },
+        {
+          "id": "h12",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "I'll bring bring a towel just in case."
+        },
+        {
+          "id": "h13",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "It's, uh, a ten minute walk."
+        },
+        {
+          "id": "h14",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "uh is the pharmacy open today"
+        },
+        {
+          "id": "h18",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "is there a a lift near gate six"
+        },
+        {
+          "id": "h19",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "I think, um, we owe Pat $30."
+        },
+        {
+          "id": "h21",
+          "kind": "internal_hesitation",
+          "control": false,
+          "actual": "We might uh stay until August."
+        },
+        {
+          "id": "h24",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "I can meet you at at half past two."
+        },
+        {
+          "id": "h25",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "uh, I won't have cash until payday."
+        },
+        {
+          "id": "h27",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "Could you, um, check the oven?"
+        },
+        {
+          "id": "h29",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "We have to to pick a new route."
+        },
+        {
+          "id": "h31",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "Please put it it back in the fridge."
+        }
+      ]
+    },
+    "current": {
+      "correct": 49,
+      "changed": 41,
+      "clean": 8,
+      "controls": 41,
+      "damaged": 0,
+      "other": 1,
+      "meanMs": 0.05131707317082257,
+      "failures": [
+        {
+          "id": "b01",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "um, can we get a table outside?"
+        },
+        {
+          "id": "b06",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "we need a b-bigger pot"
+        },
+        {
+          "id": "b07",
+          "kind": "internal_hesitation",
+          "control": false,
+          "actual": "Ravi might uh join us on the 12th."
+        },
+        {
+          "id": "b10",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "Could you you grab my coat?"
+        },
+        {
+          "id": "b12",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "Erm, I'm still waiting for a receipt."
+        },
+        {
+          "id": "b13",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "I th-think it's under the sink."
+        },
+        {
+          "id": "b15",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "Can we, um, leave by noon?"
+        },
+        {
+          "id": "b20",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "uh it could be as late as 9:15"
+        },
+        {
+          "id": "b22",
+          "kind": "hesitation_and_duplicate",
+          "control": false,
+          "actual": "um, I forgot to lock up"
+        },
+        {
+          "id": "b25",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "p-please don't change my seat"
+        },
+        {
+          "id": "b27",
+          "kind": "internal_hesitation",
+          "control": false,
+          "actual": "It's erm probably on the other side."
+        },
+        {
+          "id": "b30",
+          "kind": "exact_phrase_restart",
+          "control": false,
+          "actual": "do we need to do we need to book ahead?"
+        },
+        {
+          "id": "b33",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "uh, are we still on for the 23rd?"
+        },
+        {
+          "id": "b36",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "I could, uh, ask around."
+        },
+        {
+          "id": "b38",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "The tr-train leaves at 8:02."
+        },
+        {
+          "id": "b39",
+          "kind": "successive_hesitations",
+          "control": false,
+          "actual": "um uh is this seat taken?"
+        },
+        {
+          "id": "b42",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "we're g-going to need two more chairs"
+        },
+        {
+          "id": "b44",
+          "kind": "internal_hesitation",
+          "control": false,
+          "actual": "I owe you um, about $14."
+        },
+        {
+          "id": "b45",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "Did anyone see my my other glove?"
+        },
+        {
+          "id": "b47",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "Erm we can't promise delivery by the 7th."
+        },
+        {
+          "id": "b49",
+          "kind": "exact_phrase_restart",
+          "control": false,
+          "actual": "can you send can you send the map again"
+        },
+        {
+          "id": "h02",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "My flight, uh, lands at nine."
+        },
+        {
+          "id": "h08",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "Um, could we split the fare?"
+        },
+        {
+          "id": "h09",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "The, um, green one costs less."
+        },
+        {
+          "id": "h12",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "I'll bring bring a towel just in case."
+        },
+        {
+          "id": "h13",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "It's, uh, a ten minute walk."
+        },
+        {
+          "id": "h14",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "uh is the pharmacy open today"
+        },
+        {
+          "id": "h19",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "I think, um, we owe Pat $30."
+        },
+        {
+          "id": "h21",
+          "kind": "internal_hesitation",
+          "control": false,
+          "actual": "We might uh stay until August."
+        },
+        {
+          "id": "h24",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "I can meet you at at half past two."
+        },
+        {
+          "id": "h25",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "uh, I won't have cash until payday."
+        },
+        {
+          "id": "h27",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "Could you, um, check the oven?"
+        },
+        {
+          "id": "h31",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "Please put it it back in the fridge."
+        }
+      ]
+    },
+    "naive": {
+      "correct": 44,
+      "changed": 41,
+      "clean": 27,
+      "controls": 41,
+      "damaged": 24,
+      "other": 7,
+      "meanMs": 0.0014146341460688813,
+      "failures": [
+        {
+          "id": "b02",
+          "kind": "emphasis",
+          "control": true,
+          "actual": "it's been a long week"
+        },
+        {
+          "id": "b05",
+          "kind": "quoted_speech",
+          "control": true,
+          "actual": "She said \"try again\" and hung up."
+        },
+        {
+          "id": "b06",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "we need a b-bigger pot"
+        },
+        {
+          "id": "b08",
+          "kind": "grammatical_repeat",
+          "control": true,
+          "actual": "Is that bakery you liked?"
+        },
+        {
+          "id": "b11",
+          "kind": "mentioned_word",
+          "control": true,
+          "actual": "Type the word in the box."
+        },
+        {
+          "id": "b13",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "I th-think it's under the sink."
+        },
+        {
+          "id": "b14",
+          "kind": "conversational_repeat",
+          "control": true,
+          "actual": "nah I'm good lol"
+        },
+        {
+          "id": "b15",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "Can we, leave by noon?"
+        },
+        {
+          "id": "b16",
+          "kind": "grammatical_repeat",
+          "control": true,
+          "actual": "We had enough by then."
+        },
+        {
+          "id": "b19",
+          "kind": "affirmation",
+          "control": true,
+          "actual": "-huh, same time as usual."
+        },
+        {
+          "id": "b25",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "p-please don't change my seat"
+        },
+        {
+          "id": "b29",
+          "kind": "personal_name",
+          "control": true,
+          "actual": "Her last name is ."
+        },
+        {
+          "id": "b30",
+          "kind": "exact_phrase_restart",
+          "control": false,
+          "actual": "do we need to do we need to book ahead?"
+        },
+        {
+          "id": "b34",
+          "kind": "ambiguous_double_negative",
+          "control": true,
+          "actual": "I'd rather not book it yet."
+        },
+        {
+          "id": "b36",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "I could, ask around."
+        },
+        {
+          "id": "b37",
+          "kind": "modal_and_verb",
+          "control": true,
+          "actual": "We can peaches on Sunday."
+        },
+        {
+          "id": "b38",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "The tr-train leaves at 8:02."
+        },
+        {
+          "id": "b41",
+          "kind": "personal_name",
+          "control": true,
+          "actual": "Please call Bo after class."
+        },
+        {
+          "id": "b42",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "we're g-going to need two more chairs"
+        },
+        {
+          "id": "b43",
+          "kind": "interjection",
+          "control": true,
+          "actual": "-oh, I sent the wrong one"
+        },
+        {
+          "id": "b46",
+          "kind": "colloquial_emphasis",
+          "control": true,
+          "actual": "I like you, but I don't like you."
+        },
+        {
+          "id": "b48",
+          "kind": "compound_boundary",
+          "control": true,
+          "actual": "Call me after-school care ends."
+        },
+        {
+          "id": "b49",
+          "kind": "exact_phrase_restart",
+          "control": false,
+          "actual": "can you send can you send the map again"
+        },
+        {
+          "id": "b50",
+          "kind": "spoken_digits",
+          "control": true,
+          "actual": "The pin is seven two five."
+        },
+        {
+          "id": "h02",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "My flight, lands at nine."
+        },
+        {
+          "id": "h04",
+          "kind": "emphasis",
+          "control": true,
+          "actual": "Tell her I really miss her."
+        },
+        {
+          "id": "h06",
+          "kind": "grammatical_repeat",
+          "control": true,
+          "actual": "What it is a loose wire."
+        },
+        {
+          "id": "h07",
+          "kind": "direct_quote",
+          "control": true,
+          "actual": "He asked, \"where's my bag?\""
+        },
+        {
+          "id": "h09",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "The, green one costs less."
+        },
+        {
+          "id": "h10",
+          "kind": "emphatic_auxiliary",
+          "control": true,
+          "actual": "I do the dishes most nights."
+        },
+        {
+          "id": "h13",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "It's, a ten minute walk."
+        },
+        {
+          "id": "h15",
+          "kind": "spoken_digits",
+          "control": true,
+          "actual": "The last two digits are four."
+        },
+        {
+          "id": "h17",
+          "kind": "mentioned_word",
+          "control": true,
+          "actual": "Keep the in the recording."
+        },
+        {
+          "id": "h19",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "I think, we owe Pat $30."
+        },
+        {
+          "id": "h23",
+          "kind": "grammatical_repeat",
+          "control": true,
+          "actual": "Lee said that would be fine."
+        },
+        {
+          "id": "h26",
+          "kind": "negative_interjection",
+          "control": true,
+          "actual": "-that's my dad's bike."
+        },
+        {
+          "id": "h27",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "Could you, check the oven?"
+        },
+        {
+          "id": "h32",
+          "kind": "quoted_repeat",
+          "control": true,
+          "actual": "The sign says \"Go go!\""
+        }
+      ]
+    },
+    "learned": {
+      "correct": 59,
+      "changed": 41,
+      "clean": 20,
+      "controls": 41,
+      "damaged": 2,
+      "other": 6,
+      "meanMs": 0.0119756097560067,
+      "failures": [
+        {
+          "id": "b06",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "we need a b-bigger pot"
+        },
+        {
+          "id": "b13",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "I th-think it's under the sink."
+        },
+        {
+          "id": "b15",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "Can we, leave by noon?"
+        },
+        {
+          "id": "b18",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "that's in in the blue folder"
+        },
+        {
+          "id": "b21",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "I'll check with with Noor before I agree."
+        },
+        {
+          "id": "b25",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "p-please don't change my seat"
+        },
+        {
+          "id": "b30",
+          "kind": "exact_phrase_restart",
+          "control": false,
+          "actual": "do we need to do we need to book ahead?"
+        },
+        {
+          "id": "b36",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "I could, ask around."
+        },
+        {
+          "id": "b37",
+          "kind": "modal_and_verb",
+          "control": true,
+          "actual": "We can peaches on Sunday."
+        },
+        {
+          "id": "b38",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "The tr-train leaves at 8:02."
+        },
+        {
+          "id": "b39",
+          "kind": "successive_hesitations",
+          "control": false,
+          "actual": "um uh is this seat taken?"
+        },
+        {
+          "id": "b42",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "we're g-going to need two more chairs"
+        },
+        {
+          "id": "b49",
+          "kind": "exact_phrase_restart",
+          "control": false,
+          "actual": "can you send can you send the map again"
+        },
+        {
+          "id": "h02",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "My flight, lands at nine."
+        },
+        {
+          "id": "h03",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "we parked on on the roof"
+        },
+        {
+          "id": "h06",
+          "kind": "grammatical_repeat",
+          "control": true,
+          "actual": "What it is a loose wire."
+        },
+        {
+          "id": "h09",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "The, um, green one costs less."
+        },
+        {
+          "id": "h12",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "I'll bring bring a towel just in case."
+        },
+        {
+          "id": "h13",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "It's, a ten minute walk."
+        },
+        {
+          "id": "h14",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "uh is the pharmacy open today"
+        },
+        {
+          "id": "h19",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "I think, we owe Pat $30."
+        },
+        {
+          "id": "h24",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "I can meet you at at half past two."
+        },
+        {
+          "id": "h27",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "Could you, check the oven?"
+        }
+      ]
+    },
+    "guarded": {
+      "correct": 55,
+      "changed": 41,
+      "clean": 15,
+      "controls": 41,
+      "damaged": 1,
+      "other": 6,
+      "meanMs": 0.08502439024381157,
+      "failures": [
+        {
+          "id": "b06",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "we need a b-bigger pot"
+        },
+        {
+          "id": "b10",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "Could you you grab my coat?"
+        },
+        {
+          "id": "b12",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "Erm, I'm still waiting for a receipt."
+        },
+        {
+          "id": "b13",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "I th-think it's under the sink."
+        },
+        {
+          "id": "b15",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "Can we, leave by noon?"
+        },
+        {
+          "id": "b18",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "that's in in the blue folder"
+        },
+        {
+          "id": "b21",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "I'll check with with Noor before I agree."
+        },
+        {
+          "id": "b25",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "p-please don't change my seat"
+        },
+        {
+          "id": "b30",
+          "kind": "exact_phrase_restart",
+          "control": false,
+          "actual": "do we need to do we need to book ahead?"
+        },
+        {
+          "id": "b36",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "I could, ask around."
+        },
+        {
+          "id": "b38",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "The tr-train leaves at 8:02."
+        },
+        {
+          "id": "b39",
+          "kind": "successive_hesitations",
+          "control": false,
+          "actual": "um uh is this seat taken?"
+        },
+        {
+          "id": "b42",
+          "kind": "partial_word_stutter",
+          "control": false,
+          "actual": "we're g-going to need two more chairs"
+        },
+        {
+          "id": "b47",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "Erm we can't promise delivery by the 7th."
+        },
+        {
+          "id": "b49",
+          "kind": "exact_phrase_restart",
+          "control": false,
+          "actual": "can you send can you send the map again"
+        },
+        {
+          "id": "h02",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "My flight, lands at nine."
+        },
+        {
+          "id": "h03",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "we parked on on the roof"
+        },
+        {
+          "id": "h06",
+          "kind": "grammatical_repeat",
+          "control": true,
+          "actual": "What it is a loose wire."
+        },
+        {
+          "id": "h08",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "Um, could we split the fare?"
+        },
+        {
+          "id": "h09",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "The, um, green one costs less."
+        },
+        {
+          "id": "h12",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "I'll bring bring a towel just in case."
+        },
+        {
+          "id": "h13",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "It's, a ten minute walk."
+        },
+        {
+          "id": "h14",
+          "kind": "initial_hesitation",
+          "control": false,
+          "actual": "uh is the pharmacy open today"
+        },
+        {
+          "id": "h19",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "I think, we owe Pat $30."
+        },
+        {
+          "id": "h21",
+          "kind": "internal_hesitation",
+          "control": false,
+          "actual": "We might uh stay until August."
+        },
+        {
+          "id": "h24",
+          "kind": "accidental_duplicate",
+          "control": false,
+          "actual": "I can meet you at at half past two."
+        },
+        {
+          "id": "h27",
+          "kind": "bracketed_hesitation",
+          "control": false,
+          "actual": "Could you, check the oven?"
+        }
+      ]
+    }
+  },
+  "host": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "fixtures": [
+    "a8eebccd5016454dda87a95a027fb43353a3392b23869728bc027c8214ae4791",
+    "fd5452f4d8adea281389fcc69e629591c11290ce0def7319d8402862ecbeb81b"
+  ],
+  "training_source": {
+    "tagger.js": "b849a64a047cfb668634c5d47940ee6e611bd25f072338babc9d45814fcaded7",
+    "train.js": "f3c7dfedb606e5643e391f5c5572c128feb17b351b6ce055828b70ac22f467e5",
+    "evaluate.js": "51294badb71186fe597a5d292b8503817d4263e427dfe3d9b2bd9c916b0e4de7",
+    "suggestion.js": "51d001fd3945987f855389b7ce7640874e3ea5af30eeb3cf67ac20ca5b7a6dd4",
+    "review.js": "afba64843d9a4a37913d3eec2ed5f90343c019d8e1eef73dd329fb028508215a"
+  },
+  "test": "post-fix regression on both known sets, no longer blind",
+  "editor_sha256": "c81ab6dcc31977eb6066b26f8bf537bb414e01be6cf0e17093378318364edbd7"
+}

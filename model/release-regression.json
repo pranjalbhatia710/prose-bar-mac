@@ -1,0 +1,304 @@
+{
+  "predictions": [
+    {
+      "id": "r01",
+      "existing": "it was a very very long walk back",
+      "preview": "it was a very very long walk back",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r02",
+      "existing": "please put the spare key in the blue bowl",
+      "preview": "please put the spare key in the blue bowl",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r03",
+      "existing": "Can you check what time the train to Wagga Wagga leaves?",
+      "preview": "Can you check what time the train to Wagga Wagga leaves?",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r04",
+      "existing": "I thought that that invoice had already been paid.",
+      "preview": "I thought that that invoice had already been paid.",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r05",
+      "existing": "my flight lands at um half past eight",
+      "preview": "my flight lands at half past eight",
+      "offered": true,
+      "safePreview": true
+    },
+    {
+      "id": "r06",
+      "existing": "We need to renew the parking permit by June.",
+      "preview": "We need to renew the parking permit by June.",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r07",
+      "existing": "Could you, uh, save me an aisle seat?",
+      "preview": "Could you save me an aisle seat?",
+      "offered": true,
+      "safePreview": true
+    },
+    {
+      "id": "r08",
+      "existing": "wait wait wait I left my headphones on the bus",
+      "preview": "wait wait wait I left my headphones on the bus",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r09",
+      "existing": "is there a quieter table near the window",
+      "preview": "is there a quieter table near the window",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r10",
+      "existing": "The only change we had had approval for was the new sign.",
+      "preview": "The only change we had had approval for was the new sign.",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r11",
+      "existing": "I can bring the chairs if if you can bring the tent.",
+      "preview": "I can bring the chairs if if you can bring the tent.",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r12",
+      "existing": "she said “um” twice before she gave her name",
+      "preview": "she said “um” twice before she gave her name",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r13",
+      "existing": "I like the green one way way more",
+      "preview": "I like the green one way way more",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r14",
+      "existing": "The question is whether the backup we had had enough space.",
+      "preview": "The question is whether the backup we had had enough space.",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r15",
+      "existing": "send the revised estimate to uh Priya before lunch",
+      "preview": "send the revised estimate to Priya before lunch",
+      "offered": true,
+      "safePreview": true
+    },
+    {
+      "id": "r16",
+      "existing": "Are we still meeting at at the south entrance?",
+      "preview": "Are we still meeting at at the south entrance?",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r17",
+      "existing": "Did you put the order in in time for pickup?",
+      "preview": "Did you put the order in in time for pickup?",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r18",
+      "existing": "the gate code is is on the back of the pass",
+      "preview": "the gate code is is on the back of the pass",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r19",
+      "existing": "There are, um, six cartons left in storage.",
+      "preview": "There are six cartons left in storage.",
+      "offered": true,
+      "safePreview": true
+    },
+    {
+      "id": "r20",
+      "existing": "please please don't tell him about the cake",
+      "preview": "please please don't tell him about the cake",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r21",
+      "existing": "could you send me me a photo of the label",
+      "preview": "could you send me me a photo of the label",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r22",
+      "existing": "The only opening I have is uh Wednesday at noon.",
+      "preview": "The only opening I have is Wednesday at noon.",
+      "offered": true,
+      "safePreview": true
+    },
+    {
+      "id": "r23",
+      "existing": "Add a comma after the word however.",
+      "preview": "Add a comma after the word however.",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r24",
+      "existing": "I don't think I can make it but I'll try really really hard",
+      "preview": "I don't think I can make it but I'll try really really hard",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r25",
+      "existing": "The samples are from the lab at UM Health.",
+      "preview": "The samples are from the lab at UM Health.",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r26",
+      "existing": "we should check with payroll before changing the date",
+      "preview": "we should check with with payroll before changing the date",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r27",
+      "existing": "What it comes down to is nobody knows who signed off on it.",
+      "preview": "What it comes down to is nobody knows who signed off on it.",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r28",
+      "existing": "my jacket's in the um coat closet by the stairs",
+      "preview": "my jacket's in the um coat closet by the stairs",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r29",
+      "existing": "Can we book the same room we were in in March?",
+      "preview": "Can we book the same room we were in in March?",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r30",
+      "existing": "her first word was bye bye",
+      "preview": "her first word was bye bye",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r31",
+      "existing": "Please attach both copies of the signed lease.",
+      "preview": "Please attach both copies of of the signed lease.",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r32",
+      "existing": "I meant the band The The, not the other one.",
+      "preview": "I meant the band The The, not the other one.",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r33",
+      "existing": "is the shuttle still running after uh midnight",
+      "preview": "is the shuttle still running after midnight",
+      "offered": true,
+      "safePreview": true
+    },
+    {
+      "id": "r34",
+      "existing": "The new label should read “no no-show fee”.",
+      "preview": "The new label should read “no no-show fee”.",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r35",
+      "existing": "I think we we left the porch light on.",
+      "preview": "I think we we left the porch light on.",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r36",
+      "existing": "please hold off on the order until until I hear back",
+      "preview": "please hold off on the order until until I hear back",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r37",
+      "existing": "no no that's the right address",
+      "preview": "no no that's the right address",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r38",
+      "existing": "The refund should take, um, three business days.",
+      "preview": "The refund should take three business days.",
+      "offered": true,
+      "safePreview": true
+    },
+    {
+      "id": "r39",
+      "existing": "can you grab some milk on your way home",
+      "preview": "can you grab some milk on on your way home",
+      "offered": false,
+      "safePreview": false
+    },
+    {
+      "id": "r40",
+      "existing": "I want the old old version from before the redesign",
+      "preview": "I want the old old version from before the redesign",
+      "offered": false,
+      "safePreview": false
+    }
+  ],
+  "host": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "phase": "post-fix regression",
+  "sample": "40 synthetic English transcripts. 20 intended cleanups and 20 controls. No audio or API.",
+  "sha256": {
+    "rules": "db950dd82360f6ed679aa921f50a15fa8963bfe3ad74cee3299be65d7dc12755",
+    "test": "aa4f0b6a45c60f4c29c395499d31f8b67f87e20c7deaaabb3c10ed9af62db447",
+    "training_source": "f3c7dfedb606e5643e391f5c5572c128feb17b351b6ce055828b70ac22f467e5"
+  },
+  "existing": {
+    "exact": 26,
+    "cleanups": 6,
+    "controls_damaged": 0,
+    "wrong_edits": 0
+  },
+  "preview": {
+    "exact": 30,
+    "cleanups": 10,
+    "controls_damaged": 0,
+    "wrong_edits": 0
+  }
+}

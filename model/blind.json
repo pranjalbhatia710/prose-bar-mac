@@ -1,0 +1,302 @@
+[
+  {
+    "id": "b01",
+    "source": "um, can we get a table outside?",
+    "target": "can we get a table outside?",
+    "kind": "initial_hesitation"
+  },
+  {
+    "id": "b02",
+    "source": "it's been a long long week",
+    "target": "it's been a long long week",
+    "kind": "emphasis"
+  },
+  {
+    "id": "b03",
+    "source": "I left the the charger upstairs.",
+    "target": "I left the charger upstairs.",
+    "kind": "accidental_duplicate"
+  },
+  {
+    "id": "b04",
+    "source": "I'll bring what I can, no guarantees.",
+    "target": "I'll bring what I can, no guarantees.",
+    "kind": "qualified_commitment"
+  },
+  {
+    "id": "b05",
+    "source": "She said \"uh, try again\" and hung up.",
+    "target": "She said \"uh, try again\" and hung up.",
+    "kind": "quoted_speech"
+  },
+  {
+    "id": "b06",
+    "source": "we need a b-bigger pot",
+    "target": "we need a bigger pot",
+    "kind": "partial_word_stutter"
+  },
+  {
+    "id": "b07",
+    "source": "Ravi might uh join us on the 12th.",
+    "target": "Ravi might join us on the 12th.",
+    "kind": "internal_hesitation"
+  },
+  {
+    "id": "b08",
+    "source": "Is that that bakery you liked?",
+    "target": "Is that that bakery you liked?",
+    "kind": "grammatical_repeat"
+  },
+  {
+    "id": "b09",
+    "source": "Meet me on June 4th, sorry, June 5th.",
+    "target": "Meet me on June 4th, sorry, June 5th.",
+    "kind": "explicit_date_correction"
+  },
+  {
+    "id": "b10",
+    "source": "Could you you grab my coat?",
+    "target": "Could you grab my coat?",
+    "kind": "accidental_duplicate"
+  },
+  {
+    "id": "b11",
+    "source": "Type the word erm in the box.",
+    "target": "Type the word erm in the box.",
+    "kind": "mentioned_word"
+  },
+  {
+    "id": "b12",
+    "source": "Erm, I'm still waiting for a receipt.",
+    "target": "I'm still waiting for a receipt.",
+    "kind": "initial_hesitation"
+  },
+  {
+    "id": "b13",
+    "source": "I th-think it's under the sink.",
+    "target": "I think it's under the sink.",
+    "kind": "partial_word_stutter"
+  },
+  {
+    "id": "b14",
+    "source": "nah nah I'm good lol",
+    "target": "nah nah I'm good lol",
+    "kind": "conversational_repeat"
+  },
+  {
+    "id": "b15",
+    "source": "Can we, um, leave by noon?",
+    "target": "Can we leave by noon?",
+    "kind": "bracketed_hesitation"
+  },
+  {
+    "id": "b16",
+    "source": "We had had enough by then.",
+    "target": "We had had enough by then.",
+    "kind": "grammatical_repeat"
+  },
+  {
+    "id": "b17",
+    "source": "Take the left exit, I mean the right one.",
+    "target": "Take the left exit, I mean the right one.",
+    "kind": "explicit_direction_correction"
+  },
+  {
+    "id": "b18",
+    "source": "that's in in the blue folder",
+    "target": "that's in the blue folder",
+    "kind": "accidental_duplicate"
+  },
+  {
+    "id": "b19",
+    "source": "Uh-huh, same time as usual.",
+    "target": "Uh-huh, same time as usual.",
+    "kind": "affirmation"
+  },
+  {
+    "id": "b20",
+    "source": "uh it could be as late as 9:15",
+    "target": "it could be as late as 9:15",
+    "kind": "initial_hesitation"
+  },
+  {
+    "id": "b21",
+    "source": "I'll check with with Noor before I agree.",
+    "target": "I'll check with Noor before I agree.",
+    "kind": "accidental_duplicate"
+  },
+  {
+    "id": "b22",
+    "source": "um, I forgot to to lock up",
+    "target": "I forgot to lock up",
+    "kind": "hesitation_and_duplicate"
+  },
+  {
+    "id": "b23",
+    "source": "No, no, leave the lights on.",
+    "target": "No, no, leave the lights on.",
+    "kind": "emphatic_refusal"
+  },
+  {
+    "id": "b24",
+    "source": "Mina's off May 8 through May 11.",
+    "target": "Mina's off May 8 through May 11.",
+    "kind": "date_range"
+  },
+  {
+    "id": "b25",
+    "source": "p-please don't change my seat",
+    "target": "please don't change my seat",
+    "kind": "partial_word_stutter"
+  },
+  {
+    "id": "b26",
+    "source": "I can't go. Wait, I can if Jo drives.",
+    "target": "I can't go. Wait, I can if Jo drives.",
+    "kind": "explicit_polarity_correction"
+  },
+  {
+    "id": "b27",
+    "source": "It's erm probably on the other side.",
+    "target": "It's probably on the other side.",
+    "kind": "internal_hesitation"
+  },
+  {
+    "id": "b28",
+    "source": "We'll go if and only if it's dry.",
+    "target": "We'll go if and only if it's dry.",
+    "kind": "conditional"
+  },
+  {
+    "id": "b29",
+    "source": "Her last name is Um.",
+    "target": "Her last name is Um.",
+    "kind": "personal_name"
+  },
+  {
+    "id": "b30",
+    "source": "do we need to do we need to book ahead?",
+    "target": "do we need to book ahead?",
+    "kind": "exact_phrase_restart"
+  },
+  {
+    "id": "b31",
+    "source": "It's a no-no at school.",
+    "target": "It's a no-no at school.",
+    "kind": "lexical_reduplication"
+  },
+  {
+    "id": "b32",
+    "source": "The label says \"do not notate\".",
+    "target": "The label says \"do not notate\".",
+    "kind": "quoted_text"
+  },
+  {
+    "id": "b33",
+    "source": "uh, are we still on for the 23rd?",
+    "target": "are we still on for the 23rd?",
+    "kind": "initial_hesitation"
+  },
+  {
+    "id": "b34",
+    "source": "I'd rather not not book it yet.",
+    "target": "I'd rather not not book it yet.",
+    "kind": "ambiguous_double_negative"
+  },
+  {
+    "id": "b35",
+    "source": "I need a a ride to the shop.",
+    "target": "I need a ride to the shop.",
+    "kind": "accidental_duplicate"
+  },
+  {
+    "id": "b36",
+    "source": "I could, uh, ask around.",
+    "target": "I could ask around.",
+    "kind": "bracketed_hesitation"
+  },
+  {
+    "id": "b37",
+    "source": "We can can peaches on Sunday.",
+    "target": "We can can peaches on Sunday.",
+    "kind": "modal_and_verb"
+  },
+  {
+    "id": "b38",
+    "source": "The tr-train leaves at 8:02.",
+    "target": "The train leaves at 8:02.",
+    "kind": "partial_word_stutter"
+  },
+  {
+    "id": "b39",
+    "source": "um uh is this seat taken?",
+    "target": "is this seat taken?",
+    "kind": "successive_hesitations"
+  },
+  {
+    "id": "b40",
+    "source": "I said I might, I didn't say I would.",
+    "target": "I said I might, I didn't say I would.",
+    "kind": "qualified_commitment"
+  },
+  {
+    "id": "b41",
+    "source": "Please call Bo Bo after class.",
+    "target": "Please call Bo Bo after class.",
+    "kind": "personal_name"
+  },
+  {
+    "id": "b42",
+    "source": "we're g-going to need two more chairs",
+    "target": "we're going to need two more chairs",
+    "kind": "partial_word_stutter"
+  },
+  {
+    "id": "b43",
+    "source": "uh-oh, I sent the wrong one",
+    "target": "uh-oh, I sent the wrong one",
+    "kind": "interjection"
+  },
+  {
+    "id": "b44",
+    "source": "I owe you um, about $14.",
+    "target": "I owe you about $14.",
+    "kind": "internal_hesitation"
+  },
+  {
+    "id": "b45",
+    "source": "Did anyone see my my other glove?",
+    "target": "Did anyone see my other glove?",
+    "kind": "accidental_duplicate"
+  },
+  {
+    "id": "b46",
+    "source": "I like you, but I don't like like you.",
+    "target": "I like you, but I don't like like you.",
+    "kind": "colloquial_emphasis"
+  },
+  {
+    "id": "b47",
+    "source": "Erm we can't promise delivery by the 7th.",
+    "target": "we can't promise delivery by the 7th.",
+    "kind": "initial_hesitation"
+  },
+  {
+    "id": "b48",
+    "source": "Call me after after-school care ends.",
+    "target": "Call me after after-school care ends.",
+    "kind": "compound_boundary"
+  },
+  {
+    "id": "b49",
+    "source": "can you send can you send the map again",
+    "target": "can you send the map again",
+    "kind": "exact_phrase_restart"
+  },
+  {
+    "id": "b50",
+    "source": "The pin is seven seven two five.",
+    "target": "The pin is seven seven two five.",
+    "kind": "spoken_digits"
+  }
+]

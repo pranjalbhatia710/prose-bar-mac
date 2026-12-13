@@ -1,0 +1,1335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Prose · Offline editor</title>
+<style>
+:root{
+  --ink:#1b302b;--muted:#51645b;--paper:#fffef9;--ground:#f4f2ea;
+  --line:#c8cfc3;--green:#195b46;--tint:#e3eee5;--red:#942f23;--pink:#fbe6dc;
+  font:17px/1.5 Georgia,"Iowan Old Style","Times New Roman",serif;color:var(--ink);background:var(--ground);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{max-width:1130px;padding:0 clamp(15px,4vw,52px) 30px;margin:0 auto}
+button,textarea,select,input{font:inherit;color:inherit;accent-color:var(--green)}
+button,select,summary,input[type="checkbox"]{cursor:pointer}
+button,select{border:1px solid var(--line);background:var(--paper);min-height:42px;padding:7px 15px;border-radius:6px;line-height:1.25}
+button{font-size:16px}
+button:hover:enabled,select:hover:enabled{border-color:var(--green);background:var(--tint)}
+button:disabled{opacity:.48;cursor:default}
+button.primary{background:var(--green);color:#fff;border-color:var(--green)}
+button.primary:hover:enabled{background:#103e31}
+button.flat{background:none;padding:6px 4px;border-color:transparent;color:var(--green);text-decoration:underline;text-decoration-color:#91ac97;text-underline-offset:4px}
+button.flat:hover:enabled{text-decoration-color:currentColor;background:none;border-color:transparent}
+button.danger{color:var(--red)}
+:focus-visible{outline:3px solid #ad6824;outline-offset:3px}
+p{margin:.6rem 0 1rem}
+h1,h2,h3{font-weight:normal;letter-spacing:-.03em;line-height:1.15;margin:0}
+h1{font-size:clamp(31px,4vw,43px)}
+h2{font-size:25px}
+h3{font-size:21px}
+small,.note,summary,figcaption{font-size:15px;color:var(--muted);line-height:1.42}
+header,nav,.row,.right,footer,.brand{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.row,footer{justify-content:space-between}
+header{padding:20px 0 16px;border-bottom:2px solid var(--ink);gap:14px}
+.brand{font-size:33px;font-weight:bold;letter-spacing:-.065em;gap:7px;line-height:1}
+.brand svg{width:34px;height:40px;color:var(--green)}
+nav{gap:4px}
+nav button{background:none;border:0;color:var(--muted);padding:8px 16px}
+nav button[aria-pressed=true]{background:var(--ink);color:white}
+nav button[aria-pressed=true]:hover{background:var(--green)}
+.local{font-size:15px;display:flex;gap:7px;align-items:center;color:var(--green)}
+.local::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.intro{padding:23px 0 17px;gap:6px 16px}
+.intro p{margin:6px 0 0}
+.right{justify-content:flex-end}
+.settings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:end}
+label>select{display:block;width:100%;font-size:17px;margin-top:4px;color:var(--ink)}
+label{color:var(--muted);font-size:15px}
+#profileNote{margin:6px 0}
+.tuner{padding:7px 0 12px;gap:0 10px}
+.tuner details{width:100%}
+summary{color:var(--green);padding:7px 0}
+summary:hover{text-decoration:underline;text-underline-offset:4px}
+.options{border-left:2px solid var(--green);padding:0 0 0 17px;margin:6px 0 8px}
+.options p{margin:.35rem 0}
+.sheet{background:var(--paper);border:1px solid var(--line);border-radius:9px;box-shadow:0 3px 0 #283a3110}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.pane{padding:17px 22px 13px;min-width:0;display:flex;flex-direction:column}
+.pane+.pane{border-left:1px solid var(--line)}
+.head{min-height:44px;margin-bottom:6px;gap:6px}
+.head label{color:var(--ink);font-size:24px;line-height:1.2}
+textarea{display:block;resize:vertical;width:100%;min-height:7.8em;font-size:20px;line-height:1.56;border:1px solid transparent;background:none;border-radius:4px;padding:7px 5px;margin:0 0 8px}
+textarea::placeholder{color:#657269;opacity:1}
+textarea:focus{background:white;outline:2px solid var(--green);outline-offset:1px}
+textarea:disabled{opacity:1}
+textarea::selection{background:#d9e9bc}
+#quote{border-color:var(--line);background:var(--paper);font-size:17px;min-height:3.7em;margin:4px 0}
+#quoteBlock{padding:0 0 16px}
+.actions{margin-top:auto;padding-top:10px;border-top:1px solid #dde1d8;gap:5px}
+#locks{display:flex;flex-wrap:wrap;gap:6px}
+#locks button{background:var(--tint);border:none;color:var(--green);font-size:15px;min-height:34px;margin:6px 0 0;max-width:100%;overflow-wrap:anywhere;white-space:pre-wrap}
+#locks button.bad{background:var(--pink);color:var(--red)}
+#review{border-top:1px solid var(--line);padding:12px 22px}
+#review p{margin:0}
+#review .row{gap:4px 14px}
+#review .flat{min-height:34px}
+#warning{color:var(--red);font-size:16px;background:var(--pink);border-left:3px solid var(--red);padding:9px 14px;margin:5px 0 12px}
+#diff{overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.7;margin:8px 0;max-height:16rem;overflow:auto}
+ins,del{padding:1px 0}
+ins{background:#dcecdc;color:#174b34;text-underline-offset:3px}
+del{background:var(--pink);color:#802e20}
+#notice{color:var(--green);min-height:28px;font-size:16px;margin-top:10px}
+#notice.error{color:var(--red)}
+footer{border-top:1px solid var(--line);margin-top:20px;padding-top:9px;align-items:baseline}
+footer details{flex:1;min-width:200px;max-width:73ch}
+footer p{margin-top:5px}
+dialog{width:min(420px,93vw);padding:24px;border:1px solid var(--line);border-radius:9px;background:var(--paper);color:var(--ink)}
+dialog::backdrop{background:#132f2880}
+#trial{max-width:840px;margin:34px auto}
+#trial p{max-width:66ch}
+#trial .sheet{padding:clamp(16px,3vw,28px);margin-top:20px}
+#trial h2{margin:10px 0 14px}
+#consentLine{padding:11px 12px;border:1px solid var(--line);border-radius:6px;display:flex;gap:10px;align-items:start;color:var(--ink);font-size:17px;cursor:pointer}
+input[type="checkbox"]{flex:none;width:19px;height:19px;margin:3px 0}
+#trial .choices{gap:15px;margin:22px 0 16px}
+.choice{text-align:left;font-size:20px;line-height:1.5;padding:18px;display:flex;flex-direction:column;align-items:flex-start;gap:12px;min-height:160px}
+.choice b{font-size:17px;color:var(--green);font-weight:normal;border-bottom:2px solid var(--green)}
+#trial button[aria-pressed=true]{box-shadow:0 0 0 2px var(--green) inset;background:var(--tint);border-color:var(--green)}
+#trialAction{margin-top:24px;border-top:1px solid var(--line);padding-top:16px}
+#scores{margin:10px 0 15px}
+#scores .row{padding:8px 0;border-bottom:1px solid var(--line)}
+#scores b{font-variant-numeric:tabular-nums;font-size:20px}
+#answers{padding-left:20px}
+#answers li{margin-bottom:8px}
+#payload{font:inherit;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}
+@media(max-width:730px){
+  header{padding:14px 0 12px;gap:8px}.brand{font-size:28px}.brand svg{width:28px}
+  .local{font-size:14px}nav button{padding:8px}
+  .intro{padding:18px 0 11px}.settings{gap:9px}.pane{padding:12px 16px}
+  .pair{grid-template-columns:minmax(0,1fr)}.pane+.pane{border-left:none;border-top:1px solid var(--line)}
+  textarea{min-height:5em;height:6.4em;font-size:18px}#quote{height:4em}
+  .head{margin-bottom:3px}.head label{font-size:22px}.actions{padding-top:7px}
+  button,select{padding:7px 10px}label>select{font-size:16px;padding:6px}
+  #review{padding:10px 16px}#trial{margin:20px auto}.choice{min-height:0;font-size:18px;padding:14px;gap:5px}
+  #trial .choices{gap:10px;margin:12px 0}.tuner{padding-bottom:8px}
+}
+@media(max-width:530px){
+  .local{order:1}nav{order:2;width:100%;gap:6px}nav button{flex:1}
+  header{padding:9px 0}.settings{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .settings label:last-child{grid-column:1/-1;display:flex;align-items:center;gap:12px}
+  .settings label:last-child select{flex:1;margin:0}
+  .intro h1{font-size:30px}.intro .right{width:100%;justify-content:space-between}
+  .right{gap:6px}.row{gap:7px}
+  .tuner .right{width:100%;justify-content:space-between}
+  #review .row{display:block;line-height:1.35}
+  #trialAction{gap:10px}
+}
+#dictate{display:flex;align-items:center;gap:7px;border-radius:22px}
+#voiceBar{position:fixed;inset:auto 0 7vh;margin:0 auto;background:#152822;color:#fafbf6;width:min(465px,94vw);padding:17px 18px;border:1px solid #415951;border-radius:23px;box-shadow:0 16px 55px #0a211c40}
+#voiceBar::backdrop{background:#11292042}
+#voiceBar h2{font-size:20px;letter-spacing:-.025em}
+#voiceBar textarea{color:#fff;font-size:19px;min-height:5em;height:5.5em;background:#20362e;border:1px solid #47665b;margin:12px 0;padding:9px 12px;border-radius:11px;resize:vertical}
+#voiceBar textarea:focus{outline-color:#a1e1b4}
+#voiceBar textarea::placeholder{color:#c2d1c8}
+#voiceBar p{font-size:15px;line-height:1.4;color:#d8e4dc;margin:0 0 12px}
+#voiceBar button{border-radius:22px;color:#fff;background:transparent;border-color:#637970}
+#voiceBar button:hover:enabled{background:#345245}
+#voiceBar #useVoice{background:#bef1c7;color:#173b2d;border-color:transparent}
+#voiceBar #useVoice:hover:enabled{background:#e2ffe9}
+#voiceBar #stopVoice{background:#ffcfb8;color:#542c18;border-color:transparent}
+.wave{display:inline-flex;align-items:center;gap:3px;height:25px;color:#a8d7bc}
+.wave i{display:block;height:4px;width:3px;border-radius:5px;background:currentColor}
+#voiceBar[data-state="listening"] .wave i{animation:hear .7s infinite alternate ease-in-out}
+#voiceBar[data-state="listening"] .wave i:nth-child(2n){animation-delay:-.45s}
+#voiceBar[data-state="listening"] .wave i:nth-child(3n){animation-delay:-.28s}
+@keyframes hear{to{height:22px}}
+@media(prefers-reduced-motion:reduce){#voiceBar[data-state="listening"] .wave i{animation:none;height:16px}}
+@media(max-width:530px){.intro .right{justify-content:flex-start}#dictate{padding:7px 12px}#voiceBar{bottom:3vh}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 40 44" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 31 7 21 27 2l8 8-20 19-11 2ZM7 21l8 8M23 6l8 8M5 38h30"/><path d="m5 29 5-1-4-4Z" fill="currentColor"/></svg>Prose</div>
+  <nav aria-label="Workspace"><button id="editView" aria-pressed="true">Editor</button><button id="trialView" aria-pressed="false">Blind trial</button></nav>
+  <span class="local">Offline · No autosave</span>
+</header>
+<noscript>Turn on JavaScript in a modern browser to edit offline. This file contains all the editing rules.</noscript>
+<main>
+<section id="editor" aria-labelledby="writeTitle">
+  <div class="row intro">
+    <div><h1 id="writeTitle" tabindex="-1">Write a message</h1>
+      <p class="note">Type or paste a draft. Review the suggestion before you use it.</p>
+    </div>
+    <div class="right">
+      <button id="dictate" class="primary" aria-haspopup="dialog" title="Dictate on this device"><svg aria-hidden="true" width="17" height="20" viewBox="0 0 18 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="6" y="1" width="6" height="12" rx="3"/><path d="M2 10a7 7 0 0014 0M9 17v4M6 21h6"/></svg>Dictate</button>
+      <button id="example">Try an example</button><button id="undo" class="flat" disabled>Undo</button><button id="clear" class="flat" disabled>Clear</button></div>
+  </div>
+  <div class="settings">
+    <label>Channel<select id="channel"><option value="messages">Messages</option><option value="email">Email</option><option value="slack">Work chat</option><option value="social">Social</option></select></label>
+    <label>Audience<select id="audience"><option value="default">As written</option><option value="friend">Friend</option><option value="team">Team</option><option value="new">New contact</option></select></label>
+    <label>Edit strength<select id="strength"><option value="light">Typos &amp; spacing</option><option value="standard" selected>Natural</option><option value="strong">Tighter</option></select></label>
+  </div>
+  <div class="row tuner">
+    <details id="voice">
+      <summary>Tune my voice</summary>
+      <div class="options">
+        <div class="settings">
+          <label>Opening<select id="casing"><option value="">Use preset</option><option value="keep casing">As written</option><option value="lowercase">Lowercase</option><option value="sentence case">Sentence case</option></select></label>
+          <label>Contractions<select id="contractions"><option value="">Use preset</option><option value="as written">As written</option><option value="use contractions">Use them</option><option value="no contractions">Expand them</option></select></label>
+          <label>Final period<select id="period"><option value="">Use preset</option><option value="keep punctuation">As written</option><option value="no final periods">Omit</option><option value="add final periods">Add</option></select></label>
+        </div>
+        <div class="row"><p class="note">Changes stay with this channel and audience until you reset or close the page.</p><button id="defaults" class="flat">Reset voice</button></div>
+      </div>
+    </details>
+    <span class="note" id="profileNote"></span>
+    <button id="showQuote" class="flat" aria-expanded="false" aria-controls="quoteBlock">+ Replying to…</button>
+  </div>
+  <div id="quoteBlock" hidden>
+    <label for="quote">Their words, for reference</label>
+    <textarea id="quote" rows="2" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" placeholder="Paste one line you’re replying to" aria-describedby="quoteHint"></textarea>
+    <small id="quoteHint">Only you read this line. It never feeds the editor. Applying, copying or changing audience clears it.</small>
+  </div>
+  <div class="sheet">
+    <div class="pair">
+      <section class="pane">
+        <div class="row head"><label for="draft">Your draft</label><button id="pin" class="flat" aria-describedby="pinHint">Keep this bit</button></div>
+        <textarea id="draft" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" rows="5" dir="auto" placeholder="Type or paste here…" aria-describedby="pinHint"></textarea>
+        <div class="row actions"><span class="note" id="words">0 words</span><button id="copyOriginal">Copy draft</button></div>
+        <div id="locks"></div>
+      </section>
+      <section class="pane">
+        <div class="row head"><label for="result">Suggestion</label><button id="reset" class="flat" disabled>Regenerate</button></div>
+        <textarea id="result" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" rows="5" dir="auto" placeholder="Your editable suggestion will appear here." aria-describedby="warning" disabled></textarea>
+        <div class="row actions"><button id="leave" class="flat">Leave as written</button><div class="right"><button id="copy">Copy edit</button><button class="primary" id="apply">Apply</button></div></div>
+      </section>
+    </div>
+    <section id="review" aria-label="Review the changes">
+      <div id="warning" role="alert" hidden></div>
+      <div class="row"><p id="checks" class="note" role="status"></p><button id="toggleDiff" class="flat" aria-controls="diff" aria-expanded="true" hidden>Hide changes</button></div>
+      <div id="diff" dir="auto" hidden></div>
+    </section>
+  </div>
+  <div id="notice" role="status"></div>
+  <p class="note" id="pinHint">Select a phrase in your draft and choose <strong>Keep this bit</strong> to lock its exact wording. Read through the whole edit. The rules can miss a change in meaning.</p>
+</section>
+<section id="trial" hidden aria-labelledby="trialTitle">
+  <h1 id="trialTitle" tabindex="-1">Which would you send?</h1>
+  <div id="introTrial" class="sheet">
+    <h2>Eight short comparisons</h2>
+    <p>Imagine writing each message. Choose the version you would send as written. You can pick either, neither or skip a prompt. If the wording matches, we count it separately.</p>
+    <p>Each pair uses an invented draft and the editor’s default suggestion for that channel. The order is random. You’ll see which was which at the end. Your drafts and voice settings stay out of the trial.</p>
+    <label id="consentLine"><input type="checkbox" id="record" autocomplete="off"><span>Allow a local file of my choices<br><small>Optional. The file lists prompt numbers, which side showed the edit and my choices. No name, writing, device ID or time. I decide whether to download it.</small></span></label>
+    <p class="note">Practice works without the checkbox. Both modes keep choices in this tab for scoring. You can discard them at any time.</p>
+    <button id="start" class="primary">Start trial</button>
+  </div>
+  <section id="round" class="sheet" hidden>
+    <div class="row"><small id="progress"></small><small id="mode"></small></div>
+    <h2 id="situation" tabindex="-1"></h2>
+    <div id="pair" class="pair choices" role="group" aria-label="Choose one version">
+      <button id="a" class="choice"><b>A</b><span></span></button>
+      <button id="b" class="choice"><b>B</b><span></span></button>
+    </div>
+    <div class="row" id="other">
+      <div class="right"><button id="tie">Either works</button><button id="neither">Neither</button></div><button id="skip" class="flat">Skip</button>
+    </div>
+    <div id="same" hidden><p id="single"></p><p class="note">Both versions match. This prompt counts as unchanged and gets no preference vote.</p></div>
+    <div class="row" id="trialAction"><button class="discard flat danger">Discard trial</button><button id="next" class="primary" disabled>Next pair</button></div>
+  </section>
+  <section id="summary" class="sheet" hidden>
+    <h2 id="summaryTitle" tabindex="-1">Your choices</h2>
+    <div id="scores"></div>
+    <p id="summaryText"></p>
+    <details id="reveal"><summary>Reveal the versions</summary><ol id="answers"></ol></details>
+    <p class="note">One run with selected examples tells you what you preferred here. It can’t establish how much time you’d save in daily use.</p>
+    <div id="exportBlock" hidden>
+      <details id="preview"><summary>Preview the exact file</summary><pre id="payload" tabindex="0"></pre></details>
+      <p class="note">Only download if you want a record. Anyone with the file can see your choices. Your downloads folder may sync elsewhere.</p>
+      <button id="download" class="primary">Download choices (.json)</button>
+    </div>
+    <p class="note" id="practice">Practice only. Export was off for this run.</p>
+    <div class="row"><button id="return" class="flat">Back to editor</button><button class="discard flat danger">Discard &amp; start over</button></div>
+  </section>
+</section>
+</main>
+<footer>
+  <details><summary>Privacy &amp; limits</summary>
+    <p class="note">This file runs English editing rules offline. It makes no network requests, sends no messages and saves nothing automatically. Text, undo history, voice settings and trial answers live in this tab. Switching between the editor and trial keeps both open.</p>
+    <p class="note">Clear is reversible. Use Erase session to empty both views and their history. Copies and downloads remain outside the app. Your browser, extensions or keyboard may handle what you type. Leave out passwords and sensitive details.</p>
+    <p class="note">Checks compare selected names, dates, quantities, negations and promises. They can miss errors or flag harmless edits. A lock checks a unique phrase and its order relative to other locks. To intentionally change a fact, edit your draft directly.</p>
+  </details>
+  <button id="erase" class="flat danger">Erase session</button>
+</footer>
+<dialog id="voiceBar" aria-labelledby="voiceTitle" aria-describedby="voiceState">
+  <div class="row"><h2 id="voiceTitle">Voice draft</h2><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
+  <textarea id="transcript" aria-label="Transcript" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Your words will appear here." dir="auto" readonly></textarea>
+  <p id="voiceState" role="status"></p>
+  <div class="row"><button id="cancelVoice" autofocus>Cancel</button><div class="right"><button id="stopVoice">Stop</button><button id="useVoice" hidden>Add to draft</button></div></div>
+</dialog>
+<dialog id="confirm" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+  <h2 id="confirmTitle"></h2>
+  <p id="confirmText"></p>
+  <div class="right"><button id="cancel" autofocus>Cancel</button><button class="primary" id="accept"></button></div>
+</dialog>
+<!-- Local editing engine, shared by the browser and Mac app. -->
+<script id="engine">
+/* Local Prose editing. No network, storage, dependencies or generated facts. */
+(function () {
+  'use strict'
+  const oversized = s => s.length>50000 || /\S{2048}/.test(s)
+  const str = x => typeof x === 'string' ? x : ''
+  const norm = s => s.replace(/[’‘]/g, "'").toLowerCase()
+  const words = s => s.match(/[\p{L}\p{N}]+(?:['’][\p{L}]+)*/gu) || []
+  const code = /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\r\n]*`|^(?:\t| {4}| *[>$] | *(?:const|let|var|function|def|class|import|export|return|SELECT|INSERT|UPDATE|DELETE|curl|git|npm|python3?|sudo)\s| *[\w.$-]+\s*=(?!=)| *[\[{]).*|\b[\w$]+(?:\.[\w$]+)*\([^()\n]*\)|<[^<>\r\n]+>|\b\w+_\w+\b/gm
+  const links = /(?:\b(?:https?|ftp):\/\/|\bwww\.)[^\s<>"`]+|\b(?:[\w-]+\.)+(?:com|net|org|io|dev|edu|ai|app|co|uk|gov|xyz|me|us|de|fr|ca|au|in|tech|test|example|invalid)\b(?:[/:?#][^\s<>"`]*)?/gi
+  const mail = /(?<![\w.+%-])[\w.+%-]+@[\w-]+(?:\.[\w-]+)+/g
+  const literal = /"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’|(?:^|(?<=\s))'[^'\n]+'|\[[^\]\n]+\]\([^)\n]+\)|[@#][\p{L}\p{N}_.-]+|(?:^|(?<=\s))(?:\.\.?\/|\/|~\/|[A-Za-z]:\\)\S+|\b[\w.-]+\.(?:pdf|docx?|png|zip|jpg|ts|js|md|py|json|html|txt|csv|xlsx?)\b|\{\{[^}\r\n]*\}\}/gmu
+  const loose = (s, re) => s.match(re) || []
+  const same = (a,b) => a.length === b.length && a.every((x,i) => x === b[i])
+  const quantities = /(?:(?:\b(?:at least|at most|more than|less than|up to|under|over|above|below|around|about|roughly|approximately|nearly|almost|exactly|no fewer than|no more than|minimum|maximum|circa|approx\.?|between)\s+)|[~≈<≥≤>±≃≲≳]=?\s*)?(?:[-−+–]\s*)?(?:[$£₹€¥₩]\s*)?(?:\p{N}+(?:[,.\/:’'–-]\p{N}+)*|\.\p{N}+|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|half|quarter|dozen|twice|once|couple|few|several|first|second|third|last)\b)(?:\s*(?:%|‰|°[cf]?|[+×]|(?:percent(?:age points?)?|points?|a\.?m\.?|p\.?m\.?|st|nd|rd|th|sec(?:onds?)?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|years? old|times?|dollars?|euros?|pounds?|cents?|usd|eur|gbp|cad|aud|mg|kg|g|ml|lb|oz|cm|km|mi|m|ft|ms|s|h|l|b|k|kb|mb|gb|tb|x|million|billion|thousand)\b))?/giu
+  const dates = /\b(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|january|february|march|april|june|july|august|september|october|november|december|today|tomorrow|tonight|yesterday|noon|midnight|next week|this week|utc|gmt|pst|est|edt|pdt|cet|cst|cdt|mst|mdt)\b/g
+  const negate = /\b(?:no|not|never|neither|nor|nobody|nothing|nowhere|without|none|hardly|barely|except|excluding|avoid|refuse|decline|unable|unlikely|cannot)\b|\b\w+n't\b/g
+  const intent = /\b(?:will|would|can|could|may|might|shall|should|must|probably|possibly|possible|perhaps|maybe|unsure|uncertain|likely|definitely|certainly|definite|certain|sure|guarantee[ds]?|promis(?:e[ds]?|ing)|agreed?|commit(?:ted|ment)?|expect(?:ed|ing|s)?|intend(?:s|ed)?|plan(?:s|ned|ning)?|hope[ds]?|hoping|aim(?:s|ing)?|think|believe|guess|seem(?:s|ed)?|assum(?:e|ing)|trying|try|tentative(?:ly)?|apparently|if|unless|only|always|required?|mandatory|optional|accept(?:ing|ed|s)?|reject(?:ing|ed|s)?|declin(?:e[ds]?|ing)|cancel(?:led|ed|s)?|confirmed|approved|scheduled|by|before|after|until|need(?:s)? to|have to|has to|looks like|as long as)\b/g
+  const common = new Set(('a an the i me we you they he she it us our your their my mine his her its this that these those there here whatever who what where when which why how whose whether if unless and but so or as though although yet then also just really very maybe probably perhaps yes no ok okay sure absolutely sorry thanks thank thankyou please hi hello hey dear morning evening afternoon good happy best regards sincerely cheers welcome well quick question update reminder follow following checking check let wanted writing reaching could can will would might should must shall is am are was were do did does done have has had cannot not never all some any everyone everybody team attached sending sent send see call meet meeting read look review need hope need want try take keep make give get put share find use change ask confirm great sounds got appreciate on at in to for by from during until of about regarding with without due because before after now prior subsequent since despite while even also more less every per most many enough each only today tomorrow tonight yesterday next later note sorry feel looking once finally unfortunately currently however slightly here already still actually anyway right btw lol haha btw asap yep yeah nope oh wow nice cool glad love knew know thought believe think hope mind consider here just definitely probably possible last first over under').split(' '))
+  function names(s) {
+    const parts = loose(s, /[@#][\p{L}\p{N}_.-]+|[\p{L}][\p{L}\p{N}]*(?:[-.][\p{L}\p{N}]+)*/gu)
+    return parts.filter(t => /^[@#]/.test(t) || /\p{Lu}/u.test(t.slice(1)) ||
+      (/^\p{Lu}/u.test(t) && !common.has(norm(t)) && !/^(?:[A-Z]|Im|Ive|Id|Ill)$/.test(t)))
+  }
+  // Normalize apostrophes for name detection only. Preserve the original spelling
+  // of ordinary names and leave opaque spans (including code) untouched.
+  const starters = new Set(('bring choose copy deliver download enter include open pick print publish put read remember remove request return save select show sign stop submit take tell upload wait write').split(' '))
+  function nameText(s) {
+    return s.replace(/[’‘]/g,"'")
+      .replace(/\b(?:won't|shan't|can't)\b/gi,m=>({"won't":"will","shan't":"shall","can't":"can"})[m.toLowerCase()])
+      .replace(/\b(\w+)n't\b/gi,'$1')
+      .replace(/(^|[.!?]\s+|\n)([A-Z][a-z]+)\b/g,(m,gap,w)=>starters.has(w.toLowerCase())?gap+w.toLowerCase():m)
+  }
+
+  // A small list of high-consequence attributes is compared even on insertion
+  // or deletion. For less distinctive adjectives require competing descriptions
+  // on both sides. This intentionally ignores general wording differences.
+  const keyTerms = new Set(('black white gray red orange yellow green blue purple pink brown cyan magenta navy violet teal turquoise beige golden silver maroon indigo transparent opaque '+
+    'public private internal external personal corporate confidential restricted shared anonymous encrypted unencrypted signed unsigned sealed unsealed verified unverified '+
+    'locked unlocked enabled disabled active inactive authorized unauthorized refundable nonrefundable prepaid postpaid paid unpaid valid expired approved rejected pending final draft original duplicate broken '+
+    'north south east west northeast northwest southeast southwest inside outside upstairs downstairs entrance exit clockwise counterclockwise onsite remote virtual in-person online offline inbound outbound').split(' '))
+  const opposing = [
+    'large small medium tiny huge', 'light heavy', 'thin thick', 'warm cold hot cool', 'dark light bright',
+    'dry wet damp', 'full empty', 'round square oval rectangular', 'soft hard firm',
+    'high low', 'tall short', 'long short', 'wide narrow', 'early late', 'clean dirty',
+    'left right', 'upper lower', 'front back rear', 'top bottom', 'open closed', 'new old used refurbished',
+    'live offline recorded', 'temporary permanent', 'safe unsafe', 'on off',
+    'ready pending done', 'occupied vacant empty', 'buy sell', 'bought sold', 'allow prohibit',
+    'increased decreased', 'new renewal', 'local international domestic', 'optional required'
+  ].map(s=>new Set(s.split(' ')))
+  const lexicalEquivalents = new Map()
+  for(const row of ['gray grey','large big','small little','short brief','quick prompt rapid fast','shorter briefer','newest latest',
+      'northeast north-east','northwest north-west','southeast south-east','southwest south-west',
+      'nonrefundable non-refundable','counterclockwise anticlockwise']) {
+    const terms=row.split(' ')
+    for(const term of terms)lexicalEquivalents.set(term,terms[0])
+  }
+  const register = new Set(('nice fine great good wonderful amazing lovely helpful awesome excellent fantastic incredible beautiful pleasant kind thoughtful terrific clear simple short quick detailed concise polite heartfelt warm friendly happy delighted glad pleased useful').split(' '))
+  const determiner = /^(?:a|an|the|this|that|those|these|our|your|my|their|her|his|its)$/
+  function descriptors(s) {
+    const parts=loose(s,/\p{L}+(?:-\p{L}+)*/gu).map(w=>lexicalEquivalents.get(w)||w)
+    const marked=parts.filter(w=>keyTerms.has(w))
+    const slots=new Map()
+    for(let i=1;i<parts.length-1;i++){
+      if(!determiner.test(parts[i-1]))continue
+      const head=parts[i+1],adj=parts[i]
+      if(head.length<3||common.has(head)||common.has(adj)&&!keyTerms.has(adj))continue
+      if(!slots.has(head))slots.set(head,[])
+      slots.get(head).push(adj)
+    }
+    return {marked,slots,parts}
+  }
+  function attributeChange(left,right) {
+    const a=descriptors(left), b=descriptors(right)
+    if(!same(a.marked,b.marked))return true
+    for(const group of opposing){
+      const x=a.parts.filter(t=>group.has(t)),y=b.parts.filter(t=>group.has(t))
+      if(x.length && x.length===y.length&&!same(x,y))return true
+    }
+    // A stable noun with a new modifier is a useful signal even for unseen
+    // words. Do not generalize this to every replacement in a sentence.
+    for(const [noun,mods] of a.slots){
+      const other=b.slots.get(noun)
+      if(!other||other.length!==mods.length)continue
+      if(mods.some((word,i)=>word!==other[i]&&!(register.has(word)&&register.has(other[i]))))return true
+    }
+    return false
+  }
+  function trimIntro(s) {
+    // Drop a disclosure preface only when it introduces a complete declarative clause.
+    return s.replace(/^(?:I (?:just )?want(?:ed)?|I(?: am|['’]m) (?:writing|reaching out)) to (?:let you know|inform you) that ((?:the |this |that |we |it |my |our |your |i |i['’]|you |they |there |he |she )[\s\S]*)$/i,
+      (match,body)=>/^[^.!?]*\?/.test(body) ? match :
+        (/^[A-Z]/.test(match)?body[0].toUpperCase()+body.slice(1):body))
+  }
+  function directRequest(s) {
+    // Convert only a single explicit, affirmative request with the same modal.
+    return s.replace(/^I(?: am|['’]m) (?:writing|reaching out) to ask (?:if|whether) you (could|can|would) ((?:please )?(?:send|share|help|review|join|confirm|check|let|tell|forward|provide|call|take|bring|meet|give|look|update|reply|suggest|recommend)\b[^.?!;\r\n]*?)[.?]?$/i,
+      (hit,modal,body)=>/\b(?:not|never|or|unless|instead|if|whether|because|but)\b/i.test(body)?hit:
+        modal[0].toUpperCase()+modal.slice(1).toLowerCase()+' you '+body+'?')
+  }
+  function signatures(s) {
+    const handles=loose(s.replace(mail,' ').replace(links,' '),/[@#][\p{L}\p{N}_.-]+/gu)
+    const plain = s.split(/(\r\n|\n|\r)/).map(line=>directRequest(trimIntro(line))).join('').replace(code,' ').replace(mail,' ').replace(links,' ')
+    const lower = norm(plain).replace(/\b(do|does|did|could|would|should|is|are|was|were|have|has|had)nt\b/g,"$1n't").replace(/\b(?:tommorow|tomorow)\b/g,'tomorrow').replace(/\bdefinately\b/g,'definitely').replace(/\s+/g,' ')
+    const expanded = lower.replace(/\bwon't\b/g,'will not').replace(/\bcan't\b|\bcannot\b/g,'can not')
+      .replace(/\bshan't\b/g,'shall not').replace(/n't\b/g,' not').replace(/'ll\b/g,' will')
+      .replace(/\bin the event that\b/g,'if').replace(/\bprior to\b/g,'before').replace(/\bsubsequent to\b/g,'after')
+    const cues=[
+      loose(s,code),loose(s,mail),loose(s.replace(mail,' '),links).map(x=>x.replace(/[.,;!?]+$/,'')),
+      loose(lower,quantities).map(t=>t.replace(/\s+/g,'')).concat(loose(lower,/(?:\/|\bper )\s*(?:hours?|hr|day|week|month|year|item|person|unit|minute|second|mile|km|kg|lb)\b/g)),loose(lower,dates),
+      loose(expanded,negate),loose(expanded,intent).concat(loose(expanded,/\b(?:will|might|can|would|may|shall|must|should|could|not|never) (?:go|stay|leave|return|buy|sell|start|stop|keep|send|share|attend|pay|delete|save|call|meet)\b/g)),handles.concat(names(nameText(plain))),loose(expanded,/\b(?:i|we|you|they|he|she)\b/g),
+      loose(plain,/\?+/g).map(()=>'?')
+    ]
+    return {cues,lower}
+  }
+  const warnings = [
+    'Code, markup or a command changed. Compare the exact text.',
+    'An email address changed. Verify the recipient.',
+    'A URL changed. Check the destination.',
+    'A number, approximation, range or unit may have changed.',
+    'A date, time or time zone may have changed.',
+    'Negation changed. Check what the writer ruled out.',
+    'Certainty, a condition, a deadline or a commitment may have changed.',
+    'A name, capitalized term or handle may have changed.',
+    'The speaker or another person in the message may have changed.',
+    'A question may have been added or removed.'
+  ]
+  function check(source,output) {
+    const a=str(source), b=str(output)
+    if (a===b) return []
+    if ([a,b].some(oversized))return ['This draft is too long for a reliable local check. Review it manually.']
+    if (!b.trim() && a.trim()) return ['The rewritten text is empty.']
+    const left=signatures(a), right=signatures(b)
+    const flags=warnings.filter((_,i)=>!same(left.cues[i],right.cues[i]))
+    if(attributeChange(left.lower,right.lower))flags.push('A color name, description, direction or status may have changed.')
+    return flags
+  }
+  function examples(list,app) {
+    if(!Array.isArray(list)) return []
+    return list.filter(x=>typeof x==='string'||(x && (!app||!x.app||x.app===app)))
+      .map(x=>str(typeof x==='string'?x:x.text).trim()).filter(x=>x&&!oversized(x)).slice(0,3)
+      .map(s=>s.replace(code,' ').replace(mail,' ').replace(links,' ').trim()).filter(s=>words(s).length)
+  }
+  function traits(a) {
+    const n=a.length
+    const most = predicate => n>=2 && a.filter(predicate).length>n/2
+    const starts = a.map(s=>s.match(/\p{L}/u)?.[0]||'')
+    return {
+      n, lower:n>=2&&starts.filter(x=>/\p{Ll}/u.test(x)).length>n/2,
+      caps:n>=2&&starts.filter(x=>/\p{Lu}/u.test(x)).length>n/2,
+      lowerI:most(s=>/\bi\b/.test(s)), short:most(s=>words(s).length<=14),
+      bare:most(s=>/[\p{L}\p{N}]$/u.test(s)), stop:most(s=>/\.$/.test(s)),
+      contractions:most(s=>/['’](?:ll|re|ve|m|d|s|t)\b/i.test(s)),
+      lines:most(s=>s.includes('\n')),emoji:most(s=>/\p{Extended_Pictographic}/u.test(s)),
+      greet:most(s=>/^(hi|hey|hello|dear)\b/i.test(s)),
+      informal:most(s=>/\b(hey|haha|lol|yeah|yep|just|kinda|btw)\b/i.test(s))
+    }
+  }
+  function analyze(samples) {
+    const t=traits(examples(samples))
+    if(!t.n) return 'No usable writing examples. Preserve the draft’s voice.'
+    if(t.n===1) return 'One example is a weak signal. Keep the draft’s casing, rhythm and level of formality.'
+    const notes=[]
+    if(t.short) notes.push('Keep messages brief.')
+    if(t.lower) notes.push('Favor lowercase openings.')
+    if(t.caps) notes.push('Use sentence case.')
+    if(t.greet) notes.push('Keep a personal greeting when present.')
+    if(t.informal) notes.push('Keep conversational phrasing.')
+    if(t.contractions) notes.push('Prefer contractions.')
+    if(t.lines) notes.push('Keep the line breaks.')
+    if(t.bare) notes.push('A closing period is often omitted.')
+    if(t.stop) notes.push('Statements usually end in a period.')
+    if(t.emoji) notes.push('Preserve existing emoji.')
+    return notes.slice(0,5).join(' ') || 'The examples vary. Preserve the draft’s voice and punctuation.'
+  }
+
+  // Apply only bounded substitutions. Quoted spans, links and code never enter them.
+  const usual = [
+    [/\bdue to the fact that\b/gi,'because'],
+    [/\bin spite of the fact that\b/gi,'although'],
+    [/\bin the event that\b/gi,'if'],
+    [/^in order to\b/i,'to'],
+    [/\bat (?:this point in time|the present time)\b/gi,'now'],
+    [/\bon a (daily|weekly|monthly|yearly) basis\b/gi,(_,unit)=>unit.toLowerCase()],
+    [/\bprior to\b/gi,'before'],
+    [/\bsubsequent to\b/gi,'after'],
+    [/\bwith (?:regard|regards|respect) to\b/gi,'about'],
+    [/\bin (?:regard|regards) to\b/gi,'about'],
+    [/\bfor the purpose of\b/gi,'for'],
+    [/\b(?:check in and see|check and see|check to see) (if|whether)\b/gi,(_,q)=>'check '+q],
+    [/\b(want(?:ed)? to|would like to) reach out (?:and|to) (ask|see|check|share|confirm|thank|invite|let|remind|follow up)\b/gi,(_,lead,verb)=>lead+' '+verb],
+    [/^(I am|We are) (?:writing|reaching out) to follow up\b/gi,(_,verb)=>verb+' following up'],
+    [/^(i['’]m|we['’]re) (?:writing|reaching out) to follow up\b/gi,(_,pronoun)=>pronoun+' following up'],
+    [/^(I am|We are|I['’]m|We['’]re) (?:writing|reaching out) to (ask about|share|request|remind|check on)\b/gi,(_,sub,verb)=>sub+' '+({
+      'ask about':'asking about','share':'sharing','request':'requesting','remind':'reminding','check on':'checking on'
+    })[verb.toLowerCase()]]
+  ]
+  const direct = [
+    [/\bmake a decision (on|about|regarding|whether)\b/gi,(_,what)=>'decide '+(what.toLowerCase()==='regarding'?'on':what)],
+    [/\b(?:at a later point in time|at a later time)\b/gi,'later'],
+    [/\bin close proximity to\b/gi,'near'],
+    [/\b(?:a sufficient amount of|a sufficient number of)\b/gi,'enough'],
+    [/\b(?:in relation to|on the subject of)\b/gi,'about'],
+    [/\b(?:is|are) currently (?:in the process of)\b/gi,match=>match.split(' ')[0]+' currently'],
+    [/\b(am|is|are|was|were) in the process of (?=\w+ing\b)/gi,(_,verb)=>verb+' ']
+  ]
+  function replaceAll(s,table) {
+    for (const [pattern,sub] of table) {
+      s=s.replace(pattern,(hit,...args)=>{
+        if(hit===hit.toUpperCase())return hit
+        const edit=typeof sub==='function'?sub(hit,...args):sub
+        if(!edit)return hit
+        return /^[A-Z]/.test(hit) ? edit[0].toUpperCase()+edit.slice(1) : edit
+      })
+    }
+    return s
+  }
+  function preferences(opts,app) {
+    const a=examples(opts.references,app), t=traits(a)
+    const profile=norm(str(opts.profile)).slice(0,800)
+    const context=str(opts.context)
+    const formal=/\b(?:formal|professional|businesslike|polished)\b/.test(profile)
+    const casual=app==='messages'||app==='slack'||app==='social'
+    const keepCase=/\b(?:keep|preserve|retain) (?:the |my |original )*(?:case|casing|capitalization)\b/.test(profile)
+    const lower=/\b(?:lowercase|lower case|no caps)\b/.test(profile)&&!/(?:no|avoid|never) lowercase/.test(profile)
+    const sentence=/\b(?:sentence case|capitalize|capitalise|proper capitalization)\b/.test(profile)
+    const noContract=/\b(?:no|avoid|without|expand|never use|don't use|do not use) (?:any )?contractions\b/.test(profile)
+    const leavePunctuation=/\b(?:keep|preserve|retain) (?:my |the |original )*punctuation\b/.test(profile)
+    const terse=/\b(?:concise|brief|shorter|short|direct|succinct|terse)\b/.test(profile)
+    const fewStops=/\b(?:skip|omit|no|avoid|without|drop) (?:the |final |ending |trailing )*(?:periods?|full stops?)\b/.test(profile)
+    const keepStops=/\b(?:keep|use|add) (?:the |final |ending |trailing )*(?:periods?|full stops?)\b/.test(profile)
+    const delicate=/\b(?:contract|legal|deadline|compliance|quote exactly|verbatim|policy|negotiation|confidential)\b/i.test(context)
+    return {
+      preserve:/\b(?:verbatim|leave (?:it |text )?unchanged|no (?:changes|edits))\b/.test(profile),
+      gentle:delicate||/\b(?:typos only|spelling only|minimal edits?|proofread only)\b/.test(profile),
+      lower:!keepCase&&!sentence&&(lower||(casual&&!formal&&t.lower)),
+      lowerI:lower||(casual&&t.lowerI&&!formal),
+      caps:!keepCase&&!lower&&(sentence||formal||t.caps||app==='email'),
+      omit:!leavePunctuation&&!keepStops&&(fewStops||(casual&&!formal&&t.bare)),
+      stop:!leavePunctuation&&!fewStops&&(keepStops||t.stop||formal||app==='email'),
+      contract:!noContract&&(/\bcontractions\b/.test(profile)||(!formal&&t.contractions)),
+      expand:noContract, direct:terse,
+      soft:/\b(?:gentle|soft|warm|keep fillers|friendly)\b/.test(profile)||t.informal
+    }
+  }
+  function style(s,p,app) {
+    if(p.expand) {
+      s=s.replace(/\b(I|i|we|We|you|You|they|They|he|He|she|She|it|It)['’](m|re|ve|ll)\b/g,
+        (_,sub,v)=>sub+' '+({m:'am',re:'are',ve:'have',ll:'will'})[v])
+    } else if(p.contract) {
+      const apostrophe=s.includes('’')?'’':"'"
+      s=s.replace(/\b(I|i|we|We|you|You|they|They|he|He|she|She|it|It) (am|are|have|will) (?=[a-z])/g,
+        (hit,sub,v,index,full)=>{
+          if(/^(?:not|to|a |an |the |no |some |any |two |one )/.test(full.slice(index+hit.length)))return hit
+          if(v==='have'&&!/^(?:been|done|seen|sent|heard|made|got|[a-z]+ed)\b/.test(full.slice(index+hit.length)))return hit
+          return sub+apostrophe+({am:'m',are:'re',have:'ve',will:'ll'})[v]+' '
+        })
+    }
+    const lead=/^([ \t]*)([a-zA-Z]+)\b/
+    s=s.replace(lead,(whole,pad,w)=>{
+      if(!common.has(w.toLowerCase())||(/^[A-Z]{2}/.test(w)))return whole
+      if(p.lower&&(w!=='I'||p.lowerI))return pad+w.toLowerCase()
+      return p.caps?pad+w[0].toUpperCase()+w.slice(1):whole
+    })
+    if(p.caps) s=s.replace(/\bi(?= (?:am|will|was|did|do|can|could|might|would|have|had|think|hope|want|need|just|wanted|know|sent|saw)\b|['’](?:ll|m|ve|d)\b)/g,'I')
+    if(p.lower&&p.lowerI) s=s.replace(/\bI(?=\s|['’](?:ll|m|ve|d)\b)/g,'i')
+    if(!/^[ \t]*(?:[>*#+-]|\d+[.)]|\uE000)/.test(s)&&!s.includes('\n')) {
+      if(p.omit&&/^[^.!?\r\n]*[a-z]{3,}\.$/.test(s)&&!/(?:etc|inc|mr|mrs|dr|prof|ltd|corp|est|approx)\.$/i.test(s))s=s.slice(0,-1)
+      else if(p.stop && /^[^.!?\r\n]*[a-z]$/.test(s)&&words(s).length>=4 &&
+        /^(?:i|you|we|they|he|she|it|here|this|that|the|please|thanks|thank)\b/i.test(s)&&
+        !/^(?:i|we) (?:wonder|was wondering|wanted to ask)\b/i.test(s))s+='.'
+    }
+    return s
+  }
+  function rewrite(opts) {
+    opts=opts&&typeof opts==='object'?opts:{}
+    const source=str(opts.text)
+    const app=['messages','slack','social','email'].includes(opts.app)?opts.app:'messages'
+    const p=preferences(opts,app)
+    if(!source.trim()||p.preserve||/[\uE000\uE001]/.test(source)||oversized(source))return source
+    const light=p.gentle||opts.intensity==='light'
+    const strong=!light&&(opts.intensity==='strong'||p.direct)
+    const protectedText=[]
+    const placeholder=hit=>'\uE000'+(protectedText.push(hit)-1)+'\uE001'
+    // Mask once, in document order, so overlapping addresses, code and quotes stay intact.
+    const lock=new RegExp([code,literal,mail,links].map(re=>'(?:'+re.source+')').join('|'),'gimu')
+    const masked=source.replace(lock,placeholder)
+    const restore=s=>s.replace(/\uE000(\d+)\uE001/g,(_,k)=>protectedText[Number(k)])
+    const lines=masked.split(/(\r\n|\n|\r)/)
+    const out=lines.map((line,i)=>{
+      if(i%2||!line.trim()||/\t|\|.*\||^\s*(?:---|===|> |#{1,6} )/.test(line))return line
+      let s=line.replace(/([^ ]) {2,}(?=\S)/g,'$1 ').replace(/([\p{L}\p{N}]) +([,!?](?![!?])|\.(?!\.))/gu,'$1$2')
+      s=s.replace(/(\p{L}),(?=\p{L})/gu,'$1, ')
+        .replace(/\b(do|does|did|could|would|should|is|are|was|were|have|has|had)nt\b/g,"$1n't")
+        .replace(/\b(the|to|of|and|for|in|with|a|an|on|from) \1\b/g,'$1')
+        .replace(/\b(teh|recieve|recieved|seperate|definately|adress|tommorow|tomorow|alot)\b/g,w=>
+          ({teh:'the',recieve:'receive',recieved:'received',seperate:'separate',definately:'definitely',adress:'address',tommorow:'tomorrow',tomorow:'tomorrow',alot:'a lot'})[w])
+      if(!light) {
+        if(!p.soft && (app==='email'||strong||words(s).length>=15))s=trimIntro(s)
+        s=replaceAll(s,usual)
+        if(strong&&!p.soft)s=replaceAll(s,direct)
+        if(app==='email'||strong) {
+          if(!p.soft)s=directRequest(s)
+          if(!p.soft)s=s.replace(/^(I am|We are|I['’]m|We['’]re) (?:writing|reaching out) to let you know that /i,'$1 letting you know that ')
+        }
+        s=style(s,lines.length===1?p:{...p,omit:false,stop:false},app)
+      }
+      if(line===s)return line
+      return check(restore(line),restore(s)).length?line:s
+    }).join('')
+    const result=restore(out)
+    return check(source,result).length?source:result
+  }
+  const api=Object.freeze({rewrite,analyze,check})
+  if(typeof window!=='undefined')window.ProseEngine=api
+  if(typeof module!=='undefined'&&module.exports)module.exports=api
+})()
+</script>
+<script id="rules">
+'use strict'
+const ProseDesk = (() => {
+  const engine=window.ProseEngine
+  const channels={messages:'Messages',email:'Email',slack:'Work chat',social:'Social'}
+  const presets={
+    default:['keep casing','as written','keep punctuation'],
+    friend:['lowercase','use contractions','no final periods'],
+    team:['sentence case','use contractions','add final periods'],
+    new:['sentence case','no contractions','add final periods']
+  }
+  const email=['sentence case','as written','add final periods']
+  const example={
+    messages:'I just wanted to let you know that I might be free Friday after 6. I can’t promise anything.',
+    slack:'I just wanted to let you know that the proofs are ready. We might finish printing by Friday.',
+    email:'I am writing to ask if you could please send the report by Friday.',
+    social:'In order to catch the sunrise, we left the cabin at 4 am.'
+  }
+  const defaults=()=>({channel:'messages',audience:'default',strength:'standard',
+    voices:{},draft:'',result:'',pins:[],manual:false,held:false})
+  const key=s=>s.channel+'/'+s.audience
+  function voice(s) {
+    const base=s.audience==='default'&&s.channel==='email'?email:presets[s.audience]
+    const selected=s.voices[key(s)]||[]
+    return base.map((v,i)=>selected[i]||v)
+  }
+  const token=/[\p{L}\p{M}\p{N}_]/u
+  function locate(text,phrase){
+    const i=text.indexOf(phrase),end=i+phrase.length
+    if(!phrase.trim()||i<0||text.indexOf(phrase,i+1)>=0)return -1
+    const left=text.slice(0,i),right=text.slice(end)
+    if(token.test(phrase[0])&&/[\p{L}\p{M}\p{N}_]$/u.test(left))return -1
+    if(token.test(phrase.at(-1))&&/^[\p{L}\p{M}\p{N}_]/u.test(right))return -1
+    if(/^\d/.test(phrase)&&/(?:[+−$€£¥₹-]|\d[.,:/])$/.test(left))return -1
+    if(/\d$/.test(phrase)&&/^(?:%|[.,:/]\d)/.test(right))return -1
+    return i
+  }
+  function intact(text,pins){
+    let beyond=0
+    for(const phrase of pins){
+      const pos=locate(text,phrase)
+      if(pos<beyond)return false
+      beyond=pos+phrase.length
+    }
+    return true
+  }
+  const tooLong=s=>s.length>12000||/\S{2048}/.test(s)
+  // "I have signed contracts" may describe what I hold. "I've signed contracts"
+  // can instead claim I signed them. A determiner, as in "signed the contracts",
+  // is evidence of a verb. Keep other edits, including existing contractions.
+  // Treating every -ed word this way also blocked "we've worked together".
+  // Limit this safeguard to words often used as descriptions of things held.
+  const participles=new Set((
+    'signed certified approved authorized accepted confirmed executed printed typed scanned archived recorded sealed '+
+    'limited restricted shared assigned reserved dedicated reduced fixed discounted rented leased borrowed used covered '+
+    'framed recycled folded laminated wrapped prepared packaged bottled canned smoked baked frozen'
+  ).split(' '))
+  const clearFollowers=new Set((
+    'a an the this that these those my your his her its our their me you him it us them '+
+    'myself yourself yourselves himself herself itself ourselves themselves '+
+    'each every all both some any more many several everyone everything '+
+    'in on off out up down at to for with by from into over before after since until about as and or but so '+
+    'today yesterday already twice once online'
+  ).split(' '))
+  function preserveHave(draft,edit){
+    if(draft===edit||!/\bhave\b/i.test(draft)||!/['’]ve\b/i.test(edit))return edit
+    const phrase=/\b(i|we|you|they)([ \t]+have|['’]ve)(?=[ \t]+([a-z]+(?:-[a-z]+)*)[ \t]+([\p{L}\p{M}-]+))/giu
+    const signature=(who,verb,next)=>(who+' '+verb+' '+next).toLowerCase()
+    // Pair repeated phrases in order so a contraction the author wrote stays put.
+    const originals=new Map()
+    for(const sentence of draft.split(/[.!?\r\n]+/)){
+      // A denial or an attribution like "Jo typed them" can disambiguate
+      // an unfamiliar participle. Keep these clues within the sentence.
+      const contextual=new Set()
+      const lower=sentence.toLowerCase()
+      for(const [,base] of lower.matchAll(/\bdid(?:[ \t]+not|n['’]t)[ \t]+([a-z]+)\b/g)){
+        contextual.add(base.endsWith('e')?base+'d':base+'ed')
+      }
+      for(const [,verb] of lower.matchAll(/\b([a-z]+ed)[ \t]+(?:it|them)\b/g))contextual.add(verb)
+      for(const [,who,form,verb,next] of sentence.matchAll(phrase)){
+        const stem=verb.toLowerCase().split('-')[0]
+        const adverb=/(?:ically|fully|ously|ively|ately|edly|ently|antly|ably|ibly|tly)$/i.test(next)
+        const ambiguous=(participles.has(stem)||contextual.has(stem))&&!clearFollowers.has(next.toLowerCase())&&!adverb
+        const key=signature(who,verb,next)
+        if(!originals.has(key))originals.set(key,[])
+        originals.get(key).push(ambiguous&&/have/i.test(form))
+      }
+    }
+    return edit.replace(phrase,(hit,who,form,verb,next)=>{
+      const full=originals.get(signature(who,verb,next))?.shift()
+      return full&&/['’]/.test(form)?who+' have':hit
+    })
+  }
+  // The incoming quote is deliberately outside all rewrite inputs.
+  function suggest(s){
+    if(tooLong(s.draft)||!intact(s.draft,s.pins))return s.draft
+    let text=s.draft
+    // Opaque tags follow the engine's existing protected-markup path.
+    let prefix='prose-lock-'
+    while(text.includes('<'+prefix))prefix+='x'
+    const tags=s.pins.map((_,i)=>'<'+prefix+i+'>')
+    s.pins.forEach((p,i)=>{text=text.replace(p,()=>tags[i])})
+    let edit=engine.rewrite({app:s.channel,text,intensity:s.strength,profile:voice(s).join('. ')})
+    tags.forEach((tag,i)=>{edit=edit.replace(tag,()=>s.pins[i])})
+    edit=preserveHave(s.draft,edit)
+    if(!intact(edit,s.pins)||edit.includes('<'+prefix)||engine.check(s.draft,edit).length)return s.draft
+    return edit
+  }
+  // Additional cues for cases that can slip through isolated noun / modal checks.
+  function actions(text) {
+    return text.toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ')
+      .replace(/\bcannot\b/g,"can't").replace(/\brecieve\b/g,'receive')
+      .replace(/\b(i|we|they|he|she|you|it)'ll\b/g,'$1 will')
+      .match(/\b(?:send|keep|lend|borrow|owe[sd]?|pay|receive|give|take|stay|leave|free|busy|available|unavailable|can|can’t|can't|might|maybe|perhaps|probably|if possible|i think|i guess|as far as i know|not sure|no promises)\b/g)||[]
+  }
+  function debts(text){
+    return text.toLowerCase().match(/[\p{L}\p{N}_@-]+\s+owe[sd]?\s+[\p{L}\p{N}_@-]+/gu)?.map(v=>v.replace(/\s+/g,' '))||[]
+  }
+  function shades(text){
+    const names=text.toLowerCase().match(/\b(?:azure|crimson|scarlet|burgundy|lavender|lilac|emerald|jade|lime|olive|aqua|coral|peach|salmon|ivory|tan|khaki|ochre|charcoal|slate|amber|cobalt|sky blue|forest green)\b/g)
+    return (names||[]).join('|')
+  }
+  function fabrics(text){
+    // Compare named fibers only in the context of a garment, textile or
+    // material description. "Cotton" might otherwise simply be a surname.
+    if(!/\b(?:made (?:of|from)|fabric|material|fibers?|fibres?|blend|scar(?:f|ves)|socks?|dresses|dress|shirts?|sweaters?|coats?|sheets?|blankets?|curtains?|towels?|yarn)\b/i.test(text))return []
+    return text.toLowerCase().match(/\b(?:silk|cotton|wool|linen|polyester|nylon|cashmere|leather|viscose|rayon|acrylic|hemp|denim|satin|velvet)\b/g)||[]
+  }
+  function qualifiers(text){
+    const words=text.toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ')
+      .replace(/\bcannot\b/g,'can not').replace(/\bcan't\b/g,'can not').replace(/n't\b/g,' not')
+    const dates=words.match(/\b(?:this|next|last|following|coming|every(?: other)?|each) (?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|day|week|month|year)\b/g)||[]
+    const negated=words.match(/\b(?:not|never|except|only|excluding|without|instead of) (?:(?:on|by|until|this|next|last) )*(?:(?:[$£€¥₹] ?)?\d+(?:[.,:/-]\d+)*|(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|today|tomorrow|tonight)\b)/g)||[]
+    return [...dates,...negated].join('|')
+  }
+  const clockHours='twelve one two three four five six seven eight nine ten eleven'.split(' ')
+  function spokenTime(match,offset,hour){
+    const h=clockHours.indexOf(hour.toLowerCase())
+    if(h<0)return match
+    if(offset.toLowerCase()==='quarter to')return ((h+11)%12||12)+':45'
+    return (h||12)+(offset.toLowerCase()==='half past'?':30':':15')
+  }
+  // Normalize only complete, simple constructions for comparison. Never change
+  // the displayed text, exact locks, quoted material, code or addresses.
+  function comparable(text){
+    if(!/^[\p{L}\p{M}\d ,.'’!?-]+$/u.test(text)||/[.!?].+|(?:^|\s)['’]/u.test(text))return text
+    return text
+      .replace(/\b(quarter past|half past|quarter to) ([a-z]+)\b/gi,spokenTime)
+      .replace(/\bup to (?=\d|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b)/gi,'at most ')
+      .replace(/\b(?:on )?alternate (Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)s\b/gi,'every other $1')
+      .replace(/^By (the [\p{L} -]+), (leave|put|place|keep|set) ([^,!?\.]+)([.!]?)$/u,
+        (_,place,verb,body,end)=>verb[0].toUpperCase()+verb.slice(1)+' '+body+' by '+place+end)
+      .replace(/^((?:The (?:[\p{L}\d-]+ ){0,7})?(?:parking|fare|tickets?|meals?|dinner|lunch|breakfast|coffee|bill|tab|drinks?|ride|rental|shipping)) (?:is|are) on (me|us|you)([.!]?)$/iu,
+        (_,item,payer,end)=>({me:"I'll",us:"We'll",you:"You'll"})[payer.toLowerCase()]+' pay for '+item[0].toLowerCase()+item.slice(1)+end)
+      .replace(/^(\p{Lu}\p{L}*) borrowed ((?:a|an|the) [\p{L} -]+) from (\p{Lu}\p{L}*)([.!]?)$/u,'$3 lent $1 $2$4')
+      .replace(/^(\p{Lu}\p{L}*) alone was the one who /u,'Only $1 ')
+      .replace(/^If ([^,]+), (I (?:can|could|may|might|will|would|should) [a-z]+)([.!]?)$/,'$2 if $1$3')
+      .replace(/\b(ask|asked|asking) whether (?=(?:we|you|I|they|she|he|it) (?:can|could|may|might|will|would)\b)/g,'$1 if ')
+      .replace(/^((?:Put|Place|Keep|Drop|Leave|Tuck|Stash) .+?) inside (?=(?:the|a|an|my|your|our) )/i,'$1 in ')
+  }
+  function focus(text){
+    const s=text.toLowerCase().replace(/\s+/g,' ').replace(/\bnearly\b/g,'almost')
+    const words=s.match(/[\p{L}\p{N}_-]+/gu)||[],count=new Map(),cues=[]
+    for(const [i,word] of words.entries()){
+      const next=words[i+1]
+      count.set(word,(count.get(word)||0)+1)
+      if(word==='almost'||word==='only')cues.push(word+' '+next+' #'+(count.get(next)||0))
+      if(word==='even'&&next==='if')cues.push('even if')
+    }
+    return cues.join('|')
+  }
+  function priceBasis(text){
+    // Associate each amount with its own terms, including the supplied unit.
+    const prices=/(\d+(?:[.,]\d+)*)(?:\s+(?:dollars?|pounds?|euros?|cents?|usd|cad|eur|gbp))?(?:\s+(each|apiece|in total|total|altogether|combined|in all|for both)\b|(?:\s+(?:per|an?)\s+|\s*\/\s*)([\p{L}-]+))/giu
+    return Array.from(text.toLowerCase().matchAll(prices),([,amount,term,unit])=>({
+      amount,unit,per:!!unit||term==='each'||term==='apiece'
+    }))
+  }
+  function priceChanged(a,b){
+    const left=priceBasis(a),right=priceBasis(b)
+    return left.length!==right.length||left.some(({amount,unit,per},i)=>{
+      const other=right[i]
+      return amount!==other.amount||per!==other.per||(unit&&other.unit&&unit!==other.unit)
+    })
+  }
+  function loanRoles(text){
+    const roles=[]
+    const words=text.toLowerCase().replace(/[ \t]+/g,' ')
+    const loan=/\b(\p{L}+)(?: (?:has|have|had))? (lent|loaned|borrowed) ([^.,!?\r\n;]+)/gu
+    for(const [,first,verb,rest] of words.matchAll(loan)){
+      const borrower=verb==='borrowed'
+      const direct=!borrower&&/^(\p{L}+) (?:a|an|the|my|his|her|our|their) /u.exec(rest)
+      const indirect=borrower?/ from (\p{L}+)/u.exec(rest):/ to (\p{L}+)/u.exec(rest)
+      const second=(direct||indirect)?.[1]
+      if(second)roles.push(borrower?second+'→'+first:first+'→'+second)
+    }
+    return roles.join('|')
+  }
+  function rescheduling(text){
+    const s=text.toLowerCase().replace(/\s+/g,' ')
+    if(!/\b(?:mov(?:e|ed|ing)|push(?:ed|ing)?|shift(?:ed|ing)?|bring|brought)\b/.test(s))return ''
+    const times=/\b(?:(back|up|forward) (?:by )?)?(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half an|\d+) (?:minutes?|hours?|days?|weeks?|months?)\b(?: (earlier|later))?/g
+    return Array.from(s.matchAll(times),([,before,after])=>after||({back:'later',up:'earlier',forward:'earlier'})[before]||'').join('|')
+  }
+  function issues(s){
+    const a=s.draft,b=s.result
+    if(!a.trim())return []
+    if(tooLong(a)||tooLong(b))return ['Check a shorter message, up to 12,000 characters with no long unbroken strings. Your full draft is still here.']
+    const left=comparable(a),right=comparable(b)
+    const flags=engine.check(left,right)
+    if(priceChanged(a,b))flags.push('Check the price per unit and the total for the group.')
+    if(focus(left)!==focus(right))flags.push('Check the scope of “only”, “almost” or “even if”.')
+    if(loanRoles(left)!==loanRoles(right))flags.push('Check who lent and who borrowed the item.')
+    if(rescheduling(left)!==rescheduling(right))flags.push('Check whether the time moved earlier or later.')
+    if(preserveHave(a,b)!==b)flags.push('Shortening “have” could turn possession into an action. Keep “have” or clarify who did it in the draft.')
+    if(!intact(a,s.pins)||!intact(b,s.pins))flags.unshift('Locked wording changed, moved or repeated. Restore it or remove the lock.')
+    if(actions(left).join('|')!==actions(right).join('|')&&!flags.some(f=>f.includes('commitment')||f.includes('Negation')))
+      flags.push('An action, condition or expression of uncertainty changed.')
+    if(debts(a).join('|')!==debts(b).join('|'))flags.push('Check who owes whom.')
+    if(shades(a)!==shades(b))flags.push('A possible color name changed.')
+    const materialsA=fabrics(a),materialsB=fabrics(b)
+    if(materialsA.length&&materialsB.length&&materialsA.join('|')!==materialsB.join('|'))flags.push('Check the fabric or material.')
+    if(qualifiers(left)!==qualifiers(right))flags.push('A date or a condition on an amount may have changed.')
+    return flags
+  }
+  // A bounded word diff, adapted from the companion editor.
+  function changes(a,b){
+    const parts=s=>s.match(/\s+|[\p{L}\p{N}’']+|[^\s\p{L}\p{N}’']/gu)||[]
+    const x=parts(a),y=parts(b),out=[]
+    if(!x.length||!y.length||x.length*y.length>400000)return [['del',a],['br',''],['ins',b]]
+    const dp=Array.from({length:x.length+1},()=>new Uint16Array(y.length+1))
+    for(let i=x.length-1;i>=0;i--)for(let j=y.length-1;j>=0;j--)
+      dp[i][j]=x[i]===y[j]?1+dp[i+1][j+1]:Math.max(dp[i+1][j],dp[i][j+1])
+    let i=0,j=0
+    function add(tag,word){
+      if(out.at(-1)?.[0]===tag)out.at(-1)[1]+=word
+      else out.push([tag,word])
+    }
+    while(i<x.length||j<y.length){
+      if(i<x.length&&j<y.length&&x[i]===y[j]){add('span',x[i++]);j++}
+      else if(i<x.length&&(j===y.length||dp[i+1][j]>=dp[i][j+1]))add('del',x[i++])
+      else add('ins',y[j++])
+    }
+    return out
+  }
+  // Fixed fictional prompts for offline comparisons.
+  const prompts=[
+    ['messages','Meeting a friend at the ferry','I just wanted to let you know that the ferry got in early. Can we meet at the south exit?'],
+    ['messages','Planning a game night','I will bring the games if you bring the snacks.'],
+    ['email','Asking for an estimate','I am writing to ask if you could please send the revised estimate by Tuesday.'],
+    ['email','Checking on a reservation','I am writing to follow up on the reservation prior to Friday.'],
+    ['social','Sharing how you shot a film','In order to make this film, we waited for the same train every day for six weeks.'],
+    ['social','Posting about your first sale','I still have the first drawing I ever sold. My dad bought it.'],
+    ['slack','Updating your team','I just wanted to let you know that the new build is ready to test.'],
+    ['slack','Deciding when to close a ticket','We can close the ticket once the device is back online.']
+  ]
+  function rounds(){
+    const list=prompts.map(([channel,scene,draft],i)=>{
+      const edit=suggest({...defaults(),channel,draft})
+      const side=edit===draft?'same':Math.random()<.5?'a':'b'
+      return {id:i+1,channel,scene,side,a:side==='a'?edit:draft,b:side==='a'?draft:edit}
+    })
+    for(let i=list.length-1;i>0;i--){
+      const j=Math.floor(Math.random()*(i+1))
+      ;[list[i],list[j]]=[list[j],list[i]]
+    }
+    return list
+  }
+  function score(round,choice){
+    if(round.side==='same')return 'unchanged'
+    if(choice==='a'||choice==='b')return choice===round.side?'edited':'original'
+    if(['tie','neither','skip'].includes(choice))return choice
+    throw Error('Choose a response before continuing.')
+  }
+  // A positive allow-list. No input text or user-supplied labels enter the file.
+  function serialize(results){
+    return JSON.stringify({format:'prose-pairs-1',answers:results.map(({id,side,choice})=>
+      ({prompt:id,editSide:side,preference:choice}))},null,2)
+  }
+  return {channels,example,defaults,key,voice,locate,intact,suggest,issues,changes,rounds,score,serialize,tooLong}
+})()
+</script>
+<script id="editorUI">
+'use strict'
+;(() => {
+  const $=id=>document.getElementById(id)
+  const desk=ProseDesk
+  const source=$('draft'),result=$('result')
+  let s=desk.defaults(),history=[],group='',revision=0,quoteRevision=0,showDiff=true
+  const selectors=['channel','audience','strength']
+  const tweaks=['casing','contractions','period']
+  function notice(text='',error=false){
+    $('notice').textContent=text
+    $('notice').classList.toggle('error',error)
+  }
+  function closeQuote(){
+    quoteRevision++
+    $('quote').value=''
+    $('quoteBlock').hidden=true
+    $('showQuote').textContent='+ Replying to…'
+    $('showQuote').setAttribute('aria-expanded','false')
+  }
+  $('showQuote').onclick=()=>{
+    if(!$('quoteBlock').hidden){closeQuote();return}
+    $('quoteBlock').hidden=false
+    $('showQuote').textContent='Remove reply context'
+    $('showQuote').setAttribute('aria-expanded','true')
+    $('quote').focus()
+  }
+  function paintDiff(){
+    const visible=!!s.draft.trim()&&s.draft!==s.result&&!desk.tooLong(s.draft)&&!desk.tooLong(s.result)
+    const button=$('toggleDiff'),box=$('diff')
+    button.hidden=!visible
+    button.setAttribute('aria-expanded',String(showDiff))
+    button.textContent=showDiff?'Hide changes':'Show changes'
+    box.hidden=!visible||!showDiff
+    box.replaceChildren()
+    if(box.hidden)return
+    for(const [tag,value] of desk.changes(s.draft,s.result)){
+      const el=document.createElement(tag)
+      el.textContent=value
+      box.append(el)
+    }
+  }
+  function paintPins(){
+    const box=$('locks')
+    if(s.pins.length!==box.children.length||s.pins.some((text,i)=>box.children[i].textContent!==text+' ×')){
+      box.replaceChildren()
+      for(const text of s.pins){
+        const b=document.createElement('button')
+        b.textContent=text+' ×'
+        b.setAttribute('aria-label','Unlock '+text)
+        b.onclick=()=>{
+          const pins=s.pins.filter(p=>p!==text)
+          change({...s,pins},s.manual?'keep':'generate')
+          notice('Lock removed.')
+        }
+        box.append(b)
+      }
+    }
+    for(let i=0;i<s.pins.length;i++){
+      const pins=s.pins.slice(0,i+1)
+      box.children[i].classList.toggle('bad',!desk.intact(s.draft,pins)||!desk.intact(s.result,pins))
+    }
+  }
+  function render(){
+    if(source.value!==s.draft)source.value=s.draft
+    if(result.value!==s.result)result.value=s.result
+    for(const id of selectors)$(id).value=s[id]
+    const voice=s.voices[desk.key(s)]||[]
+    tweaks.forEach((id,i)=>{$(id).value=voice[i]||''})
+    $('defaults').disabled=!voice.some(Boolean)
+    const labels={'keep casing':'original case','lowercase':'lowercase','sentence case':'sentence case',
+      'as written':'original contractions','use contractions':'contractions','no contractions':'expanded contractions',
+      'keep punctuation':'original punctuation','no final periods':'no final period','add final periods':'final period'}
+    $('profileNote').textContent=s.strength==='light'?'Voice settings pause for typos and spacing.':
+      s.audience==='default'&&!voice.some(Boolean)?
+        (s.channel==='email'?'Email uses sentence case and closing periods.':'Keeps your casing, contractions and punctuation.'):
+        desk.voice(s).map(v=>labels[v]).join(' · ')
+    const has=!!s.draft.trim(),different=s.draft!==s.result,flags=desk.issues(s)
+    $('warning').hidden=!flags.length
+    $('warning').textContent=flags.length?'Edit blocked. '+flags.join(' '):''
+    result.disabled=!has||desk.tooLong(s.draft)
+    $('pin').disabled=!has||desk.tooLong(s.draft)
+    $('reset').disabled=!has||(!s.manual&&!s.held)
+    $('undo').disabled=!history.length
+    $('clear').disabled=!s.draft&&!s.pins.length&&!$('quote').value
+    $('example').disabled=!!s.draft||s.pins.length>0
+    $('example').hidden=!!s.draft||s.pins.length>0
+    $('copyOriginal').disabled=!has||!desk.intact(s.draft,s.pins)
+    $('copy').disabled=$('apply').disabled=!has||!different||!s.result.trim()||!!flags.length
+    $('leave').disabled=!different
+    const n=s.draft.match(/\S+/g)?.length||0
+    $('words').textContent=n+(n===1?' word':' words')
+    $('checks').textContent=!has?'Suggestions appear here as you write. Nothing is sent.':
+      flags.length?'Restore the wording in the suggestion, or edit the source draft.':
+      !different?(s.held?'Keeping your draft. Choose Regenerate to try again.':'No changes suggested. You can copy the draft as written.'):
+      (s.manual?'Your revision. ':'Suggested changes. ')+'Removed words are crossed out. Additions are underlined.'
+    paintDiff()
+    paintPins()
+  }
+  // Snapshots are immutable. Consecutive typing in one field is a single Undo step.
+  function change(next,mode='generate',field=''){
+    if(!field||field!==group){
+      history.push(s)
+      if(history.length>24)history.shift()
+    }
+    group=field
+    revision++
+    notice()
+    if(mode==='generate'){
+      next={...next,manual:false,held:false,result:''}
+      try{next.result=desk.suggest(next)}
+      catch{next.result=next.draft;notice('Local editing failed. Your draft is unchanged.',true)}
+    }
+    s=next
+    render()
+  }
+  function tune(next){
+    const wasManual=s.manual
+    change(next)
+    if(wasManual)notice('Suggestion refreshed. Undo restores your custom revision.')
+  }
+  $('quote').oninput=()=>{quoteRevision++;$('clear').disabled=false}
+  for(const area of [source,result]){
+    area.onblur=()=>{group=''}
+    area.oninput=e=>{
+      const manual=area===result,wasManual=s.manual
+      const separate=e.inputType==='insertFromPaste'||e.inputType==='insertFromDrop'
+      if(separate)group=''
+      if(manual)change({...s,result:result.value,manual:true,held:false},'keep','result')
+      else change({...s,draft:source.value},'generate','draft')
+      if(separate)group=''
+      if(!manual&&wasManual)notice('Draft changed. Undo restores the previous revision.')
+    }
+  }
+  for(const id of selectors)$(id).onchange=()=>{
+    if(id!=='strength')closeQuote()
+    tune({...s,[id]:$(id).value})
+  }
+  function setVoice(values){
+    tune({...s,voices:{...s.voices,[desk.key(s)]:values}})
+  }
+  for(const id of tweaks)$(id).onchange=()=>setVoice(tweaks.map(t=>$(t).value))
+  $('defaults').onclick=()=>setVoice([])
+  $('toggleDiff').onclick=()=>{showDiff=!showDiff;paintDiff()}
+  $('example').onclick=()=>{
+    change({...s,draft:desk.example[s.channel]})
+    source.focus()
+    notice('Fictional example. Select a phrase to keep it, or edit the suggestion directly.')
+  }
+  $('pin').onmousedown=e=>e.preventDefault()
+  $('pin').onclick=()=>{
+    const phrase=s.draft.slice(source.selectionStart,source.selectionEnd).trim()
+    if(!phrase){source.focus();notice('First select the wording to keep in Your draft.',true);return}
+    if(s.pins.includes(phrase)){notice('That phrase is already locked.');return}
+    if(phrase.length>180||s.pins.length>=8){notice('Use up to eight phrases of 180 characters or fewer.',true);return}
+    const pins=[...s.pins,phrase].sort((a,b)=>s.draft.indexOf(a)-s.draft.indexOf(b))
+    if(!desk.intact(s.draft,pins)){
+      notice('Select a unique, complete phrase. Include currency signs and avoid overlapping locks.',true);return
+    }
+    change({...s,pins},s.manual?'keep':'generate')
+    notice('Wording locked. Use the × beside it to unlock.')
+  }
+  $('undo').onclick=()=>{
+    if(!history.length)return
+    const prev=history.pop()
+    if(prev.channel!==s.channel||prev.audience!==s.audience)closeQuote()
+    group=''
+    revision++
+    s=prev
+    render()
+    notice('Last change undone.')
+  }
+  $('reset').onclick=()=>change(s)
+  $('leave').onclick=()=>change({...s,result:s.draft,held:true,manual:false},'keep')
+  $('clear').onclick=()=>{
+    closeQuote()
+    change({...s,draft:'',pins:[]})
+    source.focus()
+    notice('Cleared. Undo restores the draft. Reply context is gone.')
+  }
+  function ready(){
+    return s.draft===source.value&&s.result===result.value&&s.draft.trim()&&s.result.trim()&&
+      s.draft!==s.result&&!desk.issues(s).length
+  }
+  $('apply').onclick=()=>{
+    if(!ready())return
+    closeQuote()
+    change({...s,draft:s.result,held:true,manual:false},'keep')
+    notice('Applied to your draft. Undo restores the original.')
+    source.focus()
+  }
+  for(const area of [source,result])area.addEventListener('copy',()=>{
+    if(area.selectionStart===0&&area.selectionEnd===area.value.length&&area.value){
+      closeQuote()
+    }
+  })
+  async function copy(edit){
+    const target=edit?result:source,version=revision,context=quoteRevision
+    if(edit?!ready():!s.draft.trim()||s.draft!==source.value||!desk.intact(s.draft,s.pins))return
+    try{
+      await navigator.clipboard.writeText(target.value)
+      if(version===revision){
+        if(context===quoteRevision)closeQuote()
+        notice(edit?'Copied the suggested edit.':'Copied your draft.')
+      }
+    }catch{
+      if(version!==revision)return
+      target.focus()
+      target.select()
+      notice('Clipboard access is off. Use your device’s Copy command on the selected text.')
+    }
+  }
+  $('copyOriginal').onclick=()=>copy(false)
+  $('copy').onclick=()=>copy(true)
+  function switchView(trial){
+    $('editor').hidden=trial
+    $('trial').hidden=!trial
+    $('trialView').setAttribute('aria-pressed',String(trial))
+    $('editView').setAttribute('aria-pressed',String(!trial))
+    $(trial?'trialTitle':'writeTitle').focus({preventScroll:true})
+    window.scrollTo(0,0)
+  }
+  $('trialView').onclick=()=>switchView(true)
+  $('editView').onclick=$('return').onclick=()=>switchView(false)
+  function ask(title,description,action,callback){
+    $('confirmTitle').textContent=title
+    $('confirmText').textContent=description
+    $('accept').textContent=action
+    $('accept').onclick=()=>{$('confirm').close();callback()}
+    $('confirm').showModal()
+  }
+  $('cancel').onclick=()=>$('confirm').close()
+  let rounds=[],answers=[],choice='',record=false
+  const verdicts={edited:'Preferred edit',original:'Preferred original',tie:'Either works',neither:'Neither',skip:'Skipped',unchanged:'Unchanged'}
+  const picks=['a','b','tie','neither','skip']
+  function pick(id){
+    choice=id
+    for(const btn of picks)$(btn).setAttribute('aria-pressed',String(btn===id))
+    $('next').disabled=!id
+  }
+  for(const id of picks)$(id).onclick=()=>pick(id)
+  function round(){
+    const r=rounds[answers.length],match=r.side==='same'
+    $('progress').textContent=(answers.length+1)+' of '+rounds.length+' · '+desk.channels[r.channel]
+    $('mode').textContent=record?'Local export enabled':'Practice only'
+    $('situation').textContent=r.scene
+    $('pair').hidden=$('other').hidden=match
+    $('same').hidden=!match
+    $('single').textContent=match?r.a:''
+    for(const id of ['a','b'])$(id).querySelector('span').textContent=match?'':r[id]
+    pick(match?'unchanged':'')
+    $('next').textContent=answers.length===rounds.length-1?'View results':'Next pair'
+    $('situation').focus()
+  }
+  function summary(){
+    $('round').hidden=true
+    $('summary').hidden=false
+    $('scores').replaceChildren()
+    for(const [key,label] of Object.entries(verdicts)){
+      const row=document.createElement('div'),count=document.createElement('b')
+      row.className='row'
+      row.textContent=label
+      count.textContent=answers.filter(r=>r.choice===key).length
+      row.append(count)
+      $('scores').append(row)
+    }
+    const decisions=answers.filter(r=>['edited','original'].includes(r.choice)).length
+    $('summaryText').textContent='You chose one version over the other in '+decisions+' of '+answers.length+' comparisons.'
+    $('answers').replaceChildren()
+    answers.forEach(({side,choice},i)=>{
+      const r=rounds[i],item=document.createElement('li')
+      item.textContent=r.scene+' · '+verdicts[choice]+'. '+(side==='same'?'Both matched.':side.toUpperCase()+' was the edit.')
+      if(side!=='same'){
+        for(const id of ['a','b']){
+          const line=document.createElement('div')
+          line.className='note'
+          line.textContent=id.toUpperCase()+' · '+r[id]
+          item.append(line)
+        }
+      }
+      $('answers').append(item)
+    })
+    $('practice').hidden=record
+    $('exportBlock').hidden=!record
+    $('payload').textContent=record?desk.serialize(answers):''
+    $('summaryTitle').focus()
+  }
+  $('start').onclick=()=>{
+    record=$('record').checked
+    answers=[]
+    rounds=desk.rounds()
+    $('introTrial').hidden=true
+    $('round').hidden=false
+    round()
+  }
+  $('next').onclick=()=>{
+    const r=rounds[answers.length]
+    if(!r||!choice)return
+    answers.push({id:r.id,side:r.side,choice:desk.score(r,choice)})
+    choice=''
+    if(answers.length===rounds.length)summary()
+    else round()
+  }
+  $('download').onclick=()=>{
+    if(!record||!rounds.length||answers.length!==rounds.length)return
+    const file=new Blob([desk.serialize(answers)],{type:'application/json'})
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(file)
+    link.download='prose-choices.json'
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),5000)
+  }
+  function discard(){
+    rounds=[]
+    answers=[]
+    record=false
+    $('record').checked=false
+    $('introTrial').hidden=false
+    $('round').hidden=$('summary').hidden=$('exportBlock').hidden=true
+    $('reveal').open=$('preview').open=false
+    for(const id of ['payload','scores','answers','summaryText','situation','progress','single','mode'])$(id).replaceChildren()
+    for(const id of ['a','b'])$(id).querySelector('span').textContent=''
+    pick('')
+  }
+  for(const button of document.querySelectorAll('.discard')){
+    button.onclick=()=>ask('Discard this trial?','Your choices will disappear. The editor will stay as it is.','Discard trial',()=>{
+      discard()
+      $('trialTitle').focus()
+    })
+  }
+  function wipe(){
+    revision++
+    s=desk.defaults()
+    history=[]
+    group=''
+    showDiff=true
+    source.value=result.value=''
+    $('voice').open=false
+    closeQuote()
+    discard()
+    render()
+    notice()
+  }
+  $('erase').onclick=()=>ask('Erase this session?','This clears both drafts, locks, reply context, voice settings, undo history and trial choices. Copies and downloads stay on your device.','Erase session',()=>{
+    wipe()
+    switchView(false)
+    notice('Session cleared.')
+  })
+  wipe()
+  window.addEventListener('pagehide',wipe)
+})()
+</script>
+<script id="dictationUI">
+'use strict'
+;(() => {
+  const $=id=>document.getElementById(id)
+  const bar=$('voiceBar'),box=$('transcript'),draft=$('draft')
+  let session=null
+  function dispose(){
+    const old=session
+    session=null
+    if(!old)return
+    clearTimeout(old.timer)
+    try{old.recognizer?.abort()}catch{}
+  }
+  function dismiss(){
+    dispose()
+    box.value=''
+    if(bar.open)bar.close()
+  }
+  function status(state,note){
+    bar.dataset.state=state
+    $('voiceState').textContent=note
+    const ready=state==='review'
+    box.readOnly=!ready
+    $('stopVoice').hidden=state!=='listening'
+    $('useVoice').hidden=!ready
+    $('useVoice').disabled=!ready||!box.value.trim()
+  }
+  function review(note){
+    dispose()
+    status('review',note)
+    box.focus()
+  }
+  box.oninput=()=>{$('useVoice').disabled=box.readOnly||!box.value.trim()}
+  function stop(){
+    const current=session
+    if(!current||bar.dataset.state!=='listening')return
+    clearTimeout(current.timer)
+    status('finishing','Finishing your transcript…')
+    current.timer=setTimeout(()=>{if(session===current)review('Check the last words before adding this draft.')},2400)
+    try{current.recognizer.stop()}catch{review('Recording stopped. Review your words.')}
+  }
+  $('dictate').onclick=async()=>{
+    if(bar.open)return
+    box.value=''
+    $('useVoice').textContent=draft.value.trim()?'Append to draft':'Use draft'
+    status('checking','Checking for on-device English dictation…')
+    bar.showModal()
+    const current=session={}
+    const fallback='On-device English dictation is unavailable here. Type here or use your keyboard’s dictation feature.'
+    current.timer=setTimeout(()=>{if(current===session)review(fallback)},15000)
+    try{
+      const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
+      if(!Recognition?.available||!('processLocally' in Recognition.prototype)){review(fallback);return}
+      const available=await Recognition.available({langs:['en-US'],processLocally:true})
+      if(current!==session)return
+      if(available!=='available'){review(fallback);return}
+      const mic=current.recognizer=new Recognition()
+      mic.processLocally=true
+      if(mic.processLocally!==true){review(fallback);return}
+      mic.lang='en-US'
+      mic.continuous=true
+      mic.interimResults=true
+      mic.onstart=()=>{
+        if(session!==current)return
+        clearTimeout(current.timer)
+        status('listening','Listening on this device. Choose Stop to review.')
+        current.timer=setTimeout(stop,55000)
+      }
+      mic.onresult=event=>{
+        if(session!==current)return
+        box.value=Array.from(event.results,r=>r[0].transcript.trim()).filter(Boolean).join(' ')
+        box.scrollTop=box.scrollHeight
+      }
+      mic.onerror=event=>{
+        if(session===current)review(event.error==='not-allowed'?'Microphone access was denied. You can still type here.':fallback)
+      }
+      mic.onend=()=>{
+        if(session===current)review(box.value.trim()?'Review the transcript before adding it to your draft.':'No words detected. Type here or cancel and try again.')
+      }
+      mic.start()
+    }catch{if(current===session)review(fallback)}
+  }
+  $('stopVoice').onclick=stop
+  $('cancelVoice').onclick=dismiss
+  bar.oncancel=e=>{e.preventDefault();dismiss()}
+  $('useVoice').onclick=()=>{
+    const text=box.value.trim()
+    if(box.readOnly||!text||!bar.open)return
+    const next=draft.value+(draft.value&&!/\s$/.test(draft.value)?' ':'')+text
+    if(ProseDesk.tooLong(next)){
+      status('review','This is too long for one draft. Shorten the transcript before adding it.')
+      return
+    }
+    dismiss()
+    draft.value=next
+    draft.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertFromPaste'}))
+    draft.focus()
+    draft.setSelectionRange(next.length,next.length)
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&session)review('Dictation paused when you left the tab. Review the words captured so far.')})
+  window.addEventListener('pagehide',dismiss)
+})()
+</script>
+</body>
+</html>

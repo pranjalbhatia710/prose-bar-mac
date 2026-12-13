@@ -1,0 +1,113 @@
+import AVFoundation
+import AppKit
+import SwiftUI
+
+// Run explicitly on a disposable Apple silicon Mac. This fixture never needs
+// a microphone, a real app, the user's clipboard, writing samples or API keys.
+@MainActor enum StreamingCheck {
+    static func run() async -> Bool {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let model = BarState(pasteboard:board)
+        var started = false
+        var incomplete = false
+        let early = StreamingSpeech()
+        early.start(partial:{ _ in },level:{ _ in },fixture:{ _ in started = true },
+                    completion:{ _,issue in incomplete = issue != nil })
+        early.finish()
+        await Task.yield()
+        guard !started, incomplete else { return false }
+        let setup = FirstRun(state:model)
+        for page in 0...2 {
+            setup.page = page
+            let view = NSHostingView(rootView:SetupView(wizard:setup) { _ in })
+            guard view.fittingSize.width <= 600, view.fittingSize.height <= 510 else { return false }
+        }
+        let clock = { ProcessInfo.processInfo.systemUptime }
+        let cold = clock()
+        do { try await SpeechModel.shared.prepare() }
+        catch { print("FAIL  Parakeet model preparation"); return false }
+        print("Model preparation ms",Int(1000*(clock()-cold)))
+        let utterance = AVSpeechUtterance(string:"Blue sky over the lake")
+        guard let voice = AVSpeechSynthesisVoice(language:"en-US") else { return false }
+        utterance.voice = voice
+        let speaker = AVSpeechSynthesizer()
+        let audio = StreamingSpeech.Audio.makeStream(bufferingPolicy:.bufferingOldest(512))
+        speaker.write(utterance) { data in
+            guard let pcm = data as? AVAudioPCMBuffer else {
+                audio.continuation.finish(throwing:StreamingSpeech.Failure.buffer)
+                return
+            }
+            if pcm.frameLength == 0 { audio.continuation.finish() }
+            else { StreamingSpeech.enqueue(pcm,audio.continuation) }
+        }
+        var samples: [AVAudioPCMBuffer] = []
+        do {
+            for try await pcm in audio.stream { samples.append(pcm) }
+        } catch { return false }
+        withExtendedLifetime(speaker) {}
+        guard !samples.isEmpty else { return false }
+
+        let field = NSTextView(frame:NSRect(x:0,y:0,width:450,height:100))
+        let panel = NSPanel(contentRect:field.frame, styleMask:[.nonactivatingPanel,.titled],
+                            backing:.buffered,defer:false)
+        panel.alphaValue = 0
+        panel.isReleasedWhenClosed = false
+        panel.contentView = field
+        panel.makeKeyAndOrderFront(nil)
+        defer { panel.orderOut(nil) }
+        guard panel.makeFirstResponder(field) else { return false }
+        let editor = NativeEditor(field)
+        model.capture = { Insertion(editor) }
+        model.verbatim = true
+        for moved in [false,true] {
+            model.reset()
+            field.string = "RED SUN"
+            field.setSelectedRange(NSRange(location:4,length:0))
+            board.clearContents()
+            guard board.setString("UNCHANGED",forType:.string) else { return false }
+            model.begin(typing:true)
+            guard model.destination != nil else { return false }
+            model.stage = .finishing
+            let stream = StreamingSpeech()
+            let start = clock()
+            var partial: TimeInterval?
+            var stopped: TimeInterval?
+            var feed: Task<Void,Never>?
+            let (words,issue): (String,String?) = await withCheckedContinuation { continuation in
+                stream.start(partial:{ _ in
+                    if partial == nil { partial = clock() }
+                },level:{ _ in },fixture:{ sink in
+                    // Pace in-memory speech by frame duration. Stop flushes the
+                    // same queue as a real take, including the final short chunk.
+                    feed = Task { @MainActor in
+                        for pcm in samples {
+                            do {
+                                try await Task.sleep(for:.seconds(Double(pcm.frameLength)/pcm.format.sampleRate))
+                            } catch { return }
+                            StreamingSpeech.enqueue(pcm,sink)
+                        }
+                        if moved { field.setSelectedRange(NSRange(location:4,length:3)) }
+                        stopped = clock()
+                        stream.finish()
+                    }
+                },completion:{ words,issue in
+                    continuation.resume(returning:(words,issue))
+                })
+            }
+            feed?.cancel()
+            guard issue == nil, let stopped, let partial, partial < stopped,
+                  DictationMetrics.wordErrorRate(reference:"Blue sky over the lake",transcript:words) == 0 else {
+                print("FAIL  No live partial or incorrect final synthetic phrase")
+                return false
+            }
+            model.finishedSpeech(words,issue:nil,explicitlyStopped:true)
+            guard field.string == (moved ? "RED SUN" : "RED "+words+"SUN"),
+                  board.string(forType:.string) == (moved ? words : "UNCHANGED"),
+                  model.copiedAndHidden else { return false }
+            print("PASS  Synthetic stream",moved ? "selection fallback" : "direct insertion",
+                  "first partial ms",Int((partial-start)*1000),"stop to delivery ms",Int((clock()-stopped)*1000))
+        }
+        return true
+    }
+}

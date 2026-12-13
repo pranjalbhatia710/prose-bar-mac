@@ -1,0 +1,26 @@
+name: Prose Mac checks
+
+# Opt-in, bounded and public repositories only. No publishing or artifact uploads.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check the native toolchain
+        run: |
+          test "$(uname -m)" = arm64
+          swift --version
+          xcrun --sdk macosx --show-sdk-version
+      - name: Compile and run the controller, safety and UI checks
+        run: bash mac/build.sh
+      - name: Decode synthetic speech locally and check both destinations
+        run: |
+          "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --stream-check

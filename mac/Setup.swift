@@ -1,0 +1,293 @@
+import AppKit
+import Carbon.HIToolbox
+import SwiftUI
+
+@MainActor final class SetupWindow: NSObject, NSWindowDelegate {
+    private let window: NSWindow
+    private let wizard: FirstRun
+    private var finished: ((Bool)->Void)?
+    private var practice = false
+
+    init(state:BarState, finished:@escaping (Bool)->Void) {
+        wizard = FirstRun(state:state)
+        self.finished = finished
+        window = NSWindow(contentRect:NSRect(x:0,y:0,width:596,height:504),
+                          styleMask:[.titled,.closable,.miniaturizable,.fullSizeContentView],
+                          backing:.buffered,defer:false)
+        super.init()
+        window.isReleasedWhenClosed = false
+        window.title = "Set up Prose"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.delegate = self
+        window.contentView = NSHostingView(rootView:SetupView(wizard:wizard) { [weak self] pad in
+            self?.practice = pad
+            self?.window.close()
+        })
+        window.center()
+    }
+    func present() {
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+    func windowWillClose(_ notification:Notification) {
+        wizard.cancel()
+        let callback = finished
+        finished = nil
+        callback?(practice)
+    }
+}
+
+@MainActor final class FirstRun: ObservableObject {
+    let state: BarState
+    @Published var page = 0
+    @Published var local = true
+    @Published var quick = true
+    @Published var working = false
+    @Published var note = ""
+    @Published var selected = false
+    @Published var sample = ""
+    @Published var listening = false
+    @Published var finishing = false
+    @Published var measured = ""
+    private let audio = SpeechInput()
+    private var timing = DictationMetrics()
+    private var operation: Task<Void,Never>?
+    private var attempt = 0
+
+    init(state:BarState) {
+        self.state = state
+        if UserDefaults.standard.bool(forKey:"ProseSetupComplete") {
+            local = state.streaming
+            quick = state.verbatim
+        }
+        refreshSource()
+    }
+
+    func refreshSource() {
+        selected = false
+        guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              let pointer = TISGetInputSourceProperty(source,kTISPropertyInputSourceID) else { return }
+        let identifier = Unmanaged<CFString>.fromOpaque(pointer).takeUnretainedValue() as String
+        selected = identifier == Bundle.main.bundleIdentifier
+    }
+
+    func prepare() {
+        guard !working else { return }
+        if !local { page = 1; note = ""; return }
+        working = true
+        note = "Preparing English speech on this Mac. The first download can take a few minutes."
+        operation = Task { @MainActor [weak self] in
+            do {
+                try Task.checkCancellation()
+                try await SpeechModel.shared.prepare()
+                guard let self, !Task.isCancelled else { return }
+                self.working = false
+                self.note = ""
+                self.page = 1
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.working = false
+                self.note = "Couldn’t load Parakeet. Check your internet connection and disk space, then retry or choose Apple Speech."
+            }
+        }
+    }
+
+    func cancel() {
+        attempt &+= 1
+        operation?.cancel()
+        operation = nil
+        if working { SpeechModel.shared.unload() }
+        working = false
+        audio.cancel()
+        listening = false
+        finishing = false
+        sample = ""
+        measured = ""
+        note = ""
+    }
+
+    func practice() {
+        if listening {
+            guard !finishing else { return }
+            finishing = true
+            timing.stop()
+            audio.finish()
+            return
+        }
+        cancel()
+        let id = attempt
+        listening = true
+        note = "Waiting for the microphone…"
+        timing.begin()
+        audio.start(streaming:local, partial:{ [weak self] text in
+            guard let self, self.attempt == id else { return }
+            self.sample = text
+            if !text.isEmpty { self.timing.partial() }
+        }, level:{ [weak self] _ in
+            guard let self, self.attempt == id, !self.finishing else { return }
+            if self.note != "Listening…" { self.note = "Listening…" }
+        }, completion:{ [weak self] text,issue in
+            guard let self, self.attempt == id else { return }
+            self.sample = text
+            self.listening = false
+            self.finishing = false
+            if let issue { self.note = issue; return }
+            self.timing.final()
+            self.note = "Practice only. Nothing was copied, inserted or sent."
+            self.measured = self.timing.summary
+        })
+        DispatchQueue.main.asyncAfter(deadline:.now()+15) { [weak self] in
+            guard let self, self.attempt == id, self.listening, !self.finishing else { return }
+            self.practice()
+        }
+    }
+
+    func save() {
+        state.setEngine(streaming:local)
+        state.setVerbatim(quick)
+        state.useAPIForSpeech = false
+        state.reviewFirst = false
+        UserDefaults.standard.set(false,forKey:"EditDictationWithProse")
+        UserDefaults.standard.set(false,forKey:"ReviewDictation")
+        UserDefaults.standard.set(true,forKey:"ProseSetupComplete")
+    }
+}
+
+@MainActor struct SetupView: View {
+    @ObservedObject var wizard: FirstRun
+    @ObservedObject private var engine = SpeechModel.shared
+    let done: (Bool)->Void
+    private let tint = Color(red:0.28,green:0.35,blue:0.81)
+    init(wizard:FirstRun,done:@escaping (Bool)->Void) {
+        self.wizard = wizard
+        self.done = done
+    }
+    private func openPane(_ pane:String) {
+        guard let url = URL(string:"x-apple.systempreferences:" + pane) else { return }
+        if !NSWorkspace.shared.open(url) { wizard.note = "Open System Settings from the Apple menu." }
+    }
+
+    private func choice(_ name:String,_ detail:String,_ picked:Bool,_ action:@escaping ()->Void) -> some View {
+        Button(action:action) {
+            HStack(spacing:14) {
+                Image(systemName:picked ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size:20)).foregroundStyle(picked ? tint : Color.secondary)
+                VStack(alignment:.leading,spacing:4) {
+                    Text(name).font(.system(size:15,weight:.semibold))
+                    Text(detail).font(.system(size:13)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal:false,vertical:true)
+                }
+                Spacer()
+            }.padding(15)
+             .background(picked ? tint.opacity(0.08) : Color.secondary.opacity(0.045),in:RoundedRectangle(cornerRadius:12))
+             .overlay(RoundedRectangle(cornerRadius:12).stroke(picked ? tint : .secondary.opacity(0.18)))
+             .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityValue(picked ? "Selected" : "Not selected")
+    }
+    @ViewBuilder private var bodyContent: some View {
+        switch wizard.page {
+        case 0:
+            Text("Choose a voice engine").font(.system(size:28,weight:.semibold))
+            Text("Dictate in English. Audio stays on this Mac. No account or API key required.")
+            choice("Parakeet · English","Download once. Words appear as you speak, with no Apple Speech permission.",wizard.local) {
+                wizard.local = true; wizard.note = ""
+            }.disabled(wizard.working)
+            choice("Apple Speech · US English","Use the on-device system recognizer and your app vocabulary.",!wizard.local) {
+                wizard.local = false; wizard.note = ""
+            }.disabled(wizard.working)
+        case 1:
+            Text("Try a sentence").font(.system(size:28,weight:.semibold))
+            Text(wizard.local ? "Allow microphone access when asked. The local model listens for up to 15 seconds." :
+                 "Allow microphone and speech recognition access. The sample stays in this window.")
+            Text(wizard.sample.isEmpty ? "“I might be free Friday after six.”" : wizard.sample)
+                .font(.system(size:20)).foregroundStyle(wizard.sample.isEmpty ? Color.secondary : Color.primary)
+                .lineLimit(3).frame(maxWidth:.infinity,minHeight:80,alignment:.leading)
+                .padding(.horizontal,15).background(tint.opacity(0.065),in:RoundedRectangle(cornerRadius:12))
+            HStack {
+                Button(wizard.finishing ? "Finishing…" : wizard.listening ? "Stop" : "Try microphone") {
+                    wizard.practice()
+                }.disabled(wizard.finishing)
+                Button("Microphone settings") { openPane("com.apple.preference.security?Privacy_Microphone") }
+                if !wizard.local {
+                    Button("Speech settings") { openPane("com.apple.preference.security?Privacy_SpeechRecognition") }
+                }
+            }
+            if !wizard.measured.isEmpty { Text(wizard.measured).font(.caption.monospacedDigit()) }
+        default:
+            Text("Write in your apps").font(.system(size:28,weight:.semibold))
+            Text(wizard.state.availableShortcut ? "Press ⌥ ⇧ Space to start. Press again to finish." :
+                    "The shortcut is busy. Click the Prose mark to start and stop.")
+            Picker("Dictation",selection:$wizard.quick) {
+                Text("Type what I say").tag(true)
+                Text("Review local edits").tag(false)
+            }.pickerStyle(.segmented).labelsHidden()
+            Text(wizard.quick ? "Insert the final transcript directly. No rewrite or approval wait." :
+                    "Check changed wording before applying it. Unchanged words go straight through.")
+                .font(.callout)
+            HStack {
+                Image(systemName:wizard.selected ? "checkmark.circle.fill" : "keyboard")
+                Text(wizard.selected ? "Prose Bar selected" : "Optional direct insertion").bold()
+                Spacer()
+                Button("Keyboard settings") { openPane("com.apple.Keyboard-Settings.extension") }
+                Button("Check") { wizard.refreshSource() }
+            }
+            Text("In Keyboard → Text Input → Edit, add Prose Bar under English and select it from the input menu. Other apps can opt in from the Prose menu. If a field can’t be verified, paste with ⌘V.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            Text("Finishing setup turns off automatic API edits. Prose never presses Send.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+    var body: some View {
+        VStack(alignment:.leading,spacing:14) {
+            HStack {
+                ProseMark(size:32)
+                Text("Prose").font(.system(size:18,weight:.semibold))
+                Spacer()
+                Text("Step \(wizard.page+1) of 3").font(.callout).foregroundStyle(.secondary)
+            }
+            ScrollView {
+                VStack(alignment:.leading,spacing:14) {
+                    bodyContent
+                    if !wizard.note.isEmpty {
+                        HStack {
+                            if wizard.working { ProgressView().controlSize(.small) }
+                            Text(wizard.note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                        }
+                    }
+                }
+                .frame(maxWidth:.infinity,alignment:.leading).padding(2)
+            }
+            .id(wizard.page)
+            Divider()
+            HStack {
+                if wizard.page > 0 || wizard.working {
+                    Button(wizard.working ? "Cancel download" : "Back") {
+                        wizard.cancel()
+                        wizard.page = max(0,wizard.page-1)
+                    }
+                }
+                Spacer()
+                if wizard.page == 2 && wizard.state.canBegin {
+                    Button("Try Prose Pad") { wizard.save(); done(true) }
+                }
+                Button(wizard.page == 0 && wizard.local && engine.phase != .ready ? "Download & continue" :
+                       wizard.page == 2 ? "Finish setup" : "Continue") {
+                    switch wizard.page {
+                    case 0: wizard.prepare()
+                    case 1: wizard.cancel(); wizard.refreshSource(); wizard.page = 2
+                    default: wizard.save(); done(false)
+                    }
+                }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                    .disabled(wizard.working || wizard.listening)
+            }.controlSize(.large)
+        }
+        .font(.system(size:14))
+        .padding(.horizontal,34).padding(.top,40).padding(.bottom,26)
+        .frame(width:596,height:504,alignment:.topLeading).tint(tint)
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in
+            wizard.refreshSource()
+        }
+    }
+}

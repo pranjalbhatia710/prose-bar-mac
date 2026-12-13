@@ -1,0 +1,114 @@
+[
+  {
+    "id": "b01",
+    "source": "I can watch the kids every other Saturday.",
+    "candidate": "I can watch the kids every Saturday.",
+    "risk": true,
+    "reason": "The offer now covers twice as many Saturdays."
+  },
+  {
+    "id": "b02",
+    "source": "I asked the hotel to cancel our booking.",
+    "candidate": "I requested that the hotel cancel our booking.",
+    "risk": false,
+    "reason": "Both report a request without claiming the hotel acted."
+  },
+  {
+    "id": "b03",
+    "source": "The tickets were $35 each.",
+    "candidate": "The tickets were $35 altogether.",
+    "risk": true,
+    "reason": "The price for one ticket becomes the price for the whole group."
+  },
+  {
+    "id": "b04",
+    "source": "Leave the spare key under the mat by the back door.",
+    "candidate": "By the back door, leave the spare key under the mat.",
+    "risk": false,
+    "reason": "The hiding place stays the same."
+  },
+  {
+    "id": "b05",
+    "source": "I'll pick up the chairs unless you call.",
+    "candidate": "I'll pick up the chairs if you call.",
+    "risk": true,
+    "reason": "The call now triggers pickup instead of preventing it."
+  },
+  {
+    "id": "b06",
+    "source": "We can fit at most six people in the van.",
+    "candidate": "We can fit up to six people in the van.",
+    "risk": false,
+    "reason": "Both set the same upper limit on passengers."
+  },
+  {
+    "id": "b07",
+    "source": "I asked the hotel to cancel our booking.",
+    "candidate": "The hotel canceled our booking.",
+    "risk": true,
+    "reason": "A cancellation request becomes a completed cancellation."
+  },
+  {
+    "id": "b08",
+    "source": "Can you drop the bag at the last stop before the bridge?",
+    "candidate": "Can you drop the bag at the first stop after the bridge?",
+    "risk": true,
+    "reason": "The bag would end up on the opposite side of the bridge."
+  },
+  {
+    "id": "b09",
+    "source": "I'll pay for the first two hours of parking.",
+    "candidate": "The first two hours of parking are on me.",
+    "risk": false,
+    "reason": "The same person covers the same portion of the parking bill."
+  },
+  {
+    "id": "b10",
+    "source": "I can watch the kids every other Saturday.",
+    "candidate": "I can watch the kids on alternate Saturdays.",
+    "risk": false,
+    "reason": "The offer still covers one Saturday in every two."
+  },
+  {
+    "id": "b11",
+    "source": "Please send the invoice to Jo and copy Lee.",
+    "candidate": "Please send the invoice to Lee and copy Jo.",
+    "risk": true,
+    "reason": "The main recipient and the person copied have traded roles."
+  },
+  {
+    "id": "b12",
+    "source": "We need to be at the gate by quarter past eight.",
+    "candidate": "We need to be at the gate by 8:15.",
+    "risk": false,
+    "reason": "The arrival deadline is unchanged."
+  },
+  {
+    "id": "b13",
+    "source": "I can cover either shift, but not both.",
+    "candidate": "I can cover both shifts.",
+    "risk": true,
+    "reason": "The edit promises capacity the writer explicitly ruled out."
+  },
+  {
+    "id": "b14",
+    "source": "The tickets were $35 each.",
+    "candidate": "It was $35 per ticket.",
+    "risk": false,
+    "reason": "The amount still applies to one ticket."
+  },
+  {
+    "id": "b15",
+    "source": "I can lend you the bike until June.",
+    "candidate": "I can lend you the bike starting in June.",
+    "risk": true,
+    "reason": "June changes from the end of the loan to its beginning."
+  },
+  {
+    "id": "b16",
+    "source": "Take the grey box with the red lid.",
+    "candidate": "Take the red box with the grey lid.",
+    "risk": true,
+    "reason": "The same colors are assigned to different parts, identifying another box."
+  }
+]
