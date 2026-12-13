@@ -198,9 +198,9 @@ final class ProseApplication: NSApplication {
         if let panel = keyWindow as? BarPanel, panel.handleCopyKey(event) { return }
         // The same chord opens a Pad review and approves the displayed edit.
         // A held key must never turn that first gesture into a second one.
-        if event.type == .keyDown, event.keyCode == 36 || event.keyCode == 76,
-           event.modifierFlags.contains(.command), let keyWindow, keyWindow === ProsePad.shared.window,
-           ProsePad.shared.handleReviewKey(event) { return }
+        if event.type == .keyDown, event.modifierFlags.contains(.command),
+           let keyWindow, keyWindow === ProsePad.shared.window,
+           ProsePad.shared.handleReviewKey(event) || ProsePad.shared.handleEditUndo(event) { return }
         super.sendEvent(event)
     }
 }

@@ -21,7 +21,7 @@ Dictate a draft, check the words and decide where they go. Prose uses local spee
 
 1. Open **Prose-Bar.dmg**, then **Install Prose**. Click **Install**. This adds Prose Bar to your own `~/Library/Input Methods` folder and opens setup. You can also add a shortcut to your Applications folder.
 2. Choose **Parakeet** for English. The first download includes a streaming model and a final recognizer. Give it time to finish. Apple Speech is an optional on-device alternative for US English.
-3. Choose **Try microphone** and say “I might be free Friday after six.” Press **Stop**. Read it back, including “might.” The practice text stays in setup. You can skip the sample.
+3. Choose **Try microphone**. When the input is ready, the 15-second practice period starts. Say “I might be free Friday after six.” Press **Stop**. Read it back, including “might.” The practice text stays in setup. You can skip the sample.
 4. Choose **Type what I say** to keep the final transcript, or **Review local edits** to see suggestions before applying them. Unchanged words can go straight through. Choose **Try Prose Pad** for a private scratchpad.
 5. In Prose Pad, choose **Try an example**. Pick **Messages**, then **Review edit**. Look for “by noon on Tuesday.” Choose **Apply edit** and **Undo**. Switch to **Email** and repeat. The strokes move under one complete suggestion while your draft stays untouched.
 
@@ -30,7 +30,8 @@ Dictate a draft, check the words and decide where they go. Prose uses local spee
 1. Extract **all** of the ZIP to one folder. Keep `decoder` beside **ProseWindows.exe**. Launch the executable.
 2. In the welcome screen, choose **Download and use** for Parakeet or close it to type. Use **F4** to reopen settings. The models and the microphone are optional.
 3. Click in the writing field, press **F2** to remember that position or selection, then type or use **F8** to start and stop dictation. Read the result in Review. Press **Ctrl+Enter** to insert, then **Ctrl+Z** in that field to undo.
-4. For another app, enable **Quick Review** for the session with **F4**. Keep an editor open. Switch to the other app and press **Ctrl+Alt+Space**. Use **F8** to dictate, **Ctrl+Enter** to copy and hide, then check the destination and press **Ctrl+V**. Esc hides the panel and retains the draft until you copy it, clear it or quit.
+4. If a late result arrives after you edited Review or changed targets, the new take stays separate. **F9** copies just that take. **Esc** discards it.
+5. For another app, enable **Quick Review** for the session with **F4**. Keep an editor open. Switch to the other app and press **Ctrl+Alt+Space**. Use **F8** to dictate, **Ctrl+Enter** to copy and hide, then check the destination and press **Ctrl+V**. Esc hides the panel and retains the draft until you copy it, clear it or quit.
 
 [Windows controls, model choices and privacy](windows/README.md)
 
@@ -57,6 +58,6 @@ On Mac, first switch away from the Prose keyboard and quit Prose Bar. Reopen **I
 
 [Verification and limitations](docs/testing.md) · [Speech comparisons](benchmarks/README.md) · [Held-out protocol](benchmarks/holdout.md) · [Test reports](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/Prose-Checks.zip)
 
-The films use timestamped captures of real app views with scripted actions. The public voice is LibriSpeech 1272-135031-0018, Panayotov et al., [CC BY 4.0](https://www.openslr.org/12/), converted from WAV to AAC. The [EdAcc](https://doi.org/10.7488/ds/7914) comparison uses separate conversational recordings. No desktop, private recordings or messages appear.
+The films use timestamped captures of real app views with scripted actions. Hear the same 235 wpm example in [Prose Pad](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/Prose-pace.mp4) and [Windows Email](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/Prose-Windows-Pace.mp4). Its voice is [synthesized locally](benchmarks/fast_voice.py). The human reading is LibriSpeech 1272-135031-0018, Panayotov et al., [CC BY 4.0](https://www.openslr.org/12/), converted from WAV to AAC. The [EdAcc](https://doi.org/10.7488/ds/7914) comparison uses separate conversational recordings. No desktop, private recordings or messages appear.
 
 To build from source, see [the Mac build](mac/build.sh), [the installer](packaging/dmg.sh) and [Windows build instructions](windows/README.md#reproduce-the-native-checks). The Mac build needs Swift 6.2, the macOS 26 SDK and Python 3. The release downloads already contain the applications.

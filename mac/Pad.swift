@@ -96,6 +96,9 @@ struct PadInk {
     weak var state: BarState?
     private var version: UInt64 = 0
     private var shownAtRevision: UInt64?
+    // The single, most recent Apply in this window. Any later edit or
+    // close invalidates it, including typing and then erasing a character.
+    private var appliedEdit: InkPreview?
 
     private override init() {
         super.init()
@@ -156,6 +159,7 @@ struct PadInk {
 
     func windowWillClose(_ notification:Notification) {
         state?.closePadSession()
+        appliedEdit = nil
         clearPreview()
         field.breakUndoCoalescing()
         field.string = ""
@@ -167,6 +171,7 @@ struct PadInk {
     }
 
     func textDidChange(_ notification:Notification) {
+        appliedEdit = nil
         clearPreview()
         empty = field.string.isEmpty
         notice = ""
@@ -277,15 +282,7 @@ struct PadInk {
         guard !live, window?.isKeyWindow == true, !field.hasMarkedText(), !field.string.isEmpty else { return }
         let original = field.string
         guard original.utf16.count <= 3000 else { notice = "Review up to 3,000 characters at a time."; return }
-        // Stop and Apply can run in separate async callbacks before AppKit
-        // finishes its automatic event group. Breaking typing coalescence
-        // alone still undoes both operations together. Seal the completed
-        // group in this Pad's own text view before displaying the proposal.
         field.breakUndoCoalescing()
-        if let manager = field.undoManager, manager.groupsByEvent,
-           manager.groupingLevel == 1, !manager.isUndoing, !manager.isRedoing {
-            manager.endUndoGrouping()
-        }
         let (after,warning) = rules.review(original,channel:style.rawValue,proposal:nil,voice:style.practiceStyle)
         clearPreview()
         if !warning.isEmpty { notice = "Keep the original. This edit needs a closer look."; return }
@@ -356,14 +353,48 @@ struct PadInk {
         field.breakUndoCoalescing()
         field.undoManager?.setActionName("Apply edit")
         undoable = field.undoManager?.canUndo == true
-        notice = field.string.utf8.elementsEqual(item.after.utf8) ? "Edit applied." : "Check the draft."
+        if field.string.utf8.elementsEqual(item.after.utf8) {
+            appliedEdit = item
+            notice = "Edit applied."
+        } else {
+            notice = "Check the draft."
+        }
+    }
+
+    func handleEditUndo(_ event:NSEvent) -> Bool {
+        guard event.type == .keyDown, event.charactersIgnoringModifiers?.lowercased() == "z",
+              event.modifierFlags.intersection([.command,.option,.control,.shift,.function]) == .command,
+              let window, window.isKeyWindow, field.window === window,
+              event.window === window || event.windowNumber == 0, appliedEdit != nil,
+              !live, preview == nil, !field.hasMarkedText() else { return false }
+        if !event.isARepeat { undo() }
+        return true
     }
 
     func undo() {
-        guard !live, preview == nil, window?.isKeyWindow == true, field.undoManager?.canUndo == true else { return }
-        window?.makeFirstResponder(field)
-        field.undoManager?.undo()
+        guard !live, preview == nil, let window, window.isKeyWindow, field.window === window,
+              window.makeFirstResponder(field), !field.hasMarkedText(), field.isEditable,
+              let manager = field.undoManager, manager.canUndo else { return }
+        let applied = appliedEdit.flatMap { item in field.string.utf8.elementsEqual(item.after.utf8) ? item : nil }
+        appliedEdit = nil
+        manager.undo()
+        // AppKit may undo both Stop and Apply in one automatic event group.
+        // Never close a group owned by AppKit. If that group took the Pad
+        // all the way back to empty, restore the verified pre-Apply text as
+        // one undoable insertion. Never replace unrelated or later writing.
+        if let applied, !applied.before.isEmpty, field.string.isEmpty, !live, preview == nil,
+           window.isKeyWindow, window.firstResponder === field, field.window === window,
+           !field.hasMarkedText(), field.isEditable {
+            field.breakUndoCoalescing()
+            field.insertText(applied.before,replacementRange:NSRange(location:0,length:0))
+            field.breakUndoCoalescing()
+            manager.setActionName("Draft")
+        }
         undoable = field.undoManager?.canUndo == true
+        if let applied, !field.string.utf8.elementsEqual(applied.before.utf8) {
+            notice = "Check the restored draft."
+            return
+        }
         notice = "Undone."
     }
 }

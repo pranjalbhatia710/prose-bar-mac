@@ -149,7 +149,16 @@ import SwiftUI
             guard pad.field.string.utf8.elementsEqual(item.after.utf8) else { throw PadCheck.Failure("Apply failed") }
             film.scene = channel == .messages ? "applied" : "deadline"
             try await PadCheck.wait(1.0)
-            pad.undo()
+            if channel == .email {
+                guard let window = pad.window, let command = NSEvent.keyEvent(
+                    with:.keyDown,location:.zero,modifierFlags:.command,
+                    timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,
+                    context:nil,characters:"z",charactersIgnoringModifiers:"z",isARepeat:false,keyCode:6)
+                else { throw PadCheck.Failure("Missing local Undo event") }
+                NSApp.sendEvent(command)
+            } else {
+                pad.undo()
+            }
             guard pad.field.string.utf8.elementsEqual(words.utf8) else {
                 print("Spoken Undo mismatch",channel.label,"wanted",words.utf8.count,
                       "received",pad.field.string.utf8.count,"still edited",pad.field.string == item.after,
