@@ -23,7 +23,10 @@ def run():
     if task == "expanded":
         source = "Uncompressed.mlpackage"
     start = time.perf_counter()
-    m = ct.models.MLModel(source, compute_units=ct.ComputeUnit.CPU_ONLY)
+    placement = ct.ComputeUnit.CPU_AND_GPU if task in ("gpu","fastGPU") else ct.ComputeUnit.CPU_ONLY
+    hints = ({"specializationStrategy": ct.SpecializationStrategy.FastPrediction}
+             if task in ("prefer","fastGPU") else None)
+    m = ct.models.MLModel(source, compute_units=placement,optimization_hints=hints)
     spec = m.get_spec()
     block = next(iter(spec.mlProgram.functions["main"].block_specializations.values()))
     print("KERNEL", task, "load", round(time.perf_counter()-start,2),
@@ -55,9 +58,10 @@ def run():
           "hash",hashlib.sha256(result.tobytes()).hexdigest(),flush=True)
     if task == "packed":
         np.save("baseline.npy",result)
-    elif task == "expanded":
+    else:
         baseline = np.load("baseline.npy",allow_pickle=False)
-        print("DIFFERENCE",float(np.max(np.abs(result-baseline))),flush=True)
+        print("DIFFERENCE",task,"max",float(np.max(np.abs(result-baseline))),
+              "mean",float(np.mean(np.abs(result-baseline))),flush=True)
 
 
 if __name__ == "__main__":

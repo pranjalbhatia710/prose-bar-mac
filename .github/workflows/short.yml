@@ -10,6 +10,10 @@ on:
         description: Compare the encoder alone with and without palette compression
         type: boolean
         default: false
+      placement:
+        description: Compare device placement and specialization for the same inputs
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -47,8 +51,10 @@ jobs:
             echo "Compiled $n frames"
           done
       - name: Compare hardware projection and encoder storage costs on deterministic tensors
-        if: ${{ inputs.costs }}
+        if: ${{ inputs.costs || inputs.placement }}
         timeout-minutes: 9
+        env:
+          PLACEMENT: ${{ inputs.placement }}
         run: |
           set -euo pipefail
           sw_vers
@@ -60,6 +66,16 @@ jobs:
           cd "$RUNNER_TEMP"
           check="$GITHUB_WORKSPACE/benchmarks/kernel_cost.py"
           export PYTHONUNBUFFERED=1
+          if [[ "$PLACEMENT" == true ]]; then
+            for n in 72 40; do
+              cp "graphs/Encoder$n.mlmodel" Encoder.mlpackage/Data/com.apple.CoreML/model.mlmodel
+              echo "SHAPE $n"
+              for mode in packed gpu prefer fastGPU control; do
+                python "$check" "$mode"
+              done
+            done
+            exit 0
+          fi
           python "$check" packed
           python "$check" unpack
           python "$check" expanded
