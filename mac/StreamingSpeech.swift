@@ -28,8 +28,19 @@ import CoreML
     private var loadingFromDisk = false
     private var warming: Task<Void,Never>?
     private var waitingTakes = 0
-    // This is a frame count (64 or 188), never a phrase or recording.
-    var previousLength:Int?
+    // Keep only the last encoder size and a scheduling hint for this load.
+    // An expensive silent prediction can still be running at Stop. The
+    // actual decoder and its audio must never depend on this decision.
+    private(set) var previousLength:Int?
+    private(set) var canPredictFull = true
+    nonisolated static func allowsFullWarmup(after frames:Int, seconds:Double) -> Bool {
+        guard seconds.isFinite, seconds >= 0 else { return false }
+        return frames == 64 ? seconds < 0.5 : frames == 188 && seconds < 1.0
+    }
+    func observedFinal(_ frames:Int, seconds:Double) {
+        previousLength = frames
+        canPredictFull = Self.allowsFullWarmup(after:frames,seconds:seconds)
+    }
     private var folder:URL { ProseAccount.folder.appendingPathComponent("Speech",isDirectory:true) }
     private(set) var precision = false
     private var revision = 0
@@ -298,6 +309,7 @@ import CoreML
     func unload() {
         guard !leased else { return }
         previousLength = nil
+        canPredictFull = true
         revision &+= 1
         warming?.cancel()
         warming = nil
@@ -567,8 +579,8 @@ import CoreML
                     if fixture != nil { lastPhase = "decode" }
                     let result = try await ShortEncoder.recognize(take,using:pair.compact?.select(take.count),
                                                                   otherwise:finalPass,reuse:cache)
+                    let elapsed = ProcessInfo.processInfo.systemUptime-beforeDecode
                     if let stopRequested, fixture != nil {
-                        let elapsed = ProcessInfo.processInfo.systemUptime-beforeDecode
                         let current = await cache?.statistics()
                         lastPhase = "decoded"
                         trace = FinalTrace(samples:take.count,encoderFrames:result.frames,
@@ -584,7 +596,7 @@ import CoreML
                     }
                     #endif
                     try Task.checkCancellation()
-                    SpeechModel.shared.previousLength = result.frames
+                    SpeechModel.shared.observedFinal(result.frames,seconds:elapsed)
                     text = result.words
                     take.removeAll(keepingCapacity:false)
                 } else {

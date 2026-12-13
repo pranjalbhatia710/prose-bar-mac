@@ -362,7 +362,9 @@ struct InkSignature: View {
 struct InkReview: View {
     @ObservedObject var model: BarState
     let item: InkPreview
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.fullMotionFilm) private var fullMotionFilm
+    private var still:Bool { reduced && !fullMotionFilm }
     @State private var start: TimeInterval?
     @State private var finished = false
 

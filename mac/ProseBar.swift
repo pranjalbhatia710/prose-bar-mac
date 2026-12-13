@@ -214,7 +214,7 @@ final class BarPanel: NSPanel {
     private var heldReturns = Set<UInt16>()
     private var onRelease: (() -> Void)?
 
-    convenience init(model: BarState) {
+    convenience init(model: BarState, fullMotionFilm:Bool = false) {
         self.init(contentRect: .zero, styleMask: [.nonactivatingPanel,.borderless],
                   backing:.buffered, defer:false)
         review = model
@@ -227,7 +227,7 @@ final class BarPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = false
         collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle]
-        let host = NSHostingView(rootView: BarView(model:model))
+        let host = NSHostingView(rootView: BarView(model:model).environment(\.fullMotionFilm,fullMotionFilm))
         host.sizingOptions = []
         contentView = host
     }

@@ -5,10 +5,14 @@ import Foundation
 /// library's exact-match cache, but has no path to the preview or the
 /// destination. Only the full-take pass performs final assembly.
 @MainActor final class CompletedWindows {
-    // A 14.96 s window with 2 s overlap. Let the first boundary settle,
-    // then allow 240 ms beyond each nominal end so a slower machine
-    // starts earlier. The recognizer still chooses every real boundary.
-    private var opportunities = [250_880,450_560,657_920,865_280].makeIterator()
+    // A 14.96 s window with 2 s overlap. V3 can move a boundary to a
+    // nearby pause. Probe each new stride 240 ms after it opens and
+    // again at one and two overlaps. A probe with no new completed
+    // windows only reads cache entries before cancelling the moving tail.
+    // The actual boundaries are always chosen by the recognizer.
+    private var opportunities = [
+        250_880, 418_560, 450_560, 482_560, 625_920, 657_920, 689_920, 833_280, 865_280
+    ].makeIterator()
     private var next:Int?
     private var previousSeconds:Double?
     init() { next = opportunities.next() }
@@ -17,6 +21,7 @@ import Foundation
     var isRunning:Bool { task != nil }
 
     private var primedReply = false, primedFull = false
+    private var replyWarmupWasSlow = false
     private var checkSignalAt = 1_600
 
     // If a shape is cold, move its first prediction into live audio.
@@ -30,6 +35,10 @@ import Foundation
             guard previous == 188, !primedReply else { return }
         } else {
             guard (previous != 188 || primedReply), !primedFull else { return }
+            if !SpeechModel.shared.canPredictFull || replyWarmupWasSlow {
+                primedFull = true
+                return
+            }
         }
         checkSignalAt = samples.count + 1_600
         guard StreamingSpeech.hasSignal(samples) else { return }
@@ -43,10 +52,12 @@ import Foundation
             defer { self?.task = nil }
             do {
                 try await SpeechModel.shared.waitForFinalDecoder(stream)
-                #if PROSE_LONG_TEST
                 let start = ProcessInfo.processInfo.systemUptime
-                #endif
                 try await SpeechModel.warm(decoder)
+                if reply {
+                    self?.replyWarmupWasSlow = !SpeechModel.allowsFullWarmup(
+                        after:compact.frames,seconds:ProcessInfo.processInfo.systemUptime-start)
+                }
                 #if PROSE_LONG_TEST
                 print("ANTICIPATE",reply ? compact.frames : 188,"at",count,"ms",
                       Int(1000*(ProcessInfo.processInfo.systemUptime-start)))
@@ -79,17 +90,17 @@ import Foundation
         #endif
         // Never strand an extra slow decode at the hard 55-second cap.
         // Reserve the final opportunity for a worker with measured room.
-        if due == 865_280 {
-            guard let previousSeconds, previousSeconds < 0.60,
-                  Double(880_000-samples.count)/16_000 > previousSeconds+0.12 else { return }
+        if due >= 833_280 {
+            guard let previousSeconds,
+                  Double(880_000-samples.count)/16_000 > previousSeconds*1.3+0.12 else { return }
         }
         guard StreamingSpeech.hasSignal(samples) else { return }
         let context = cache ?? BatchWindowReuseContext(maximumEntries:8)
         cache = context
         task = Task(priority:.utility) { @MainActor [weak self] in
             let start = ProcessInfo.processInfo.systemUptime
+            let initial = await context.statistics()
             defer {
-                self?.previousSeconds = ProcessInfo.processInfo.systemUptime-start
                 #if PROSE_LONG_TEST
                 print("PREFILL",due,"ms",Int(1000*(ProcessInfo.processInfo.systemUptime-start)))
                 #endif
@@ -113,6 +124,11 @@ import Foundation
             } catch {
                 // A failed or interrupted speculative pass cannot supply
                 // a final. The stock decoder runs on any cache miss.
+            }
+            // An all-hit probe is not a measurement of decoder throughput.
+            let latest = await context.statistics()
+            if latest.misses > initial.misses {
+                self?.previousSeconds = ProcessInfo.processInfo.systemUptime-start
             }
         }
     }

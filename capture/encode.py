@@ -354,6 +354,8 @@ def render(src, target):
     if src.name == "compare":
         if not scenes["check-negative"] < scenes["see-live"] < scenes["see-final"] < scenes["confirm-copy"]:
             raise ValueError("Missing comparison or approval")
+        if len(unique) < 8:
+            raise ValueError("Only static views captured for the normal-motion comparison")
         record.update(input="Scripted transcript callbacks. No microphone or speech timing.",
                       output="Private test pasteboard")
     if measured:

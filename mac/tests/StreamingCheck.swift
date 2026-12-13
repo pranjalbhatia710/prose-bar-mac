@@ -34,6 +34,16 @@ import SwiftUI
               !ShortEncoder.fits(39119,frames:188), !ShortEncoder.fits(16_000*55,frames:n)
         else { print("FAIL  Unsafe short-window routing"); return false }
         print("PASS  One sample beyond",capacity,"cannot select the short model")
+        guard SpeechModel.allowsFullWarmup(after:64,seconds:0.49),
+              SpeechModel.allowsFullWarmup(after:188,seconds:0.99),
+              !SpeechModel.allowsFullWarmup(after:64,seconds:0.5),
+              !SpeechModel.allowsFullWarmup(after:188,seconds:1),
+              !SpeechModel.allowsFullWarmup(after:188,seconds:.nan),
+              !SpeechModel.allowsFullWarmup(after:64,seconds:-1) else {
+            print("FAIL  Invalid preflight budget")
+            return false
+        }
+        print("PASS  Slow or invalid timing suppresses speculative full-model warmup")
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         let model = BarState(pasteboard:board)

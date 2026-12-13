@@ -114,7 +114,7 @@ import SwiftUI
     private static func compare(_ root:URL) async throws {
         let board = NSPasteboard.withUniqueName()
         let state = BarState(pasteboard:board)
-        let panel = BarPanel(model:state)
+        let panel = BarPanel(model:state,fullMotionFilm:true)
         defer { panel.orderOut(nil); board.releaseGlobally() }
         state.hidePanel = { [weak panel] in panel?.orderOut(nil) }
         let count = board.changeCount
@@ -487,7 +487,7 @@ import SwiftUI
         let model = BarState(pasteboard:board)
         let pad = ProsePad.shared
         print("Hosted Reduce Motion", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-              "Recording the normal-motion variant in Prose Pad only")
+              "Recording the normal-motion variant in Prose Pad and compact review")
         defer { pad.window?.close(); board.releaseGlobally() }
         var okay = true
         do { try await setup(model,root) }
