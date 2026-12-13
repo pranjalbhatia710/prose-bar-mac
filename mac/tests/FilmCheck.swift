@@ -150,7 +150,13 @@ import SwiftUI
             film.scene = channel == .messages ? "applied" : "deadline"
             try await PadCheck.wait(1.0)
             pad.undo()
-            guard pad.field.string.utf8.elementsEqual(words.utf8) else { throw PadCheck.Failure("Lost recognition bytes") }
+            guard pad.field.string.utf8.elementsEqual(words.utf8) else {
+                print("Spoken Undo mismatch",channel.label,"wanted",words.utf8.count,
+                      "received",pad.field.string.utf8.count,"still edited",pad.field.string == item.after,
+                      "can undo",pad.field.undoManager?.canUndo == true,"live",pad.live,
+                      "key",pad.window?.isKeyWindow == true)
+                throw PadCheck.Failure("Lost recognition bytes")
+            }
             film.scene = channel == .messages ? "restored" : "recovered"
             try await PadCheck.wait(1.05)
             print("PASS  Spoken style",channel.label,"held deadline and restored every byte")

@@ -450,7 +450,13 @@ extension MacClient: CaretGeometry {
               now.identity.utf8.elementsEqual(expected.identity.utf8),
               now.selection == expected.selection, now.content.utf8.elementsEqual(expected.content.utf8),
               stillCurrent(), revision == stamp else { return .declined }
-        return ProseClientCall { field.insertText(words,replacementRange:expected.selection) } ? .dispatched : .unknown
+        // Keep a complete spoken take separate from surrounding typing and
+        // the next user-approved replacement in our own NSTextView.
+        return ProseClientCall {
+            field.breakUndoCoalescing()
+            field.insertText(words,replacementRange:expected.selection)
+            field.breakUndoCoalescing()
+        } ? .dispatched : .unknown
     }
 }
 

@@ -157,6 +157,7 @@ struct PadInk {
     func windowWillClose(_ notification:Notification) {
         state?.closePadSession()
         clearPreview()
+        field.breakUndoCoalescing()
         field.string = ""
         field.undoManager?.removeAllActions()
         notice = ""
@@ -339,6 +340,9 @@ struct PadInk {
         }
         field.breakUndoCoalescing()
         let range = NSRange(location:0,length:item.before.utf16.count)
+        // A replacement must snapshot the whole original selection, even
+        // when dictation placed a single caret at the end of the draft.
+        field.setSelectedRange(range)
         field.insertText(item.after,replacementRange:range)
         field.breakUndoCoalescing()
         field.undoManager?.setActionName("Apply edit")
