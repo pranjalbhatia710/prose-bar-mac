@@ -118,7 +118,14 @@ import CoreML
                 if wantsFinalPass {
                     #if PROSE_TIMING_BUILD
                     let test = ProcessInfo.processInfo.environment["PROSE_COMPARE_FINAL"] ?? "standard"
-                    let version: AsrModelVersion = test == "compact" ? .tdtCtc110m : .v3
+                    let version: AsrModelVersion
+                    switch test {
+                    case "compact": version = .tdtCtc110m
+                    case "phonon2": version = .phonon2
+                    case "phonon25": version = .phonon25
+                    case "bark": version = .bark3
+                    default: version = .v3
+                    }
                     let encoding: ParakeetEncoderPrecision = test == "linear" ? .int8V2 : .int8
                     let configuration = AsrModels.defaultConfiguration()
                     if test == "cpu" { configuration.computeUnits = .cpuOnly }

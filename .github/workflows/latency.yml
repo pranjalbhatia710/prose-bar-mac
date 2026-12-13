@@ -10,6 +10,10 @@ on:
         description: Keep previews fixed and compare final decoders on development speech
         type: boolean
         default: false
+      variants:
+        description: Test the short-window and retrained encoders against v3 with the shipping preview
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -36,7 +40,7 @@ jobs:
           swift --version
           PROSE_TIMING_BUILD=1 bash mac/build.sh --package-only
       - name: Compare short turns and trace time from audio to delivery
-        if: ${{ !inputs.finals }}
+        if: ${{ !inputs.finals && !inputs.variants }}
         run: |
           set -euo pipefail
           passed=0
@@ -50,7 +54,7 @@ jobs:
           done
           test "$passed" -gt 0
       - name: Compare preview coverage and accuracy on the fixed development speakers
-        if: ${{ !cancelled() && !inputs.earlier && !inputs.finals }}
+        if: ${{ !cancelled() && !inputs.earlier && !inputs.finals && !inputs.variants }}
         timeout-minutes: 12
         run: |
           set -euo pipefail
@@ -65,7 +69,9 @@ jobs:
           done
           python3 benchmarks/preview.py dist
       - name: Compare final-pass alternatives without changing the live recognizer
-        if: ${{ inputs.finals }}
+        if: ${{ inputs.finals || inputs.variants }}
+        env:
+          CHECK_VARIANTS: ${{ inputs.variants }}
         timeout-minutes: 17
         run: |
           set -euo pipefail
@@ -73,7 +79,12 @@ jobs:
           trap 'rm -rf "$PROSE_ACCENT_DIR"' EXIT
           python3 benchmarks/fetch_accents.py "$PROSE_ACCENT_DIR"
           mkdir -p dist
-          for variant in standard cpu compact linear; do
+          variants=(standard cpu compact linear)
+          if [[ "$CHECK_VARIANTS" = true ]]; then
+            export PROSE_PREVIEW=warm
+            variants=(standard phonon2 phonon25 bark)
+          fi
+          for variant in "${variants[@]}"; do
             echo "DECODER $variant"
             export PROSE_COMPARE_FINAL="$variant" PROSE_ACCENT_REPORT="$PWD/dist/$variant.json"
             if ! "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --accent-check; then
