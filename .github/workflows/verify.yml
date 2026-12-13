@@ -66,4 +66,15 @@ jobs:
             echo "Unexpected usable Swift compiler in the restricted test environment" >&2
             exit 1
           fi
-          bash packaging/verify-dmg.sh --host-check --check-speech
+          bash packaging/verify-dmg.sh --host-check --check-speech | tee dist/verify.log
+      - name: Save only the matching release install and timing checks
+        if: ${{ success() && !inputs.candidate && !inputs.expected_build }}
+        run: python3 capture/install_checks.py record-mac
+      - name: Attach the clean Mac install receipt to this draft
+        if: ${{ success() && !inputs.candidate && !inputs.expected_build }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          gh release upload v0.6.0 dist/Install-macOS-*.json --clobber

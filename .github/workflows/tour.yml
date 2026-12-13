@@ -27,7 +27,7 @@ jobs:
           test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
           gh release download v0.6.0 --dir bundle -p 'Prose-*.mp4' -p '*.json' -p 'build-commit.txt' -p Windows-Checks.zip
           if [[ "$MODE" = release ]]; then
-            gh release download v0.6.0 --dir bundle -p 'Prose-Bar.dmg*' -p 'Prose-Windows-Lab.zip'
+            gh release download v0.6.0 --dir bundle -p 'Prose-Bar.dmg*' -p 'Prose-Windows-Lab.zip' -p resume.txt
           fi
       - name: Check matched speech reports and native text stability, then decode the finished film
         env:

@@ -100,3 +100,21 @@ jobs:
             throw 'Incomplete extracted ZIP coverage'
           }
           Write-Host "PASS ZIP with no compiler path. $($ui.checks.Count) editor checks, 16 complete turns with insertion and Undo, $($final.wordEdits)/167 word errors."
+          @{
+            commit = $revision
+            workflow = "$env:GITHUB_RUN_ID"
+            sha256 = $actual
+            launched = $true
+            editorChecks = $ui.checks.Count
+            completeClips = $final.rows.Count
+            startup = $startup
+          } | ConvertTo-Json -Depth 12 | Set-Content -Encoding utf8 -LiteralPath Install-Windows.json
+      - name: Attach the matching clean Windows install receipt to this draft
+        if: ${{ success() && !inputs.expected_build }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          gh release upload v0.6.0 Install-Windows.json --clobber

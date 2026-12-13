@@ -11,6 +11,7 @@ import zipfile
 import imageio_ffmpeg
 
 from audit_frames import inspect
+from install_checks import RECEIPTS, verify
 
 FF = imageio_ffmpeg.get_ffmpeg_exe()
 ROOT = Path("bundle")
@@ -45,9 +46,7 @@ def check(negative, preview):
         require(mac == win == SHA, "Only a single source revision can ship")
         require(digest(ROOT/"Prose-Bar.dmg") == (ROOT/"Prose-Bar.dmg.sha256").read_text().split()[0],
                 "DMG checksum")
-        with zipfile.ZipFile(ROOT/"Prose-Windows-Lab.zip") as winzip:
-            require(winzip.testzip() is None and "ProseWindows.exe" in winzip.namelist()
-                    and "decoder/ProseDecoder.exe" in winzip.namelist(), "Windows payload")
+        verify(ROOT, SHA)
         require(read("Ports.json")["checksPassed"], "Held-out reports")
     clips = {}
     for name in ("styles","speech","reading","setup","Windows","Windows-Speech","Windows-Reading","Windows-Quick"):
@@ -137,6 +136,7 @@ def make(clips, frames):
 def bundle():
     names = ["build-commit.txt","speed.json","precision.json","Speech-Results.json","edacc-0.json","edacc-1.json",
              "holdout-0.json","holdout-1.json","Holdout-Results.json","Windows-Checks.zip","Ports.json"]
+    names.extend(RECEIPTS + ["resume.txt", "Prose-Bar.dmg.sha256"])
     names.extend(p.name for p in sorted(ROOT.glob("Prose-*.json")))
     with zipfile.ZipFile(ROOT/"Prose-Checks.zip","w",compression=zipfile.ZIP_DEFLATED) as archive:
         for name in names:
