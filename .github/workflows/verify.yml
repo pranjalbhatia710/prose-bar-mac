@@ -1,8 +1,13 @@
 name: Install the exact release on a clean second Mac
 on:
   workflow_dispatch:
+    inputs:
+      expected_build:
+        description: Optional full commit for an earlier preflight build, blank for the release at HEAD
+        type: string
+        required: false
 permissions:
-  contents: write
+  contents: read
 jobs:
   install:
     if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
@@ -15,6 +20,7 @@ jobs:
       - name: Download the signed build from the draft
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_BUILD: ${{ inputs.expected_build }}
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
@@ -22,7 +28,10 @@ jobs:
           test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
           gh release download v0.6.0 -p 'Prose-Bar.dmg' -p 'Prose-Bar.dmg.sha256' -p build-commit.txt --dir dist
           cd dist
-          test "$(cat build-commit.txt)" = "$GITHUB_SHA"
+          expected="${EXPECTED_BUILD:-$GITHUB_SHA}"
+          [[ "$expected" =~ ^[a-f0-9]{40}$ ]]
+          test "$(cat build-commit.txt)" = "$expected"
+          printf 'Testing exact package built at %s\n' "$expected"
           shasum -a 256 -c Prose-Bar.dmg.sha256
           cat Prose-Bar.dmg.sha256
       - name: Mount, install into this fresh account, register, launch and decode locally
@@ -32,4 +41,8 @@ jobs:
         run: |
           set -euo pipefail
           export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          if command -v swift >/dev/null 2>&1 && swift -version >/dev/null 2>&1; then
+            echo "Unexpected usable Swift compiler in the restricted test environment" >&2
+            exit 1
+          fi
           bash packaging/verify-dmg.sh --host-check --check-speech
