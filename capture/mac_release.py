@@ -15,7 +15,7 @@ def checks():
     dmg = digest(ROOT / "Prose-Bar.dmg")
     require((ROOT / "build-commit.txt").read_text().strip() == SHA and
             (ROOT / "Prose-Bar.dmg.sha256").read_text().split()[0] == dmg, "Draft payload mismatch")
-    proof = dict(commit=SHA, dmg=dmg, measurements={}, accuracy={})
+    proof = dict(commit=SHA, auditCommit=os.environ["GITHUB_SHA"], dmg=dmg, measurements={}, accuracy={})
     runs = set()
     for name in MAC_RECEIPTS:
         r = read(name)
@@ -36,6 +36,7 @@ def checks():
         require(warm == comparison["warm"]["stopMs"] and
                 {k:median(v) for k,v in warm.items()} == comparison["warm"]["medianMs"], "Warm timing mismatch")
         proof["measurements"][r["os"]] = comparison["warm"]
+        require(median(warm["new"]) < median(warm["old"]), "No median improvement on " + r["os"])
     require(len(runs) == 2, "Two separate installs required")
     resume = (ROOT / "resume.txt").read_text()
     reopening(resume)
@@ -51,7 +52,10 @@ def checks():
     require(data["status"] == "complete" and data["secondPass"] and len(takes) == 21 and
             all(t.get("wordErrorRate") == 0 and t.get("stopToFinalMs") is not None for t in takes),
             "Synthetic speech control")
-    require(read("Holdout-Results.json")["checksPassed"], "Held-out control")
+    holdout = read("Holdout-Results.json")
+    require(holdout["checksPassed"] and holdout["requiredFinalsPassed"] and
+            holdout["sha256"]["stream"] == digest(ROOT/"holdout-0.json") and
+            holdout["sha256"]["secondPass"] == digest(ROOT/"holdout-1.json"), "Held-out control")
     baseline = ROOT/"baseline"/"Prose-Checks.zip"
     require(digest(baseline) == PRIOR, "Unverified comparison archive")
     with zipfile.ZipFile(baseline) as prior:
@@ -94,6 +98,10 @@ def film():
         item = clips[key]
         require(item["sourceWavSha256"] == sha == digest(ROOT/file) and item["voiceSamples"] == count and
                 item["latency"]["finalMs"] <= item["latency"]["readyMs"], "Different audio or time basis")
+        frame = item["scenes"].get("checked", item["scenes"]["inserted"])
+        observed = item["latency"].get("insertionMs",item["latency"]["readyMs"])
+        require(frame == item["firstResultFrame"] and -3 <= frame*1000/60 - item["voiceStopMs"] - observed < 450,
+                "Result timestamp does not match the native view")
     for scene in ("pace","styles"):
         for style in ("messages","email"):
             item = clips[scene]["wholeSentences"][style]

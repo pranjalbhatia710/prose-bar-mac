@@ -7,7 +7,7 @@ import subprocess
 import imageio_ffmpeg
 
 
-def inspect(folder, stem, *, negative=False, tour=None, offset=0):
+def inspect(folder, stem, *, negative=False, tour=None, offset=0, native_canvas=False):
     windows = stem == "Prose-Windows"
     report = json.loads((folder / (stem + ".json")).read_bytes())
     path = folder / (stem + ".mp4")
@@ -46,7 +46,7 @@ def inspect(folder, stem, *, negative=False, tour=None, offset=0):
         # Compare the actual re-encoded cut with the independently decoded
         # source, including the first frame after each chapter boundary.
         x = 120 if stem.startswith("Prose-Windows") else 0
-        y = (92 if stem.endswith("Quick") else 0) if x else 40
+        y = (92 if stem.endswith("Quick") else 0) if x else (0 if native_canvas else 40)
         w,h,left,top = box
         crop = (f"trim=start_frame={offset}:end_frame={offset+report['outputFrames']},"
                 f"format=gray,crop={w}:{h}:{left+x}:{top+y}")

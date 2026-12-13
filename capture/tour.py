@@ -15,7 +15,7 @@ from install_checks import RECEIPTS, verify
 
 FF = imageio_ffmpeg.get_ffmpeg_exe()
 ROOT = Path("bundle")
-SHA = os.environ["GITHUB_SHA"]
+SHA = os.environ.get("PROSE_TESTED_SHA",os.environ["GITHUB_SHA"])
 OUT = ROOT / "Prose-tour.mp4"
 SOURCES = {
     "reading": ("LibriSpeech-1272-135031-0018.wav",39119,
@@ -106,6 +106,12 @@ def alignment(source, decoded, at):
     return dict(onTime=round(aligned,4),late250ms=round(delayed,4))
 
 
+def frame_digests(file):
+    out = subprocess.check_output([FF,"-v","error","-xerror","-i",str(file),"-map","0:v",
+                                   "-fps_mode","passthrough","-f","framehash","pipe:1"],timeout=120)
+    return [line.rsplit(b",",1)[1].strip() for line in out.splitlines() if line and not line.startswith(b"#")]
+
+
 def make(clips, frames, *, mac_only=False):
     sequence = [("pace","Mac • 235 wpm, one take in Messages and Email"),
                 ("reading","Mac • Dictation and Undo"),
@@ -126,13 +132,14 @@ def make(clips, frames, *, mac_only=False):
         length = clip["outputFrames"]
         samples = length*800
         args.extend(["-i",str(ROOT/("Prose-"+name+".mp4"))])
-        # Keep the original pixels at 1:1. Clone the outermost background
-        # pixels to extend the surround without cropping the native controls.
-        blocks.append(f"[{i}:v]pad=1440:1024:(ow-iw)/2:(oh-ih)/2,"
-                      + ("fillborders=left=120:right=120:top=92:bottom=92:mode=smear," if name=="Windows-Quick"
-                         else "fillborders=left=120:right=120:mode=smear," if name.startswith("Windows")
-                         else "fillborders=top=40:bottom=40:mode=smear,")
-                      + f"setsar=1,setpts=PTS-STARTPTS[v{i}]")
+        if not mac_only:
+            # Keep the original pixels at 1:1. Clone the outermost background
+            # pixels to extend the surround without cropping the native controls.
+            blocks.append(f"[{i}:v]pad=1440:1024:(ow-iw)/2:(oh-ih)/2,"
+                          + ("fillborders=left=120:right=120:top=92:bottom=92:mode=smear," if name=="Windows-Quick"
+                             else "fillborders=left=120:right=120:mode=smear," if name.startswith("Windows")
+                             else "fillborders=top=40:bottom=40:mode=smear,")
+                          + f"setsar=1,setpts=PTS-STARTPTS[v{i}]")
         audio = (f"[{i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=mono,"
                  f"apad=whole_len={samples}," if "audio" in clip else "anullsrc=r=48000:cl=mono,")
         blocks.append(audio+f"atrim=end_sample={samples},asetpts=PTS-STARTPTS[a{i}]")
@@ -143,19 +150,39 @@ def make(clips, frames, *, mac_only=False):
         elapsed += length
     text = ROOT/"markers.txt"
     text.write_text("\n".join(metadata)+"\n",encoding="utf-8")
-    blocks.append("".join(references)+f"concat=n={len(sequence)}:v=1:a=1[v][a]")
-    args.extend(["-f","ffmetadata","-i",str(text),"-filter_complex",";".join(blocks),
-                 "-map","[v]","-map","[a]","-map_chapters",str(len(sequence)),"-map_metadata",str(len(sequence)),
-                 "-fps_mode","cfr","-r","60","-c:v","libx264","-threads","3","-crf","12","-preset","veryfast",
-                 "-pix_fmt","yuv420p","-c:a","aac","-b:a","112k","-movflags","+faststart",str(OUT)])
+    if not mac_only:
+        blocks.append("".join(references)+f"concat=n={len(sequence)}:v=1:a=1[v][a]")
+        args.extend(["-f","ffmetadata","-i",str(text),"-filter_complex",";".join(blocks),
+                     "-map","[v]","-map","[a]","-map_chapters",str(len(sequence)),"-map_metadata",str(len(sequence)),
+                     "-fps_mode","cfr","-r","60","-c:v","libx264","-threads","3","-crf","12","-preset","veryfast",
+                     "-pix_fmt","yuv420p","-c:a","aac","-b:a","112k","-movflags","+faststart",str(OUT)])
+    if mac_only:
+        # Both Mac clips already use the same size, H.264 profile and rate.
+        # Copy the video packets. Re-encoding the cut shifted dark pixels on
+        # a single frame of the email preview in the first assembly.
+        index = ROOT/"mac.ffconcat"
+        entries = ["ffconcat version 1.0"]
+        for c in chapters:
+            entries.extend([f"file Prose-{c['clip']}.mp4",f"duration {c['frames']/60:.9f}"])
+        index.write_text("\n".join(entries)+"\n",encoding="ascii")
+        require(len(blocks) == len(sequence) == 2,"Expected two audible Mac clips")
+        blocks.append("[a0][a1]concat=n=2:v=0:a=1[a]")
+        args.extend(["-f","concat","-safe","1","-i",str(index),"-f","ffmetadata","-i",str(text),
+                     "-filter_complex",";".join(blocks),"-map","2:v","-map","[a]","-map_chapters","3",
+                     "-map_metadata","3","-c:v","copy","-c:a","aac","-b:a","112k","-movflags","+faststart",str(OUT)])
     subprocess.run(args, check=True,timeout=220)
+    if mac_only:
+        expected = [d for c in chapters for d in frame_digests(ROOT/("Prose-"+c["clip"]+".mp4"))]
+        require(len(expected) == elapsed and frame_digests(OUT) == expected, "Tour pixels changed")
+        frames["identicalDecodedFrames"] = elapsed
+        print("All decoded source and tour frames match",elapsed,flush=True)
     # Decode every frame, count the stream from framehash records, and require
     # a copy of each pinned waveform at both native onset timestamps.
     video = subprocess.check_output([FF,"-v","error","-xerror","-i",str(OUT),"-map","0:v",
                                     "-vf","scale=144:102","-f","framehash","pipe:1"],timeout=90)
     count = sum(bool(row) and not row.startswith(b"#") for row in video.splitlines())
     require(count == elapsed, f"Expected {elapsed} frames, decoded {count}")
-    frames["tour"] = {c["clip"]: inspect(ROOT,"Prose-"+c["clip"],tour=OUT,offset=c["firstFrame"])
+    frames["tour"] = {c["clip"]: inspect(ROOT,"Prose-"+c["clip"],tour=OUT,offset=c["firstFrame"],native_canvas=mac_only)
                       for c in chapters} if clips["styles"].get("wholeSentences") else {}
     audio = array.array("h",subprocess.check_output([FF,"-v","error","-xerror","-i",str(OUT),"-map","0:a",
                                          "-ac","1","-ar","48000","-f","s16le","pipe:1"],timeout=45))
@@ -173,6 +200,7 @@ def make(clips, frames, *, mac_only=False):
                   chapters=chapters, sha256=digest(OUT), decodedReviewChecks=frames)
     if mac_only:
         result["source"] = "Scripted Mac app captures at original speed with prerecorded inputs. No microphone."
+        result["assemblyCommit"] = os.environ["GITHUB_SHA"]
         for chapter in chapters:
             chapter["measuredMs"] = clips[chapter["clip"]]["latency"]
     print(json.dumps(result))

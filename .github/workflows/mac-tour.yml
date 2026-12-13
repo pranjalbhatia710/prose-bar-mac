@@ -11,6 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Get the candidate reports and the reference recordings
         env:
@@ -21,6 +22,13 @@ jobs:
           gh release download v0.6.1 --dir bundle -p 'Prose-Bar.dmg*' -p 'Prose-*.mp4' -p '*.json' -p 'build-commit.txt' -p resume.txt
           gh release download v0.6.0 --dir bundle -p LibriSpeech-1272-135031-0018.wav -p Prose-pace.wav
           gh release download v0.6.0 --dir bundle/baseline -p Prose-Checks.zip
+          # Packaging-only corrections may be newer than the tested app.
+          # Accept only an ancestor with identical product and test sources.
+          app=$(cat bundle/build-commit.txt)
+          [[ "$app" =~ ^[a-f0-9]{40}$ ]]
+          git merge-base --is-ancestor "$app" "$GITHUB_SHA"
+          git diff --exit-code "$app" "$GITHUB_SHA" -- . ':!capture/tour.py' ':!capture/audit_frames.py' ':!capture/mac_release.py' ':!.github/workflows/mac-tour.yml' ':!.github/workflows/short.yml' ':!benchmarks/kernel_cost.py' ':!benchmarks/Projection.swift'
+          echo "PROSE_TESTED_SHA=$app" >> "$GITHUB_ENV"
       - name: Compare every recording to the prior release and decode the Mac film
         run: |
           set -euo pipefail
