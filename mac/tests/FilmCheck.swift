@@ -344,7 +344,7 @@ import SwiftUI
                 if fast, !held.before.isEmpty, held.before != held.after {
                     // Compare the real last partial with the actual result.
                     // A key received on the provisional view cannot commit.
-                    pad.compareTranscript(held)
+                    pad.compareTranscript(held,presentation:pad.presentation)
                     film.scene = "compare-live"
                     try await PadCheck.wait(1.5)
                     NSApp.sendEvent(try key(ProcessInfo.processInfo.systemUptime))
@@ -353,7 +353,7 @@ import SwiftUI
                         throw PadCheck.Failure("The comparison reached a destination")
                     }
                     let early = try key(ProcessInfo.processInfo.systemUptime)
-                    pad.compareTranscript(held)
+                    pad.compareTranscript(held,presentation:pad.presentation)
                     film.scene = "compare-final"
                     try await PadCheck.wait(1.2)
                     NSApp.sendEvent(early)

@@ -651,12 +651,14 @@ enum Channel: String, CaseIterable {
     @Published private var pendingPreview: InkPreview?
     @Published private var revealedVersion: UInt64?
     private var revealedAt:TimeInterval?
+    private var approvalNotBefore:TimeInterval = 0
     func previewRevealed(_ item: InkPreview) {
         guard preview?.version == item.version, revealedVersion != item.version else { return }
         revealedAt = ProcessInfo.processInfo.systemUptime
         revealedVersion = item.version
     }
     func approvalIsCurrent(_ timestamp:TimeInterval) -> Bool {
+        guard timestamp >= approvalNotBefore else { return false }
         guard let item = preview else { return true }
         guard !item.showingLive, item.version == revealedVersion, let revealedAt else { return false }
         return timestamp >= revealedAt
@@ -684,6 +686,9 @@ enum Channel: String, CaseIterable {
     }
     func openReview(_ item: InkPreview, keepWords: Bool = false) {
         guard preview?.version == item.version, !item.showingLive, !inTransfer, !returnHeld else { return }
+        // Dismissing the compact preview also removes its paint timestamp.
+        // A queued key from either side of the comparison stays invalid.
+        approvalNotBefore = ProcessInfo.processInfo.systemUptime
         pendingPreview = nil
         editVersion &+= 1
         if keepWords { keep() }

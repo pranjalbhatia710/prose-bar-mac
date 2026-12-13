@@ -86,6 +86,9 @@ struct PadInk {
     @Published private(set) var style = Channel.messages
     @Published private(set) var preview: InkPreview?
     @Published private(set) var transcript: InkPreview?
+    // The dictated content has its own version. Two consecutive views of
+    // that same final must never share a first-paint or approval callback.
+    @Published private(set) var presentation:UInt64 = 0
     @Published private(set) var comparingLive = false
     @Published private(set) var targetLost = false
     @Published private(set) var notice = ""
@@ -237,6 +240,7 @@ struct PadInk {
             endListening()
             if transcript?.version != item.version {
                 clearTranscript()
+                presentation &+= 1
                 targetLost = model.destination?.hasCurrentAnchor != true || window?.isKeyWindow != true ||
                     window?.firstResponder !== field || !field.string.isEmpty
                 transcript = item
@@ -332,9 +336,13 @@ struct PadInk {
         if !field.isEditable { field.isEditable = true }
     }
 
-    func reveal(_ item:InkPreview) {
-        guard (preview?.version == item.version || transcript?.version == item.version),
-              !comparingLive, !visibleEdit else { return }
+    func reveal(_ item:InkPreview, presentation stamp:UInt64? = nil) {
+        if let stamp {
+            guard stamp == presentation, transcript?.version == item.version else { return }
+        } else {
+            guard preview?.version == item.version else { return }
+        }
+        guard !comparingLive, !visibleEdit else { return }
         displayedAt = ProcessInfo.processInfo.systemUptime
         visibleEdit = true
     }
@@ -348,22 +356,23 @@ struct PadInk {
         visibleEdit = false
     }
 
-    func compareTranscript(_ item:InkPreview) {
-        guard transcript?.version == item.version, state?.inTransfer == false else { return }
+    func compareTranscript(_ item:InkPreview, presentation stamp:UInt64) {
+        guard stamp == presentation, transcript?.version == item.version, state?.inTransfer == false else { return }
         displayedAt = nil
         visibleEdit = false
+        presentation &+= 1
         comparingLive.toggle()
     }
 
-    func discardTranscript(_ item:InkPreview) {
-        guard transcript?.version == item.version, state?.inTransfer == false else { return }
+    func discardTranscript(_ item:InkPreview, presentation stamp:UInt64) {
+        guard stamp == presentation, transcript?.version == item.version, state?.inTransfer == false else { return }
         clearTranscript()
         state?.hide()
         window?.makeFirstResponder(field)
     }
 
-    func acceptTranscript(_ item:InkPreview) {
-        guard let state, window?.isKeyWindow == true, !comparingLive, visibleEdit,
+    func acceptTranscript(_ item:InkPreview, presentation stamp:UInt64) {
+        guard stamp == presentation, let state, window?.isKeyWindow == true, !comparingLive, visibleEdit,
               state.canUse, transcript?.version == item.version,
               let final = state.padTranscript, final.version == item.version,
               final.after.utf8.elementsEqual(item.after.utf8) else { return }
@@ -384,7 +393,7 @@ struct PadInk {
               event.window === window || event.windowNumber == 0 else { return false }
         if event.isARepeat { return true }
         if let held = transcript {
-            if let displayedAt, event.timestamp >= displayedAt { acceptTranscript(held) }
+            if let displayedAt, event.timestamp >= displayedAt { acceptTranscript(held,presentation:presentation) }
             return true
         }
         guard let item = preview else { return false }
@@ -480,6 +489,7 @@ private struct PadView: View {
     @ObservedObject var model:BarState
     let blue = Color(red:68/255,green:87/255,blue:196/255)
     var body: some View {
+        let stamp = pad.presentation
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:10) {
                 ProseMark(size:25)
@@ -498,7 +508,7 @@ private struct PadView: View {
                 if let item = pad.transcript {
                     if item.before != item.after {
                         Button(pad.comparingLive ? "Show final transcript" : "Compare live words") {
-                            pad.compareTranscript(item)
+                            pad.compareTranscript(item,presentation:stamp)
                         }.buttonStyle(.plain).foregroundStyle(blue)
                     } else {
                         Text("Waiting for your approval")
@@ -551,7 +561,7 @@ private struct PadView: View {
                                 .fixedSize(horizontal:false,vertical:true).padding(.top,7)
                         }.accessibilityLabel("Live transcript for comparison only")
                     } else {
-                        PadSweep(item:item,caption:"Final transcript") { pad.reveal(item) }.id(item.version)
+                        PadSweep(item:item,caption:"Final transcript") { pad.reveal(item,presentation:stamp) }.id(stamp)
                     }
                 } else if let item = pad.preview {
                     PadSweep(item:item) { pad.reveal(item) }.id(item.version)
@@ -560,14 +570,14 @@ private struct PadView: View {
             Divider()
             HStack(spacing:16) {
                 if let item = pad.transcript {
-                    Button("Discard") { pad.discardTranscript(item) }
+                    Button("Discard") { pad.discardTranscript(item,presentation:stamp) }
                         .help("Discard this dictation and leave the draft untouched")
                     Text(pad.comparingLive ? "Only the final transcript can be inserted." :
                          pad.targetLost ? "The original caret moved. Copy to paste it yourself." :
                          model.message.isEmpty ? "Check the wording before inserting." : model.message)
                         .font(.system(size:12)).foregroundStyle(.secondary).lineLimit(3)
                     Spacer(minLength:4)
-                    Button(pad.targetLost ? "Copy  ⌘↩" : "Insert  ⌘↩") { pad.acceptTranscript(item) }
+                    Button(pad.targetLost ? "Copy  ⌘↩" : "Insert  ⌘↩") { pad.acceptTranscript(item,presentation:stamp) }
                         .buttonStyle(.borderedProminent).disabled(!pad.visibleEdit || !model.canUse || pad.comparingLive)
                         .help("Insert the final transcript if the caret is unchanged. Otherwise copy it.")
                 } else if let item = pad.preview {

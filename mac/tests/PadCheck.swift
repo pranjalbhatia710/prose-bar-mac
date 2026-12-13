@@ -191,8 +191,15 @@ import AppKit
         guard let current = model.preview, !current.showingLive, model.canUse,
               !model.approvalIsCurrent(early), board.changeCount == revisionAfterEdit
         else { throw Failure("An old approval survived a comparison") }
-        model.acceptPreview(current)
-        guard board.string(forType:.string) == final, model.copiedAndHidden
+        model.openReview(current)
+        guard model.preview == nil, panel.handleCopyKey(try key(panel,at:early)),
+              panel.handleCopyKey(try key(panel,at:ProcessInfo.processInfo.systemUptime,up:true)),
+              board.changeCount == revisionAfterEdit, !model.copiedAndHidden else {
+            throw Failure("Key from Compare live leaked into Edit")
+        }
+        guard panel.handleCopyKey(try key(panel,at:ProcessInfo.processInfo.systemUptime)),
+              panel.handleCopyKey(try key(panel,at:ProcessInfo.processInfo.systemUptime,up:true)),
+              board.string(forType:.string) == final, model.copiedAndHidden
         else { throw Failure("Fresh acceptance did not copy the final") }
         print("PASS  Compact review held a changed negative, blocked stale actions and copied the final once")
     }
@@ -257,25 +264,32 @@ import AppKit
             model.finishedSpeech(final,issue:nil,explicitlyStopped:true)
             guard let item = pad.transcript, item.before == live, item.after == final, !pad.visibleEdit
             else { throw Failure("Did not preserve the comparison for review") }
-            pad.acceptTranscript(item)
+            let originalStamp = pad.presentation
+            pad.acceptTranscript(item,presentation:originalStamp)
             for _ in 0..<80 {
                 if pad.visibleEdit { break }
                 try await wait(0.02)
             }
             guard pad.visibleEdit else { throw Failure("Missing transcript paint") }
             NSApp.sendEvent(early)
-            pad.compareTranscript(item)
+            pad.compareTranscript(item,presentation:originalStamp)
             try await wait(0.10)
             NSApp.sendEvent(try key(window,at:ProcessInfo.processInfo.systemUptime))
             guard pad.comparingLive, !model.copiedAndHidden, pad.field.string.isEmpty,
                   board.string(forType:.string) == "BEFORE"
             else { throw Failure("The live comparison was inserted") }
-            pad.compareTranscript(item)
+            pad.compareTranscript(item,presentation:pad.presentation)
+            pad.reveal(item,presentation:originalStamp)
+            guard !pad.visibleEdit else { throw Failure("A delayed paint revealed the wrong presentation") }
             for _ in 0..<80 {
                 if pad.visibleEdit { break }
                 try await wait(0.02)
             }
             guard pad.visibleEdit, !pad.targetLost else { throw Failure("Comparison lost the original caret") }
+            pad.acceptTranscript(item,presentation:originalStamp)
+            guard !model.copiedAndHidden, pad.field.string.isEmpty else {
+                throw Failure("A stale Insert click survived the comparison")
+            }
             if lost {
                 pad.windowDidResignKey(Notification(name:NSWindow.didResignKeyNotification,object:window))
             }
@@ -283,7 +297,7 @@ import AppKit
             guard pad.transcript == nil, model.copiedAndHidden,
                   pad.field.string == (lost ? "" : final), board.string(forType:.string) == (lost ? final : "BEFORE")
             else { throw Failure("The displayed final reached the wrong destination") }
-            pad.acceptTranscript(item)
+            pad.acceptTranscript(item,presentation:originalStamp)
             if !lost { pad.undo() }
             guard pad.field.string.isEmpty else { throw Failure("Reviewed speech was not one undo unit") }
         }
