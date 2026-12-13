@@ -340,6 +340,15 @@ namespace ProseWindows
             button.FlatAppearance.BorderSize = 0;
             button.BackColor = primary ? Accent : Pale;
             button.ForeColor = primary ? Color.White : Accent;
+            // Windows paints disabled button labels in a system-selected dark tone.
+            // Reserve solid indigo for an active action, including during Review.
+            button.EnabledChanged += delegate
+            {
+                button.BackColor = button.Enabled ? (primary ? Accent : Pale) : Color.FromArgb(233, 235, 241);
+                button.ForeColor = button.Enabled ? (primary ? Color.White : Accent) : Muted;
+                button.FlatAppearance.BorderSize = button.Enabled ? 0 : 1;
+                button.FlatAppearance.BorderColor = Color.FromArgb(206, 211, 225);
+            };
             button.Font = Face(14, true);
             button.Click += delegate { action(); };
             Surface.Controls.Add(button);

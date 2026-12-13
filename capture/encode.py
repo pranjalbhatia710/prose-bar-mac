@@ -75,7 +75,7 @@ def font(win, size, bold=False):
 def render(src, target):
     meta = json.loads((src / "frames.json").read_text(encoding="utf-8-sig"))
     frames = meta["frames"]
-    if not meta["passed"] or len(frames) < 5 or not 1000 <= meta["elapsedMs"] <= 90000:
+    if not meta["passed"] or len(frames) < 3 or not 1000 <= meta["elapsedMs"] <= 90000:
         raise ValueError("Incomplete recording")
     if any(b["ms"] < a["ms"] for a, b in zip(frames, frames[1:])):
         raise ValueError("Capture clock reversed")
@@ -102,7 +102,7 @@ def render(src, target):
     sub = font(win,22)
     caption = font(win,32,True)
     pen.text((left, top-48), "Prose   /   Windows" if win else "Prose   /   Mac", font=name, anchor="lm", fill="#182443")
-    label = meta.get("label") or ("Scripted typing in three local controls" if win else "On-device speech")
+    label = meta.get("label") or ("Scripted typing in Message and Email" if win else "On-device speech")
     pen.text((left+ow, top-48), label, font=sub, anchor="rm", fill="#435486")
     fps = 60
     total = math.ceil(fps * meta["elapsedMs"] / 1000)
