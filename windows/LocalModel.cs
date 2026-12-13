@@ -70,11 +70,30 @@ namespace ProseWindows
             File.WriteAllText(Choice, "whisper", Encoding.ASCII);
         }
 
-        internal static bool Matches(Stream input, string digest)
+        private static SHA256 FileHasher()
         {
-            using (SHA256 sha = SHA256.Create())
+            // The .NET Framework default can be the managed implementation.
+            // Keep the identical SHA-256 pin even if CNG is unavailable.
+            try { return new SHA256Cng(); }
+            catch (PlatformNotSupportedException) { return SHA256.Create(); }
+            catch (CryptographicException) { return SHA256.Create(); }
+        }
+
+        internal static bool Matches(Stream input, string digest, CancellationToken stop = default(CancellationToken))
+        {
+            stop.ThrowIfCancellationRequested();
+            using (SHA256 sha = FileHasher())
             {
-                string actual = BitConverter.ToString(sha.ComputeHash(input)).Replace("-", "");
+                byte[] chunk = new byte[256 * 1024];
+                int read;
+                while ((read = input.Read(chunk,0,chunk.Length)) > 0)
+                {
+                    stop.ThrowIfCancellationRequested();
+                    sha.TransformBlock(chunk,0,read,chunk,0);
+                }
+                sha.TransformFinalBlock(chunk,0,0);
+                stop.ThrowIfCancellationRequested();
+                string actual = BitConverter.ToString(sha.Hash).Replace("-", "");
                 return String.Equals(actual, digest, StringComparison.OrdinalIgnoreCase);
             }
         }
@@ -106,7 +125,7 @@ namespace ProseWindows
             if (File.Exists(target))
             {
                 using (FileStream old = File.OpenRead(target))
-                    if (old.Length <= limit && Matches(old, digest)) return;
+                    if (old.Length <= limit && Matches(old, digest, stop)) return;
             }
             string partial = target + "." + Guid.NewGuid().ToString("N") + ".part";
             try
@@ -156,7 +175,7 @@ namespace ProseWindows
                     }
                     progress("Verifying " + label + "…");
                     using (FileStream fresh = File.OpenRead(partial))
-                        if (!Matches(fresh, digest)) throw new InvalidDataException("Unexpected file digest.");
+                        if (!Matches(fresh, digest, stop)) throw new InvalidDataException("Unexpected file digest.");
                     stop.ThrowIfCancellationRequested();
                     if (File.Exists(target)) File.Replace(partial, target, null);
                     else File.Move(partial, target);
@@ -208,7 +227,7 @@ namespace ProseWindows
                     FileStream zip = File.OpenRead(Path.Combine(root, Archive));
                     handles.Add(zip);
                     if (model.Length != WeightBytes || zip.Length > ZipLimit ||
-                        !Matches(model, ModelHash) || !Matches(zip, RuntimeHash))
+                        !Matches(model, ModelHash, cancel) || !Matches(zip, RuntimeHash, cancel))
                         throw new InvalidDataException("Speech files did not match their pinned hashes.");
                     cancel.ThrowIfCancellationRequested();
                     Directory.CreateDirectory(Work);

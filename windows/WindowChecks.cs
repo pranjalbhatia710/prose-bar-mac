@@ -147,6 +147,19 @@ namespace ProseWindows
             Result.images.Add(file);
         }
 
+        private sealed class InterruptedFile : MemoryStream
+        {
+            private readonly System.Threading.CancellationTokenSource stop;
+            internal InterruptedFile(System.Threading.CancellationTokenSource stop) : base(new byte[512*1024+1])
+            { this.stop = stop; }
+            public override int Read(byte[] buffer,int offset,int count)
+            {
+                int n = base.Read(buffer,offset,count);
+                stop.Cancel();
+                return n;
+            }
+        }
+
         private static void SetupChecks(Workspace workspace, Writer message)
         {
             const string digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -154,6 +167,15 @@ namespace ProseWindows
             using (MemoryStream changed = new MemoryStream(new byte[] { 97, 98, 100 }))
                 Check(LocalModel.Matches(valid, digest) && !LocalModel.Matches(changed, digest),
                     "Setup | SHA-256 accepts a known fixture and rejects a one-byte change");
+            using (var stop = new System.Threading.CancellationTokenSource())
+            using (var interrupted = new InterruptedFile(stop))
+            {
+                bool canceled = false;
+                try { LocalModel.Matches(interrupted, digest, stop.Token); }
+                catch (OperationCanceledException) { canceled = true; }
+                Check(canceled && interrupted.Position > 0 && interrupted.Position < interrupted.Length,
+                    "Setup | Cancel verification before the full file is read");
+            }
             Check(LocalModel.Allowed(new Uri("https://release-assets.githubusercontent.com/")) &&
                 LocalModel.Allowed(new Uri("https://cdn-lfs.hf.co/")) &&
                 !LocalModel.Allowed(new Uri("http://github.com/")) &&

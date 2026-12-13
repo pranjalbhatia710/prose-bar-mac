@@ -53,6 +53,8 @@ jobs:
               if ($times.Count -ne 3) { throw 'Unbalanced startup trials' }
               Write-Host "F8 $mode to Review ms $($times -join ', ')"
             }
+            Write-Host "SHA-256 reference ms $($bench.originalHashMs -join ', '), selected $($bench.selectedHashMs -join ', ')"
+            Write-Host "Full verification ms $($bench.takes.verificationMs -join ', '), worker ms $($bench.takes.workerMs -join ', ')"
             python benchmarks/win-local/edges.py
             if ($LASTEXITCODE -ne 0) { throw 'Endpoint controls failed.' }
             python benchmarks/holdout.py $heldout

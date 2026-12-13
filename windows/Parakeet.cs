@@ -112,7 +112,7 @@ namespace ProseWindows
                 throw new InvalidDataException("Unexpected link in speech files.");
             FileStream f = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             Files.Add(f);
-            if (f.Length != part.Bytes || !LocalModel.Matches(f,part.Hash))
+            if (f.Length != part.Bytes || !LocalModel.Matches(f,part.Hash,stop))
                 throw new InvalidDataException("Speech files do not match the selected version.");
         }
 
@@ -147,10 +147,12 @@ namespace ProseWindows
                 if (worker != null && !worker.HasExited) return;
                 Cleanup();
                 try {
+                    Stopwatch timing = StartupCheck.Enabled ? Stopwatch.StartNew() : null;
                     if (!IsInstalled) throw new InvalidDataException("Install Parakeet in Speech settings.");
                     foreach (Part p in Libraries) Pin(Bin,p,stop);
                     foreach (Part p in Weights) Pin(Folder,p,stop);
                     stop.ThrowIfCancellationRequested();
+                    if (timing != null) { StartupCheck.VerificationMs = timing.ElapsedMilliseconds; timing.Restart(); }
                     ProcessStartInfo start = new ProcessStartInfo(Path.Combine(Bin,"ProseDecoder.exe"),"--local-pcm");
                     start.CreateNoWindow = true;
                     start.UseShellExecute = false;
@@ -175,6 +177,7 @@ namespace ProseWindows
                         receive = new BinaryReader(child.StandardOutput.BaseStream);
                         if (receive.ReadInt32() != 0x50525331) throw new InvalidDataException("Decoder unavailable.");
                         deadline.Token.ThrowIfCancellationRequested();
+                        if (timing != null) StartupCheck.WorkerMs = timing.ElapsedMilliseconds;
                     }
                 } catch {
                     Cleanup();

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -28,6 +29,7 @@ namespace ProseWindows
     {
         [DataMember] public string mode;
         [DataMember] public long firstF8Ms, pcmMs, secondF8ToReviewMs;
+        [DataMember] public long verificationMs, workerMs;
         [DataMember] public bool exact, queuedDuringTake, inserted, restored;
     }
 
@@ -38,11 +40,14 @@ namespace ProseWindows
     {
         internal static bool Enabled { get; private set; }
         internal static bool Serial { get; private set; }
+        internal static long VerificationMs, WorkerMs;
         [DataMember] public string input = "LibriSpeech-1272-135031-0018.wav";
         [DataMember] public string scope = "Paced public PCM. New worker, same host filesystem cache. No microphone. Start times exclude device open.";
         [DataMember] public List<StartupTake> takes = new List<StartupTake>();
         [DataMember] public bool settingsPreservedLoad = false, canceled = false, passed = false;
         [DataMember] public string failure = "";
+        [DataMember] public List<long> originalHashMs = new List<long>();
+        [DataMember] public List<long> selectedHashMs = new List<long>();
 
         internal static int Run()
         {
@@ -101,6 +106,7 @@ namespace ProseWindows
         private void Check(Workspace owner, Writer window)
         {
             byte[] pcm = Demo.ReadingPcm();
+            CompareHashes();
             // Reproduce F4 while the selected model is still loading. Esc
             // must cancel on request even after leaving the options window.
             owner.PrepareSelectedSpeech(window);
@@ -129,9 +135,37 @@ namespace ProseWindows
             passed = true;
         }
 
+        private void CompareHashes()
+        {
+            // Same verified fixture file. Alternate order and check the full
+            // digest on every pass, including the final incomplete block.
+            string source = Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP"),
+                                         "prose-parakeet-v3-int8","encoder.int8.onnx");
+            foreach (bool original in new bool[]{ true,false,false,true,true,false })
+            {
+                using (FileStream input = File.OpenRead(source))
+                {
+                    Stopwatch clock = Stopwatch.StartNew();
+                    if (original)
+                    {
+                        using (SHA256 sha = SHA256.Create())
+                            Require(BitConverter.ToString(sha.ComputeHash(input)).Replace("-","")
+                                    .Equals(Parakeet.ModelHash,StringComparison.OrdinalIgnoreCase), "Reference hash mismatch.");
+                        originalHashMs.Add(clock.ElapsedMilliseconds);
+                    }
+                    else
+                    {
+                        Require(LocalModel.Matches(input,Parakeet.ModelHash), "Verification mismatch.");
+                        selectedHashMs.Add(clock.ElapsedMilliseconds);
+                    }
+                }
+            }
+        }
+
         private void Exercise(Workspace owner, Writer window, byte[] pcm, string mode)
         {
             const string original = "Tuesday at noon.";
+            VerificationMs = WorkerMs = 0;
             var take = new StartupTake { mode = mode };
             takes.Add(take);
             window.Body.Text = original;
@@ -158,6 +192,8 @@ namespace ProseWindows
             window.TestCommand(Keys.F8);
             Until(() => !window.FixtureBusy,64000);
             take.secondF8ToReviewMs = clock.ElapsedMilliseconds;
+            take.verificationMs = VerificationMs;
+            take.workerMs = WorkerMs;
             string words = window.Review.Text;
             ProbeTake proof = new ProbeTake { reference = Demo.Reference, transcript = words };
             SpeechProbe.Score(proof);

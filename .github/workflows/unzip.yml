@@ -84,6 +84,8 @@ jobs:
             $times = @($startup.takes | Where-Object mode -eq $mode | ForEach-Object secondF8ToReviewMs | Sort-Object)
             Write-Host "Extracted F8 $mode to Review ms $($times -join ', ')"
           }
+          Write-Host "SHA-256 reference ms $($startup.originalHashMs -join ', '), selected $($startup.selectedHashMs -join ', ')"
+          Write-Host "Full verification ms $($startup.takes.verificationMs -join ', '), worker ms $($startup.takes.workerMs -join ', ')"
           $speech = Get-Content (Join-Path $homeDir 'evidence\accents.json') -Raw | ConvertFrom-Json
           $final = $speech.engines[-1]
           if (!$ui.passed -or !$ui.styleChecked -or !$speech.requiredPassed -or !$final.complete -or
