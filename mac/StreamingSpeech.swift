@@ -42,7 +42,7 @@ import Foundation
             let wantsFinalPass = precision
             job = Task {
                 try Task.checkCancellation()
-                let engine = StreamingEouAsrManager(chunkSize:.ms160, eouDebounceMs:320)
+                let engine = StreamingEouAsrManager(chunkSize:.ms320, eouDebounceMs:320)
                 try await engine.loadModels(to:directory)
                 try Task.checkCancellation()
                 var finalPass: AsrManager?
@@ -108,6 +108,25 @@ import Foundation
     private var done: ((String,String?) -> Void)?
     private var timeout: Task<Void,Never>?
     private var latencyActivity: NSObjectProtocol?
+
+    // One click in an otherwise silent take should never enlist a second
+    // decoder to guess words. This is a small energy guard, not a voice ID.
+    // Count 10 ms blocks, after removing any constant microphone offset.
+    nonisolated static func hasSignal(_ samples:[Float]) -> Bool {
+        guard samples.count >= 1600 else { return false }
+        var active = 0
+        for offset in stride(from:0,through:samples.count-160,by:160) {
+            var sum = 0.0, power = 0.0
+            for i in offset..<(offset+160) {
+                let v = Double(samples[i])
+                guard v.isFinite else { return false }
+                sum += v
+                power += v*v
+            }
+            if power - sum*sum/160 > 160 * 0.000001 { active += 1 }
+        }
+        return active >= 4
+    }
 
     // Audio tap memory can be reused by Core Audio as soon as the call returns.
     nonisolated static func enqueue(_ pcm:AVAudioPCMBuffer, _ sink:Audio.Continuation) {
@@ -223,7 +242,7 @@ import Foundation
                     // A blank *partial* must not discard audio before the
                     // independent model hears it. Reject empty/quiet takes
                     // before inference, and never submit a partial as final.
-                    guard take.count >= 1600, take.contains(where:{ abs($0) > 0.002 }) else { throw Failure.empty }
+                    guard Self.hasSignal(take) else { last = ""; throw Failure.empty }
                     await engine.reset()
                     try Task.checkCancellation()
                     var state = try TdtDecoderState(decoderLayers:await finalPass.decoderLayerCount)
@@ -256,7 +275,13 @@ import Foundation
                     message = "Audio was interrupted. Check the last words before continuing."
                 default: message = "Local speech couldn’t finish. Open Set up Prose to check the model or choose another engine."
                 }
-                complete(last,message)
+                if case Failure.empty = error {
+                    if let decoder { await decoder.reset() }
+                    guard !closed else { return }
+                    complete(last,message,reusable:true)
+                } else {
+                    complete(last,message)
+                }
             }
         }
     }
@@ -281,7 +306,7 @@ import Foundation
         complete("", "Cancelled")
     }
 
-    private func complete(_ text:String,_ issue:String?) {
+    private func complete(_ text:String,_ issue:String?,reusable:Bool = false) {
         guard !closed else { return }
         closed = true
         if let latencyActivity {
@@ -292,7 +317,7 @@ import Foundation
         timeout?.cancel()
         work?.cancel()
         work = nil
-        if let decoder { SpeechModel.shared.release(decoder,afterFailure:issue != nil) }
+        if let decoder { SpeechModel.shared.release(decoder,afterFailure:issue != nil && !reusable) }
         decoder = nil
         let callback = done
         done = nil

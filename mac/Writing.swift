@@ -163,6 +163,7 @@ enum Channel: String, CaseIterable {
     }
     @Published private(set) var destination: Insertion?
     private var fromPad = false
+    private var slowStart = false
     private var capturedCaret: NSRect?
     private var lostCaret = false
     @Published var ink: InkLine?
@@ -191,12 +192,14 @@ enum Channel: String, CaseIterable {
         }
     }
     var markCaret: NSRect? {
-        guard recording || (stage == .sending && automaticRequest),
+        guard stage != .requesting, recording || (stage == .sending && automaticRequest),
               destination?.hasCurrentAnchor == true else { return nil }
         return capturedCaret
     }
     var markText: MarkText {
+        if stage == .requesting { return MarkText("Starting…") }
         let stale = lostCaret || (capturedCaret != nil && destination?.hasCurrentAnchor != true)
+        if stage == .listening && original.isEmpty && !stale { return MarkText("Listening") }
         return MarkText(stage == .idle || (stale && (recording || automaticRequest)) ? "" : original)
     }
     @Published private(set) var inlineTyping = false
@@ -298,6 +301,7 @@ enum Channel: String, CaseIterable {
         hasRawSpeech = false
         countedVoice.removeAll()
         fromPad = false
+        slowStart = false
         copiedAndHidden = false
         timer?.invalidate()
         timer = nil
@@ -321,9 +325,18 @@ enum Channel: String, CaseIterable {
         hidePanel?()
     }
 
+    func closePadSession() {
+        // A completed take can still be available through Show Prose.
+        // Discard only this window's draft, including any pending rewrite.
+        if fromPad { hide() }
+    }
+
     func begin(typing: Bool = false, compact: Bool = false,
                fixture: ((StreamingSpeech.Audio.Continuation)->Void)? = nil) {
         guard canBegin else { return }
+        let pad = ProsePad.shared
+        let ownsPad = pad.state === self && pad.window?.isKeyWindow == true
+        guard !ownsPad || pad.preview == nil else { return }
         reset()
         let host = NSWorkspace.shared.frontmostApplication
         chooseApp(host?.bundleIdentifier ?? "unknown",name:host?.localizedName ?? "This app")
@@ -331,15 +344,14 @@ enum Channel: String, CaseIterable {
         let ticket = capture()
         guard request == generation, stage == .idle else { return }
         destination = ticket
+        fromPad = ownsPad
         if typing {
             metrics = DictationMetrics()
             inlineTyping = compact
             stage = .review
             return
         }
-        let pad = ProsePad.shared
-        if pad.state === self, pad.window?.isKeyWindow == true {
-            fromPad = true
+        if ownsPad {
             chooseApp("local.fieldnotes.inputmethod.ProseBar",name:"Prose Pad")
             channel = pad.style
             pad.beginListening()
@@ -373,12 +385,17 @@ enum Channel: String, CaseIterable {
             guard let self, self.generation == run,
                   self.stage == .requesting || self.stage == .listening else { return }
             self.meter.receive(value)
-            if self.stage == .requesting { self.stage = .listening }
+            if self.stage == .requesting {
+                self.slowStart = ProcessInfo.processInfo.systemUptime - started > 0.65
+                self.stage = .listening
+            }
         }, completion: { [weak self] words, issue in
             guard let self, self.generation == run else { return }
             self.timer?.invalidate()
             self.timer = nil
-            self.finishedSpeech(words, issue:issue, explicitlyStopped:self.requestedFinish)
+            let late = self.slowStart && !words.isEmpty
+            let delay = late ? "The microphone started late. Check the first words before continuing." : nil
+            self.finishedSpeech(words, issue:issue ?? delay, explicitlyStopped:self.requestedFinish)
         })
     }
     func finish(explicit:Bool = true) {
@@ -398,10 +415,15 @@ enum Channel: String, CaseIterable {
         if issue == nil { metrics.final(); hasRawSpeech = true }
         original = words
         // Dictation only. Never wait for style rules or a remote rewrite here.
-        if verbatim && explicitlyStopped && issue == nil && hasText {
+        if verbatim {
             proposal = words
             fromAPI = false
             warning = ""
+            guard explicitlyStopped, issue == nil, hasText else {
+                message = issue ?? "Check the last words before using this draft."
+                stage = .review
+                return
+            }
             message = ""
             reviewOrDeliver(automatic:true) {}
             return

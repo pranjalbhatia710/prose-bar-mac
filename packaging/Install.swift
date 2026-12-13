@@ -134,6 +134,7 @@ struct Installation {
             let options = NSWorkspace.OpenConfiguration()
             options.activates = true
             options.arguments = arguments
+            NSApp.yieldActivation(toApplicationWithBundleIdentifier:Payload.id)
             let opened = try await NSWorkspace.shared.openApplication(at: app, configuration: options)
             guard opened.bundleIdentifier == Payload.id,
                   opened.bundleURL?.resolvingSymlinksInPath().path == app.resolvingSymlinksInPath().path else {

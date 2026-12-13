@@ -9,6 +9,16 @@ import SwiftUI
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         let model = BarState(pasteboard:board)
+        var testSignal = [Float](repeating:0,count:8000)
+        guard !StreamingSpeech.hasSignal(testSignal),
+              !StreamingSpeech.hasSignal([Float](repeating:0.01,count:8000)) else { return false }
+        testSignal[1350] = 1
+        guard !StreamingSpeech.hasSignal(testSignal) else { return false }
+        for i in 1900..<4500 { testSignal[i] = Float(sin(Double(i)/10)*0.004) }
+        guard StreamingSpeech.hasSignal(testSignal) else { return false }
+        testSignal[7400] = .nan
+        guard !StreamingSpeech.hasSignal(testSignal) else { return false }
+        print("PASS  Second-pass signal guard rejects silence, DC, one click and invalid samples, accepts a quiet tone")
         var started = false
         var incomplete = false
         let early = StreamingSpeech()

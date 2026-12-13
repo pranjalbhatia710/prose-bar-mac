@@ -201,6 +201,12 @@ import SwiftUI
             }
         }
         try film.finish()
+        pad.window?.close()
+        model.didShow()
+        guard model.stage == .idle, model.original.isEmpty, model.proposal.isEmpty else {
+            throw PadCheck.Failure("Dismissed Pad dictation reappeared after close")
+        }
+        print("PASS  Closed Pad cannot reveal hidden speech through Show Prose")
     }
 
     static func run() async -> Bool {

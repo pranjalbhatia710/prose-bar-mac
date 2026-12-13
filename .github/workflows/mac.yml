@@ -82,7 +82,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/film"
           export PATH="$RUNNER_TEMP/film/bin:$PATH"
-          python -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0 Pillow==12.1.1
+          python -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0 Pillow==12.3.0
           rc=0
           for name in speech styles setup; do
             python capture/encode.py "$RUNNER_TEMP/native-films/$name" "dist/Prose-$name.mp4" || rc=1

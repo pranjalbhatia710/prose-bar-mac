@@ -24,7 +24,9 @@ import AppKit
             try await wait(0.05)
         }
         print("Pad activation",NSApp.isActive,"visible",pad.window?.isVisible == true,
-              "key",pad.window?.isKeyWindow == true,"attached",pad.field.window === pad.window)
+              "key",pad.window?.isKeyWindow == true,"attached",pad.field.window === pad.window,
+              "can be key",pad.window?.canBecomeKey == true,"activation",NSApp.activationPolicy().rawValue,
+              "front",NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier)
         throw Failure("Pad did not become key")
     }
 
@@ -74,6 +76,7 @@ import AppKit
         let board = NSPasteboard.withUniqueName()
         let model = BarState(pasteboard:board)
         let pad = ProsePad.shared
+        model.capture = { ProsePad.capture() }
         pad.show(state:model)
         defer { pad.window?.close(); board.releaseGlobally() }
         do {
@@ -89,9 +92,35 @@ import AppKit
             guard pad.field.string == ProsePad.example, pad.preview?.version == latest.version else {
                 throw Failure("An old style selection was accepted")
             }
+            let oldCount = board.changeCount
+            model.streaming = true
+            model.begin(fixture:{ $0.finish() })
+            guard model.stage == .idle, model.destination == nil, !pad.live, board.changeCount == oldCount,
+                  pad.preview?.version == latest.version else {
+                throw Failure("A shortcut started a take over an open review")
+            }
+            print("PASS  Open suggestion blocks competing dictation and clipboard fallback")
             pad.keep()
             guard pad.preview == nil && pad.field.string == ProsePad.example else { throw Failure("Keep changed draft") }
             print("PASS  Work chat → email while reviewing, old gesture invalidated, exact original kept")
+            model.begin(typing:true)
+            model.original = "Sample for this window"
+            model.proposal = model.original
+            guard model.stage == .review, model.destination != nil else { throw Failure("No local draft session") }
+            pad.window?.close()
+            model.didShow()
+            guard model.stage == .idle, model.original.isEmpty, model.proposal.isEmpty,
+                  model.destination == nil, pad.field.string.isEmpty, board.changeCount == oldCount else {
+                throw Failure("Closed Pad retained review text")
+            }
+            model.stage = .review
+            model.original = "Separate draft"
+            pad.show(state:model)
+            try await ready(pad)
+            guard pad.field.string.isEmpty, pad.field.undoManager?.canUndo != true else { throw Failure("Pad reopened with a draft") }
+            pad.window?.close()
+            guard model.stage == .review, model.original == "Separate draft" else { throw Failure("Cleared an unrelated review") }
+            print("PASS  Closing Pad clears its review and Undo history, preserves an unrelated review")
             return true
         } catch {
             print("FAIL  Native Pad",error.localizedDescription)

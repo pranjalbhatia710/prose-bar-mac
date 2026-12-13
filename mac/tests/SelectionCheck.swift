@@ -250,10 +250,16 @@ enum SelectionCheck {
         model.finishedSpeech(spoken,issue:nil,explicitlyStopped:true)
         check(view.string == "RED "+spoken+"SUN" && model.preview == nil && hides == 1 &&
               clipboard.string(forType:.string) == "UNCHANGED", "verbatim path rewrote or delayed final words")
-        startAtCursor()
-        model.finishedSpeech(spoken,issue:"Interrupted",explicitlyStopped:true)
-        check(view.string == "RED SUN" && hides == 0 && model.stage == .review,
-              "interrupted verbatim draft delivered automatically")
+        for stop in [true, false] {
+            startAtCursor()
+            model.channel = .email
+            model.finishedSpeech(spoken,issue:stop ? "Interrupted" : nil,explicitlyStopped:stop)
+            check(view.string == "RED SUN" && hides == 0 && model.stage == .review &&
+                  model.proposal.utf8.elementsEqual(spoken.utf8) && !model.message.isEmpty &&
+                  clipboard.string(forType:.string) == "UNCHANGED",
+                  "interrupted or timed-out verbatim draft changed or delivered")
+        }
+        print("PASS  Interrupted and timed-out verbatim takes preserve every byte in review")
         model.verbatim = false
         startAtCursor()
         model.channel = .email

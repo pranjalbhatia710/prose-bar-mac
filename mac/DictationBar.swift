@@ -215,7 +215,7 @@ struct DictationBar: View {
         let idle = model.stage == .idle
         let animated = model.stage == .listening || model.stage == .sending
         Button(action: primary) {
-            TimelineView(.animation(minimumInterval: 1.0/45, paused: reduceMotion || !animated)) { _ in
+            TimelineView(.animation(minimumInterval: 1.0/60, paused: reduceMotion || !animated)) { _ in
                 let ink = appearance(at: ProcessInfo.processInfo.systemUptime, line: line)
                 Canvas { ctx, size in ink.paint(in: &ctx, size: size, line: line) }
             }

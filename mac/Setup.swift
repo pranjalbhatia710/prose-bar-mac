@@ -28,8 +28,8 @@ import SwiftUI
         window.center()
     }
     func present() {
-        NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
     }
     func windowWillClose(_ notification:Notification) {
         wizard.cancel()
@@ -46,7 +46,7 @@ import SwiftUI
     let state: BarState
     @Published var page = 0
     @Published var local = true
-    @Published var precision = false
+    @Published var precision = true
     @Published var quick = true
     @Published var working = false
     @Published var note = ""
@@ -208,7 +208,7 @@ import SwiftUI
             if wizard.local {
                 Toggle("Check the final words with Parakeet TDT v3",isOn:$wizard.precision)
                     .disabled(wizard.working)
-                Text("Optional larger download. A second local model listens back to the full take when you stop.")
+                Text("Recommended for accuracy. This larger download checks your full take on this Mac after you stop.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
             choice("Apple Speech · US English","Use the on-device system recognizer and your app vocabulary.",!wizard.local) {

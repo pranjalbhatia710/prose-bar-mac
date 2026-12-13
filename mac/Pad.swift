@@ -84,15 +84,15 @@ extension Channel {
             win.center()
             window = win
         }
-        NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
         window?.contentView?.layoutSubtreeIfNeeded()
         if preview == nil { window?.makeFirstResponder(field) }
         _ = editor
     }
 
     func windowWillClose(_ notification:Notification) {
-        if live { state?.hide() }
+        state?.closePadSession()
         clearPreview()
         field.string = ""
         field.undoManager?.removeAllActions()
