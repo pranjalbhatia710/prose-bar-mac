@@ -1,0 +1,44 @@
+name: Verify Parakeet encoder windows
+on:
+  workflow_dispatch:
+    inputs:
+      earlier:
+        description: Use the macOS 15 runner
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
+    runs-on: ${{ inputs.earlier && 'macos-15' || 'macos-26' }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Specialize only the graph and compile it against the original weights
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          export PYTHONUNBUFFERED=1
+          /usr/bin/python3 -m venv "$RUNNER_TEMP/convert"
+          source "$RUNNER_TEMP/convert/bin/activate"
+          python --version
+          python -m pip install -q --only-binary=:all: coremltools==9.0
+          python benchmarks/short_encoder.py "$RUNNER_TEMP/graphs" 40 72
+          cd "$RUNNER_TEMP"
+          mkdir -p "Encoder.mlpackage/Data/com.apple.CoreML/weights"
+          cd Encoder.mlpackage
+          cp ../graphs/Manifest.json .
+          file=Data/com.apple.CoreML/weights/weight.bin
+          curl -fsSL --retry 2 --max-time 150 'https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Encoder.mlmodelc/weights/weight.bin' -o "$file"
+          printf '%s  %s\n' e2020f323703477a5b21d7c2d282c403e371afb5962e79877e3033e73ba6f421 "$file" | shasum -a 256 -c -
+          cd ..
+          for n in 40 72; do
+            cp graphs/Encoder$n.mlmodel Encoder.mlpackage/Data/com.apple.CoreML/model.mlmodel
+            mkdir "$n"
+            xcrun coremlcompiler compile Encoder.mlpackage "$n"
+            test -e "$n/Encoder.mlmodelc/model.mil"
+            echo "Compiled $n frames"
+          done
