@@ -334,6 +334,12 @@ enum Channel: String, CaseIterable {
             stage = .review
             return
         }
+        let pad = ProsePad.shared
+        if pad.state === self, pad.window?.isKeyWindow == true {
+            chooseApp("local.fieldnotes.inputmethod.ProseBar",name:"Prose Pad")
+            channel = pad.style
+            pad.beginListening()
+        }
         // Only measure the original ticket. The geometry is a placement hint,
         // never permission to insert and never polled from a drawing callback.
         let anchor = ticket?.validatedCaretRect()

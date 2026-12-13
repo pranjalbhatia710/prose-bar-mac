@@ -53,13 +53,13 @@ mkdir -p "$pkg/Sources/ProseBar" "$pkg/Sources/ClientBoundary/include"
 cp Package.swift "$pkg/"
 cp Boundary.m "$pkg/Sources/ClientBoundary/"
 cp Boundary.h "$pkg/Sources/ClientBoundary/include/"
-cp Insertion.swift ProseSettings.swift Setup.swift Account.swift Voice.swift \
+cp Insertion.swift Pad.swift PadSweep.swift ProseSettings.swift Setup.swift Account.swift Voice.swift \
     ProseBar.swift Mascot.swift DictationBar.swift InlineInk.swift InkDelta.swift \
     Writing.swift ModernSpeech.swift StreamingSpeech.swift Vocabulary.swift LiveCheck.swift \
     DictationMetrics.swift SpeechInput.swift Target.swift ProseConnector.swift \
     tests/SelectionCheck.swift tests/InputClientCheck.swift tests/DirectAdversary.swift \
     tests/APIPathCheck.swift tests/VoiceCheck.swift tests/StreamingCheck.swift \
-    tests/SpeedCheck.swift tests/AccentCheck.swift "$pkg/Sources/ProseBar/"
+    tests/SpeedCheck.swift tests/AccentCheck.swift tests/PadCheck.swift "$pkg/Sources/ProseBar/"
 # Compile C separately as a module so the Swift package works without an Xcode project.
 swift build --package-path "$pkg" --configuration release --jobs 2 --product ProseBar
 bin=$(swift build --package-path "$pkg" --configuration release --show-bin-path)

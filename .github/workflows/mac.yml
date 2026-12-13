@@ -27,6 +27,10 @@ jobs:
         run: |
           bash packaging/dmg.sh
           bash packaging/verify-dmg.sh
+      - name: Compare Messages and Email in a native Pad window, apply and undo
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: |
+          "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --pad-check
       - name: Time cold and warm Parakeet decoding on paced speech at two rates
         if: ${{ !cancelled() && steps.packaging.outcome != 'skipped' }}
         id: speed

@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import FluidAudio
+import class FluidAudio.AudioConverter
 import Foundation
 
 // The app downloads the English model only when someone chooses it. Keep one
@@ -181,7 +182,7 @@ import Foundation
                 if let fixture { fixture(input.continuation) }
                 else { try openMicrophone(); level(0) }
                 var nextMeter = DispatchTime.now()
-                let converter = pair.finalPass == nil ? nil : FluidAudio.AudioConverter()
+                let converter = pair.finalPass == nil ? nil : AudioConverter()
                 var take = [Float]()
                 for try await pcm in input.stream {
                     try Task.checkCancellation()

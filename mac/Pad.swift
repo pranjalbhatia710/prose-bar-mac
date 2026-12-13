@@ -1,0 +1,337 @@
+import AppKit
+import SwiftUI
+
+// Scratch space, deliberately separate from every real correspondent's voice.
+// Selecting a style here cannot fetch a Mail or Messages reference.
+extension Channel {
+    var practiceStyle: [String] {
+        switch self {
+        case .messages: return ["lowercase","use contractions","no final periods"]
+        case .email: return ["sentence case","no contractions","add final periods"]
+        case .slack: return ["sentence case","use contractions","add final periods"]
+        case .social: return ["keep casing","as written","keep punctuation"]
+        }
+    }
+}
+
+@MainActor final class ProsePad: NSObject, ObservableObject, NSTextViewDelegate, NSWindowDelegate {
+    static let shared = ProsePad()
+    static let example = "i just wanted to let you know that i will send the revised drawings by noon on Tuesday"
+    private let rules = LocalRules()
+    private(set) var window: NSWindow?
+    private(set) var editor: NativeEditor?
+    let field = NSTextView(frame:NSRect(x:0,y:0,width:560,height:150))
+    private(set) var scroll = NSScrollView()
+    @Published private(set) var style = Channel.messages
+    @Published private(set) var preview: InkPreview?
+    @Published private(set) var notice = ""
+    @Published private(set) var empty = true
+    @Published private(set) var undoable = false
+    @Published private(set) var live = false
+    @Published private(set) var liveLine: InkLine?
+    @Published private(set) var visibleEdit = false
+    weak var state: BarState?
+    private var version: UInt64 = 0
+    private var shownAtRevision: UInt64?
+
+    private override init() {
+        super.init()
+        field.isRichText = false
+        field.allowsUndo = true
+        field.isAutomaticQuoteSubstitutionEnabled = false
+        field.isAutomaticDashSubstitutionEnabled = false
+        field.isAutomaticTextReplacementEnabled = false
+        field.isAutomaticSpellingCorrectionEnabled = false
+        field.font = .systemFont(ofSize:20)
+        field.textColor = .labelColor
+        field.drawsBackground = false
+        field.textContainerInset = NSSize(width:0,height:7)
+        field.isVerticallyResizable = true
+        field.isHorizontallyResizable = false
+        field.autoresizingMask = [.width]
+        field.minSize = NSSize(width:0,height:120)
+        field.maxSize = NSSize(width:CGFloat.greatestFiniteMagnitude,height:CGFloat.greatestFiniteMagnitude)
+        field.textContainer?.widthTracksTextView = true
+        field.textContainer?.lineFragmentPadding = 0
+        field.setAccessibilityLabel("Prose Pad draft")
+        field.delegate = self
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = field
+    }
+
+    func show(state:BarState) {
+        self.state = state
+        if window == nil {
+            let win = NSWindow(contentRect:NSRect(x:0,y:0,width:650,height:364),
+                               styleMask:[.titled,.closable,.resizable,.miniaturizable,.fullSizeContentView],
+                               backing:.buffered,defer:false)
+            win.title = "Prose Pad"
+            win.titleVisibility = .hidden
+            win.titlebarAppearsTransparent = true
+            win.isReleasedWhenClosed = false
+            win.isMovableByWindowBackground = true
+            win.minSize = NSSize(width:600,height:342)
+            win.delegate = self
+            win.contentView = NSHostingView(rootView:PadView(pad:self, model:state))
+            win.initialFirstResponder = field
+            win.center()
+            window = win
+        }
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+        window?.contentView?.layoutSubtreeIfNeeded()
+        if preview == nil { window?.makeFirstResponder(field) }
+        if editor == nil, field.window != nil { editor = NativeEditor(field) }
+    }
+
+    func windowWillClose(_ notification:Notification) {
+        if live { state?.hide() }
+        clearPreview()
+        field.string = ""
+        field.undoManager?.removeAllActions()
+        notice = ""
+        empty = true
+        undoable = false
+        endListening()
+    }
+
+    func textDidChange(_ notification:Notification) {
+        clearPreview()
+        empty = field.string.isEmpty
+        notice = ""
+        undoable = field.undoManager?.canUndo == true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.undoable = self.field.undoManager?.canUndo == true
+        }
+    }
+
+    func listen() {
+        guard !live, preview == nil, window?.isKeyWindow == true,
+              let state, state.canBegin, window?.makeFirstResponder(field) == true else { return }
+        notice = ""
+        state.begin()
+    }
+
+    static func capture() -> Insertion? {
+        if shared.window?.isKeyWindow == true {
+            guard shared.preview == nil, let editor = shared.editor else { return nil }
+            return Insertion(editor)
+        }
+        guard let external = ProseInputController.front else { return nil }
+        return Insertion(external)
+    }
+
+    func beginListening() {
+        guard window?.isKeyWindow == true, preview == nil else { return }
+        notice = ""
+        live = true
+    }
+    @discardableResult func layoutLive(_ model:BarState) -> Bool {
+        guard state === model else { return false }
+        guard model.recording else { endListening(); return false }
+        guard live, let target = model.destination, target.atEnd,
+              let caret = model.markCaret, let visible = window?.screen?.visibleFrame,
+              let line = InkLine(text:model.original,anchor:caret,visible:visible,
+                                 empty:target.emptyField,previous:liveLine),
+              follow(line) else {
+            if liveLine != nil { liveLine = nil }
+            return false
+        }
+        return true
+    }
+
+    func endListening() {
+        if live { live = false }
+        if liveLine != nil { liveLine = nil }
+    }
+
+    // The Pad knows the real bounds of its own editor. Render the preview at
+    // the actual caret, clipped to those bounds. Never type partial words.
+    func follow(_ line:InkLine) -> Bool {
+        guard live, let window, window.isKeyWindow, field.window === window,
+              window.firstResponder === field else { return false }
+        let rect = field.convert(window.convertFromScreen(line.frame),from:nil)
+        guard rect.minX >= -1, rect.minY >= -1, rect.maxY <= field.bounds.height + 1,
+              rect.minX + line.glide.end + 28 <= field.visibleRect.maxX else { return false }
+        liveLine = line
+        return true
+    }
+
+    func offset(for line:InkLine) -> CGPoint {
+        guard let window else { return .zero }
+        let rect = field.convert(window.convertFromScreen(line.frame),from:nil)
+        return CGPoint(x:rect.minX-field.visibleRect.minX,y:rect.minY-field.visibleRect.minY)
+    }
+
+    func select(_ channel:Channel) {
+        guard style != channel, !live else { return }
+        style = channel
+        if preview != nil { review() }
+        else { notice = ""; window?.makeFirstResponder(field) }
+    }
+
+    func sample() {
+        guard !live, preview == nil, field.string.isEmpty, window?.isKeyWindow == true else { return }
+        window?.makeFirstResponder(field)
+        field.insertText(Self.example,replacementRange:NSRange(location:0,length:0))
+        field.breakUndoCoalescing()
+    }
+
+    func review() {
+        guard !live, window?.isKeyWindow == true, !field.hasMarkedText(), !field.string.isEmpty else { return }
+        let original = field.string
+        guard original.utf16.count <= 3000 else { notice = "Review up to 3,000 characters at a time."; return }
+        let (after,warning) = rules.review(original,channel:style.rawValue,proposal:nil,voice:style.practiceStyle)
+        clearPreview()
+        if !warning.isEmpty { notice = "Keep the original. This edit needs a closer look."; return }
+        if original.utf8.elementsEqual(after.utf8) { notice = "Already fits this style."; return }
+        guard let editor else { notice = "Focus the draft, then try again."; return }
+        notice = ""
+        window?.makeFirstResponder(nil)
+        field.isEditable = false
+        shownAtRevision = editor.revision
+        preview = InkPreview(version:version,before:original,after:after,anchor:nil)
+    }
+
+    private func clearPreview() {
+        version &+= 1
+        if preview != nil { preview = nil }
+        shownAtRevision = nil
+        visibleEdit = false
+        if !field.isEditable { field.isEditable = true }
+    }
+
+    func reveal(_ item:InkPreview) {
+        if preview?.version == item.version { visibleEdit = true }
+    }
+
+    func keep() {
+        guard preview != nil else { return }
+        clearPreview()
+        window?.makeFirstResponder(field)
+        notice = "Original kept."
+    }
+
+    func apply(_ item:InkPreview) {
+        guard visibleEdit, preview?.version == item.version, item.version == version,
+              let window, window.isKeyWindow, field.window === window, !live else { return }
+        guard shownAtRevision == editor?.revision, field.string.utf8.elementsEqual(item.before.utf8) else {
+            keep()
+            notice = "Draft changed. Review it again."
+            return
+        }
+        clearPreview()
+        guard window.makeFirstResponder(field), field.isEditable, !field.hasMarkedText(),
+              field.string.utf8.elementsEqual(item.before.utf8) else {
+            notice = "Draft changed. Review it again."
+            return
+        }
+        field.breakUndoCoalescing()
+        let range = NSRange(location:0,length:item.before.utf16.count)
+        field.insertText(item.after,replacementRange:range)
+        field.breakUndoCoalescing()
+        field.undoManager?.setActionName("Apply edit")
+        undoable = field.undoManager?.canUndo == true
+        notice = field.string.utf8.elementsEqual(item.after.utf8) ? "Edit applied." : "Check the draft."
+    }
+
+    func undo() {
+        guard !live, preview == nil, window?.isKeyWindow == true, field.undoManager?.canUndo == true else { return }
+        window?.makeFirstResponder(field)
+        field.undoManager?.undo()
+        undoable = field.undoManager?.canUndo == true
+        notice = "Undone."
+    }
+}
+
+private struct PadEditor: NSViewRepresentable {
+    let view: NSScrollView
+    func makeNSView(context:Context) -> NSScrollView { view }
+    func updateNSView(_ nsView:NSScrollView, context:Context) {}
+}
+
+private struct PadView: View {
+    @ObservedObject var pad:ProsePad
+    @ObservedObject var model:BarState
+    let blue = Color(red:68/255,green:87/255,blue:196/255)
+    var body: some View {
+        VStack(alignment:.leading,spacing:0) {
+            HStack(spacing:10) {
+                ProseMark(size:25)
+                Text("Prose Pad").font(.system(size:17,weight:.semibold))
+                Spacer()
+                Picker("Style",selection:Binding(get:{pad.style},set:{pad.select($0)})) {
+                    ForEach([Channel.messages,.email,.slack],id:\.self) { Text($0.label).tag($0) }
+                }.pickerStyle(.segmented).labelsHidden().frame(width:286)
+                    .disabled(pad.live)
+            }.padding(.bottom,21)
+            Divider()
+            HStack(spacing:6) {
+                Text(pad.preview != nil ? "Suggested edit" : "Draft").fontWeight(.medium)
+                Spacer()
+                if pad.live {
+                    Text(model.stage == .finishing ? "Finishing…" : model.stage == .requesting ? "Starting…" : "Listening")
+                        .foregroundStyle(blue)
+                } else {
+                    Text(pad.preview == nil ? "Cleared when you close this window" : "Your draft is unchanged")
+                }
+            }
+            .font(.system(size:12)).foregroundStyle(.secondary).padding(.top,22).padding(.bottom,6)
+            ZStack(alignment:.topLeading) {
+                PadEditor(view:pad.scroll)
+                    .opacity(pad.preview == nil ? 1 : 0).allowsHitTesting(pad.preview == nil)
+                    .accessibilityHidden(pad.preview != nil)
+                if pad.empty && !pad.live {
+                    Text("Type, paste or dictate a sentence…")
+                        .font(.system(size:20)).foregroundStyle(.tertiary)
+                        .padding(.top,7).padding(.leading,2).allowsHitTesting(false)
+                }
+                if let line = pad.liveLine, pad.live, model.recording {
+                    let p = pad.offset(for:line)
+                    InkAtCaret(model:model,line:line)
+                        .offset(x:p.x,y:p.y).allowsHitTesting(false)
+                }
+                if let item = pad.preview {
+                    PadSweep(item:item) { pad.reveal(item) }.id(item.version)
+                }
+            }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).clipped()
+            Divider()
+            HStack(spacing:16) {
+                if let item = pad.preview {
+                    Button("Keep original") { pad.keep() }.keyboardShortcut(.cancelAction)
+                    Spacer()
+                    Button("Apply edit") { pad.apply(item) }
+                        .buttonStyle(.borderedProminent).disabled(!pad.visibleEdit)
+                        .keyboardShortcut(.return,modifiers:.command)
+                } else {
+                    if pad.empty && !pad.live {
+                        Button("Try an example") { pad.sample() }
+                    } else if pad.undoable && !pad.live {
+                        Button("Undo") { pad.undo() }.keyboardShortcut("z",modifiers:.command)
+                    }
+                    Text(pad.notice).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(2)
+                    Spacer(minLength:6)
+                    if !pad.empty && !pad.live {
+                        Button("Review edit") { pad.review() }.keyboardShortcut(.return,modifiers:.command)
+                    }
+                    Button {
+                        if pad.live { model.finish() } else { pad.listen() }
+                    } label: {
+                        HStack(spacing:7) {
+                            Image(systemName: pad.live ? "stop.fill" : "mic.fill")
+                            Text(pad.live ? "Stop" : "Dictate")
+                            if model.availableShortcut { Text("⌥⇧Space").foregroundStyle(.white.opacity(0.84)) }
+                        }
+                    }.buttonStyle(.borderedProminent)
+                        .disabled(pad.live ? model.stage == .finishing : !model.canBegin)
+                }
+            }.controlSize(.large).padding(.top,17)
+        }
+        .padding(.horizontal,32).padding(.top,41).padding(.bottom,24)
+        .frame(minWidth:600,minHeight:342)
+        .background(Color(nsColor:.textBackgroundColor)).tint(blue)
+    }
+}

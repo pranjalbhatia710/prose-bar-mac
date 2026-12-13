@@ -64,12 +64,12 @@ struct InkLine {
     }
 }
 
-private func easeInk(_ x: Double) -> Double {
+func easeInk(_ x: Double) -> Double {
     let t = max(0,min(1,x))
     return t*t*(3-2*t)
 }
 
-private func inkStroke(_ g: inout GraphicsContext, _ x: Double, _ y: Double,
+func inkStroke(_ g: inout GraphicsContext, _ x: Double, _ y: Double,
                        _ length: Double, _ tint: Color, _ nib: Double = 0) {
     let d = 0.1575*length, b = 1.18, foot = x-d, base = y+length/2
     var p = Path()
@@ -82,7 +82,7 @@ private func inkStroke(_ g: inout GraphicsContext, _ x: Double, _ y: Double,
     g.fill(p,with:.color(tint))
 }
 
-private func inkTint(_ scheme: ColorScheme) -> Color {
+func inkTint(_ scheme: ColorScheme) -> Color {
     scheme == .dark ? Color(red:0.61,green:0.68,blue:1) : Color(red:0.267,green:0.341,blue:0.769)
 }
 
@@ -247,7 +247,7 @@ struct InkPreview {
 
 // Simultaneous passes reveal only a complete, checked suggestion. On a short
 // line the slashes run as a group. A long page gets three parallel bands.
-private struct InkSweepMask: Shape {
+struct InkSweepMask: Shape {
     let phase: Double
     let incoming: Bool
     let lanes: Int

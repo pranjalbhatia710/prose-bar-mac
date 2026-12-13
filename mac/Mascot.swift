@@ -61,7 +61,7 @@ struct ProseMark: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: isStill)) { _ in
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: isStill)) { _ in
             let frame = snapshot(at: ProcessInfo.processInfo.systemUptime)
             Canvas { context, area in
                 context.scaleBy(x: area.width / 100, y: area.height / 100)

@@ -416,6 +416,7 @@ final class BarPanel: NSPanel {
         notice = nil
         state.didShow()
         layout()
+        if ProsePad.shared.liveLine != nil && state.recording { return }
         if (state.showsMark && !state.inlineTyping) || state.stage == .check { panel.orderFrontRegardless() }
         else { panel.makeKeyAndOrderFront(nil) }
     }
@@ -498,6 +499,11 @@ final class BarPanel: NSPanel {
         }
     }
     private func layout() {
+        if ProsePad.shared.layoutLive(state) {
+            motion.stop()
+            panel.orderOut(nil)
+            return
+        }
         guard !state.decidingDelivery else { return }
         let pointerScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         if state.availableShortcut, let caret = state.markCaret, let target = state.destination, target.atEnd,
@@ -565,7 +571,7 @@ final class BarPanel: NSPanel {
         else { show() }
     }
     @objc func typeDraft() { guard !settingsOpen else { return }; if state.canBegin { state.begin(typing:true, compact:true) }; show() }
-    @objc func pad() { guard !settingsOpen else { return }; ProsePad.shared.show() }
+    @objc func pad() { guard !settingsOpen else { return }; ProsePad.shared.show(state:state) }
     @objc func vocabulary() {
         guard !settingsOpen, state.stage == .idle || state.stage == .review else { return }
         settingsOpen = true
@@ -618,6 +624,19 @@ final class BarPanel: NSPanel {
 @main
 enum ProseBar {
     @MainActor static func main() {
+        if CommandLine.arguments.contains("--pad-check") {
+            let app = ProseApplication.shared
+            app.setActivationPolicy(.regular)
+            DispatchQueue.main.async {
+                Task { @MainActor in
+                    let ok = await PadCheck.run()
+                    exit(ok ? 0 : 1)
+                }
+            }
+            DispatchQueue.global().asyncAfter(deadline:.now()+45) { exit(2) }
+            app.run()
+            return
+        }
         if CommandLine.arguments.contains("--stream-check") || CommandLine.arguments.contains("--speed-check")
             || CommandLine.arguments.contains("--accent-check") {
             SpeechModel.shared.configure(precision:ProcessInfo.processInfo.environment["PROSE_PRECISION"] == "1")

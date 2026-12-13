@@ -70,6 +70,7 @@ import Foundation
         let referenceWords: Int
         let errors: Int
         let wordErrorRate: Double
+        let swappedReferenceErrors: Int
         let firstLivePartialMs: Double?
         let stopToFinalMs: Double?
         let maxFeedLagMs: Double
@@ -78,6 +79,7 @@ import Foundation
 
     @MainActor private final class Take {
         let fixture: Fixture
+        let other: Clip
         let stream = StreamingSpeech()
         var result: CheckedContinuation<Row, Never>?
         var producer: Task<Void, Never>?
@@ -87,7 +89,10 @@ import Foundation
         var firstPartialMs: Double?
         var maxLagMs = 0.0
 
-        init(_ fixture: Fixture) { self.fixture = fixture }
+        init(_ fixture: Fixture, other: Clip) {
+            self.fixture = fixture
+            self.other = other
+        }
 
         func measure() async -> Row {
             await withTaskCancellationHandler {
@@ -143,14 +148,20 @@ import Foundation
             // as a deletion. Never remove the clip from the denominator.
             let rate = failure == nil && stopped != nil && !words.isEmpty
                 ? DictationMetrics.wordErrorRate(reference: clip.reference, transcript: words) : nil
-            let issue = failure ?? (rate == nil ? "noScore" : nil)
+            let issue: String? = failure ?? (rate == nil ? "noScore" : nil)
             let stopMs = issue == nil ? stopped.map { (finished - $0) * 1000 } : nil
             let count = Double(clip.referenceWords)
             let errors = Int(((rate ?? 1) * count).rounded())
+            // Negative control. Score the same output against the other turn
+            // from this speaker without a second decode or persisting words.
+            let swappedRate = issue == nil
+                ? DictationMetrics.wordErrorRate(reference: other.reference, transcript: words) : nil
+            let swappedErrors = Int(((swappedRate ?? 1) * Double(other.referenceWords)).rounded())
             continuation.resume(returning: Row(
                 id: clip.id, pair: clip.pair, accent: clip.accent, pace: clip.pace,
                 wpm: count * 60 / fixture.seconds, audioMs: fixture.seconds * 1000,
                 referenceWords: clip.referenceWords, errors: errors, wordErrorRate: Double(errors) / count,
+                swappedReferenceErrors: swappedErrors,
                 firstLivePartialMs: firstPartialMs, stopToFinalMs: stopMs,
                 maxFeedLagMs: maxLagMs, failure: issue))
         }
@@ -186,6 +197,7 @@ import Foundation
         let precision: Bool
         let status: String
         let overall: Summary
+        let swappedReferenceWordErrorRate: Double
         let slower: Summary
         let faster: Summary
         let rows: [Row]
@@ -217,12 +229,18 @@ import Foundation
             for fixture in fixtures {
                 guard !Task.isCancelled else { throw Problem.cancelled }
                 guard SpeechModel.shared.precision == precision else { throw Problem.model }
-                rows.append(await Take(fixture).measure())
+                guard let other = clips.first(where: {
+                    $0.pair == fixture.clip.pair && $0.id != fixture.clip.id
+                }) else { throw Problem.manifest }
+                rows.append(await Take(fixture, other: other).measure())
             }
             let overall = Summary(rows)
+            // A within-pair swap preserves the pooled reference denominator.
+            let swappedErrors = rows.reduce(0) { $0 + $1.swappedReferenceErrors }
             let report = Report(
                 revision: manifest.revision, precision: precision,
                 status: overall.failed == 0 ? "complete" : "failedFinals", overall: overall,
+                swappedReferenceWordErrorRate: Double(swappedErrors) / Double(overall.referenceWords),
                 slower: Summary(rows.filter { $0.pace == "slower" }),
                 faster: Summary(rows.filter { $0.pace == "faster" }), rows: rows)
             let encoder = JSONEncoder()
