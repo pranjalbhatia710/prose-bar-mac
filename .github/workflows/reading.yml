@@ -1,0 +1,38 @@
+name: Verify demo speech and compare local decoders
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  compare:
+    if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Extract one known public reading from the pinned LibriSpeech subset
+        run: |
+          set -eu
+          python3 -m venv "$RUNNER_TEMP/reader"
+          source "$RUNNER_TEMP/reader/bin/activate"
+          python -m pip install --only-binary=:all: pyarrow==20.0.0 numpy==2.2.6 imageio-ffmpeg==0.6.0
+          python benchmarks/reading.py
+      - name: Stage the named test input only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          gh release upload v0.6.0 "$RUNNER_TEMP/LibriSpeech-1272-135031-0018.wav" --clobber
+      - name: Independently compare matched text-free reports
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          gh release download v0.6.0 -p Windows-Checks.zip -p holdout-1.json -p Holdout-Results.json
+          python3 -B benchmarks/compare_ports.py Windows-Checks.zip holdout-1.json Holdout-Results.json | tee Ports.json
+          gh release upload v0.6.0 Ports.json --clobber
