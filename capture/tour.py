@@ -17,6 +17,12 @@ FF = imageio_ffmpeg.get_ffmpeg_exe()
 ROOT = Path("bundle")
 SHA = os.environ["GITHUB_SHA"]
 OUT = ROOT / "Prose-tour.mp4"
+SOURCES = {
+    "reading": ("LibriSpeech-1272-135031-0018.wav",39119,
+                "43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d"),
+    "pace": ("Prose-pace.wav",73561,
+             "cddf196aef59a82d875e4d84615f0fd0407f722ec332ee71641c2f41ab75b96b"),
+}
 
 
 def require(ok, message):
@@ -49,37 +55,66 @@ def check(negative, preview):
         verify(ROOT, SHA)
         require(read("Ports.json")["checksPassed"], "Held-out reports")
     clips = {}
-    for name in ("styles","speech","reading","setup","Windows","Windows-Speech","Windows-Reading","Windows-Quick"):
+    for name in ("styles","speech","reading","pace","setup","Windows","Windows-Speech",
+                 "Windows-Pace","Windows-Reading","Windows-Quick"):
         title = "Prose-" + name
         report = read(title+".json")
         require(report["fps"] == 60 and report["distinct"] >= 3 and report["outputFrames"] > 60, title)
         require(preview or report["commit"] == SHA, "Stale footage " + title)
         require(digest(ROOT/(title+".mp4")) == report["sha256"], "Video checksum " + title)
         clips[name] = report
+    for name, (file, samples, sha) in SOURCES.items():
+        require(digest(ROOT/file) == sha, "Unknown source " + name)
+        for platform in (name, "Windows-"+name.capitalize()):
+            require(clips[platform]["sourceWavSha256"] == sha and
+                    clips[platform]["voiceSamples"] == samples, "Different audio in " + platform)
     if not negative:
-        for style in ("messages","email"):
-            stage = clips["styles"]["wholeSentences"][style]
-            require(stage["textVariants"] == 1 and stage["signatureVariants"] >= 3, "Native text changed")
+        for case in ("styles","pace"):
+            for style in ("messages","email"):
+                stage = clips[case]["wholeSentences"][style]
+                require(stage["textVariants"] == 1 and stage["signatureVariants"] >= 3, "Native text changed")
     if not preview:
         require(all(clips["Windows"]["signatureVariants"][key] >= 3
                     for key in ("message-style","email-style")), "Missing Windows motion")
+        require(all(clips["Windows-Pace"]["signatureVariants"][key] >= 3
+                    for key in ("voice-speaking","email-style")), "Missing Windows speech motion")
         report = read("Speech-Results.json")
         require(report["commit"] == SHA and all(digest(ROOT/name) == report["sha256"][name]
                 for name in ("edacc-0.json","edacc-1.json","speed.json","precision.json")),
                 "Inconsistent speech measurements")
     frames = {"mac":inspect(ROOT,"Prose-styles",negative=negative),
+              "macPace":inspect(ROOT,"Prose-pace"),
+              "windowsPace":inspect(ROOT,"Prose-Windows-Pace"),
               "windows":inspect(ROOT,"Prose-Windows")}
     return clips, frames
 
 
+def alignment(source, decoded, at):
+    """Correlation of 10 ms power envelopes at the stated time, without fitting a shift."""
+    def profile(samples, step):
+        levels = [sum(s*s for s in samples[i:i+step])**0.5 for i in range(0,len(samples)-step+1,step)]
+        mean = sum(levels) / len(levels)
+        return [e-mean for e in levels]
+    reference = profile(source,160)
+    def corr(first):
+        actual = profile(decoded[first:first+len(source)*3],480)
+        require(len(reference) == len(actual), "Audio truncated")
+        return sum(x*y for x,y in zip(reference,actual))/max(1,(sum(x*x for x in reference)*sum(y*y for y in actual))**0.5)
+    aligned, delayed = corr(at), corr(at+12000)
+    print("Envelope correlation, on time vs 250 ms late",round(aligned,4),round(delayed,4),flush=True)
+    require(aligned >= 0.94 and aligned-delayed >= 0.2, "Audio does not match the timed source")
+    return dict(onTime=round(aligned,4),late250ms=round(delayed,4))
+
+
 def make(clips, frames):
-    sequence = [("styles","Mac • One draft in Messages and Email"),
+    sequence = [("pace","Mac • 235 wpm, one take in Messages and Email"),
                 ("reading","Mac • Dictation and Undo"),
                 ("Windows-Reading","Windows • The same recording in Review"),
+                ("Windows-Pace","Windows • F8 to Review and F6 to edit"),
                 ("Windows-Quick","Windows • Copy, return, paste and Undo")]
     args = [FF,"-y","-nostdin","-v","error","-filter_complex_threads","2"]
     metadata = [";FFMETADATA1", "title=Prose Bar • Mac and Windows",
-                "comment=Real-time scripted app captures. LibriSpeech 1272-135031-0018, Panayotov et al. CC BY 4.0, openslr.org/12. WAV converted to AAC."]
+                "comment=Scripted app captures. Piper en_US-ljspeech-medium synthetic input. LibriSpeech 1272-135031-0018, Panayotov et al. CC BY 4.0, openslr.org/12. WAV converted to AAC."]
     blocks, chapters, references = [], [], []
     elapsed = 0
     for i, (name, title) in enumerate(sequence):
@@ -111,7 +146,7 @@ def make(clips, frames):
                  "-pix_fmt","yuv420p","-c:a","aac","-b:a","112k","-movflags","+faststart",str(OUT)])
     subprocess.run(args, check=True,timeout=220)
     # Decode every frame, count the stream from framehash records, and require
-    # an audible copy of the public reading at BOTH native onset timestamps.
+    # a copy of each pinned waveform at both native onset timestamps.
     video = subprocess.check_output([FF,"-v","error","-xerror","-i",str(OUT),"-map","0:v",
                                     "-vf","scale=144:102","-f","framehash","pipe:1"],timeout=90)
     count = sum(bool(row) and not row.startswith(b"#") for row in video.splitlines())
@@ -125,9 +160,12 @@ def make(clips, frames):
         item = clips[chapter["clip"]]
         if "audio" in item:
             start = chapter["firstFrame"]*800 + item["voiceStartMs"]*48
-            require(max(map(abs,audio[start:start+2445*48])) > 600,"Silent reading")
-    result = dict(commit=SHA, source="Timestamped native views, scripted actions, two presentations of a public recorded voice.",
-                  credit=clips["reading"]["audio"], fps=60, frames=count, seconds=round(count/60,3),
+            file, samples, _ = SOURCES[chapter["clip"].split("-")[-1].lower()]
+            source = array.array("h",(ROOT/file).read_bytes()[44:])
+            require(len(source)==samples, "WAV length")
+            chapter["audioCheck"] = alignment(source, audio, start)
+    result = dict(commit=SHA, source="Timestamped native views. Scripted actions and identical prerecorded inputs on both platforms.",
+                  credit=[clips[key]["audio"] for key in SOURCES], fps=60, frames=count, seconds=round(count/60,3),
                   chapters=chapters, sha256=digest(OUT), decodedReviewChecks=frames)
     print(json.dumps(result))
     OUT.with_suffix(".json").write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8")
@@ -144,6 +182,7 @@ def bundle():
     with zipfile.ZipFile(ROOT/"Prose-Checks.zip") as archive:
         require(archive.testzip() is None and set(archive.namelist()) == set(names), "Evidence archive")
     names = ["Prose-Bar.dmg","Prose-Windows-Lab.zip","Prose-Checks.zip"]
+    names.extend(spec[0] for spec in SOURCES.values())
     names.extend(p.name for p in sorted(ROOT.glob("Prose-*.mp4")))
     (ROOT/"SHA256SUMS").write_text("".join(digest(ROOT/name)+"  "+name+"\n" for name in names))
 

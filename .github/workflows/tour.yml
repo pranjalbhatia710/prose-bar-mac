@@ -25,7 +25,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
-          gh release download v0.6.0 --dir bundle -p 'Prose-*.mp4' -p '*.json' -p 'build-commit.txt' -p Windows-Checks.zip
+          gh release download v0.6.0 --dir bundle -p 'Prose-*.mp4' -p '*.json' -p 'build-commit.txt' -p Windows-Checks.zip -p '*.wav'
           if [[ "$MODE" = release ]]; then
             gh release download v0.6.0 --dir bundle -p 'Prose-Bar.dmg*' -p 'Prose-Windows-Lab.zip' -p resume.txt
           fi

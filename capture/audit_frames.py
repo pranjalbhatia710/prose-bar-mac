@@ -16,6 +16,9 @@ def inspect(folder, stem, *, negative=False, tour=None, offset=0):
     if stem == "Prose-Windows-Quick":
         box = (776,60,170,302)
         segments = {"quick-review":"quick-copy"}
+    elif stem == "Prose-Windows-Pace":
+        box = (794,55,166,654)
+        segments = {"email-style":"voice-approved"}
     elif stem == "Prose-Windows-Reading":
         box = (794,55,166,654)
         segments = {"voice-review":"voice-approved"}

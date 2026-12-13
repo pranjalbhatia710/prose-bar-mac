@@ -266,7 +266,13 @@ enum SelectionCheck {
                   "correcting one character in verbatim mode enabled rewriting")
         }
         print("PASS  Verbatim interruptions, timeouts and one-character corrections preserve every byte")
-        for (early,final) in [("I can’t commit Friday","I can commit Friday."),
+        let conditional = "I will send the revised drawings by noon on Tuesday if you approve."
+        let unconditional = "I will send the revised drawings by noon on Tuesday."
+        let disagreements = [(conditional,unconditional),
+                              ("We can ship if Jo signs today","We can ship today."),
+                              ("Start unless I call","Start if I call."),
+                              ("I will send it to Jo","I'll send it."),
+                              ("I can’t commit Friday","I can commit Friday."),
                               ("I can commit Friday","I can't commit Friday."),
                               ("I can","I cannot attend"),
                               ("I might attend","I will attend."),
@@ -277,34 +283,40 @@ enum SelectionCheck {
                               ("Pay five hundred dollars","Pay five thousand dollars."),
                               ("Pay five thousand dollars","Pay five hundred dollars."),
                               ("It costs thirty dollars","It costs fifty dollars."),
-                              ("I will not sign","I will sign.")] {
+                              ("I will not sign","I will sign.")]
+        for (early,final) in disagreements {
             for asSpoken in [true,false] {
                 startAtCursor()
+                view.undoManager?.removeAllActions()
                 model.verbatim = asSpoken
                 model.useAPIForSpeech = !asSpoken
                 model.original = early
                 model.finishedSpeech(final,issue:nil,explicitlyStopped:true)
                 check(model.proposal == final && model.stage == .review && model.canUse &&
                       model.message.contains("Check") && model.preview == nil && model.approved == nil &&
+                      view.undoManager?.canUndo == false &&
                       view.string == "RED SUN" && hides == 0 && clipboard.string(forType:.string) == "UNCHANGED",
-                      "speech disagreement escaped review")
+                      "speech disagreement escaped review: \(early) -> \(final)")
             }
         }
         model.useAPIForSpeech = false
         model.verbatim = true
-        for (early,final) in [("i can commit friday","I can commit Friday."),
+        let completions = [(unconditional,conditional),("start if you","Start if you agree."),
+                              ("i can commit friday","I can commit Friday."),
                               ("I'll come at six","I will come at 6."),
                               ("Pay five hundred dollars","Pay 500 dollars."),
                               ("I can't drive","I cannot drive."),
                               ("i might be free","I might be free Friday after six."),
-                              ("I can't","I cannot attend.")] {
+                              ("I can't","I cannot attend.")]
+        for (early,final) in completions {
             startAtCursor()
             model.original = early
             model.finishedSpeech(final,issue:nil,explicitlyStopped:true)
             check(view.string == "RED "+final+"SUN" && hides == 1 &&
                   clipboard.string(forType:.string) == "UNCHANGED","benign completion delayed or altered")
         }
-        print("PASS  24 meaning reversals held before insertion or network use, six benign completions went straight through")
+        print("PASS ",disagreements.count*2,"meaning changes held before insertion or network use,",
+              completions.count,"benign completions went straight through")
         model.verbatim = false
         startAtCursor()
         model.channel = .email
