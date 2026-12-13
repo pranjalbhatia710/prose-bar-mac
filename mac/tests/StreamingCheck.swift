@@ -33,7 +33,7 @@ import SwiftUI
               !ShortEncoder.fits(capacity+1,frames:n), !ShortEncoder.fits(0,frames:n),
               !ShortEncoder.fits(39119,frames:188), !ShortEncoder.fits(16_000*55,frames:n)
         else { print("FAIL  Unsafe short-window routing"); return false }
-        print("PASS  One sample beyond",capacity,"selects the full model")
+        print("PASS  One sample beyond",capacity,"cannot select the short model")
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         let model = BarState(pasteboard:board)

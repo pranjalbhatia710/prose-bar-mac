@@ -6,13 +6,17 @@ on:
         description: Run on macOS 15
         type: boolean
         default: false
+      paced:
+        description: Replay complete passages at recording speed
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   compare:
     if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
     runs-on: ${{ inputs.earlier && 'macos-15' || 'macos-26' }}
-    timeout-minutes: 24
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -43,10 +47,30 @@ jobs:
           deactivate
           PROSE_LONG_TEST=1 bash mac/build.sh --package-only
       - name: Compare 112 positions with 188 on complete readings
+        if: ${{ !inputs.paced }}
         id: medium
         timeout-minutes: 9
         run: |
           /usr/bin/time -l "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --long-check
+      - name: Measure the live pipeline with new routing and the previous policy
+        if: ${{ inputs.paced }}
+        timeout-minutes: 23
+        env:
+          PROSE_PRECISION: '1'
+        run: |
+          set -euo pipefail
+          order=(prior extended)
+          if [[ "$(sw_vers -productVersion)" = 15.* ]]; then order=(extended prior); fi
+          rc=0
+          for name in "${order[@]}"; do
+            echo "START BLOCK $name"
+            export PROSE_DURATION="$name" PROSE_PASSAGES="$RUNNER_TEMP/$name.json"
+            /usr/bin/time -l "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --passage-check || rc=1
+            if [[ -f "$PROSE_PASSAGES" ]]; then
+              jq -c '.[]' "$PROSE_PASSAGES"
+            fi
+          done
+          exit "$rc"
       - name: Compare completed-window reuse against full replays
         if: ${{ !cancelled() && (steps.medium.outcome == 'success' || steps.medium.outcome == 'failure') }}
         timeout-minutes: 10

@@ -694,7 +694,8 @@ enum ProseBar {
             exit(2)
         }
         #endif
-        if CommandLine.arguments.contains("--resume-check") ||
+        if CommandLine.arguments.contains("--passage-check") ||
+            CommandLine.arguments.contains("--resume-check") ||
             CommandLine.arguments.contains("--stream-check") || CommandLine.arguments.contains("--speed-check")
             || CommandLine.arguments.contains("--accent-check") {
             SpeechModel.shared.configure(precision:ProcessInfo.processInfo.environment["PROSE_PRECISION"] == "1")
@@ -703,7 +704,9 @@ enum ProseBar {
             app.finishLaunching()
             Task { @MainActor in
                 let ok: Bool
-                if CommandLine.arguments.contains("--resume-check") {
+                if CommandLine.arguments.contains("--passage-check") {
+                    ok = await PassageCheck.run()
+                } else if CommandLine.arguments.contains("--resume-check") {
                     ok = await ResumeCheck.run()
                 } else if CommandLine.arguments.contains("--accent-check") {
                     ok = await AccentCheck.run()
@@ -714,7 +717,7 @@ enum ProseBar {
                 }
                 exit(ok ? 0 : 1)
             }
-            RunLoop.main.run(until:Date().addingTimeInterval(420))
+            RunLoop.main.run(until:Date().addingTimeInterval(CommandLine.arguments.contains("--passage-check") ? 710 : 420))
             exit(2)
         }
         if CommandLine.arguments.contains("--speech-check") {

@@ -93,8 +93,9 @@ import Foundation
     private static func boundary(_ packets:[AVAudioPCMBuffer]) async throws -> Bool {
         let pair = try await SpeechModel.shared.acquire(installedOnly:true)
         defer { SpeechModel.shared.release(pair.stream,afterFailure:false) }
-        guard let full = pair.finalPass, let short = pair.compact else { return false }
-        let end = (short.frames-3)*1280
+        guard let full = pair.finalPass, let windows = pair.compact, let middle = windows.medium else { return false }
+        let end = (windows.short.frames-3)*1280
+        let nextEnd = (middle.frames-3)*1280
         var speech = [Float]()
         for packet in packets {
             guard let p = packet.floatChannelData?[0] else { return false }
@@ -103,15 +104,15 @@ import Foundation
         // Put both negatives at the end, not in a prefix that would still
         // be visible if a truncated buffer silently lost the last seconds.
         guard speech.count == 39119, end > speech.count else { return false }
-        for size in [end,end+1] {
+        for size in [end,end+1,nextEnd,nextEnd+1] {
             let pcm = [Float](repeating:0,count:size-speech.count) + speech
-            let selected = try await ShortEncoder.recognize(pcm,using:short,otherwise:full)
-            let expected = size == end ? short.frames : 188
+            let selected = try await ShortEncoder.recognize(pcm,using:windows.select(pcm.count),otherwise:full)
+            let expected = size == end ? 64 : (size <= nextEnd ? 112 : 188)
             let exact = DictationMetrics.wordErrorRate(reference:reference,transcript:selected.words) == 0
             print("BOUNDARY",size,"frames",selected.frames,"exact",exact)
             guard selected.frames == expected, exact else { return false }
-            if size == end {
-                let recovery = try await ShortEncoder.route(pcm.count,frames:short.frames,short:{
+            if size == end || size == nextEnd {
+                let recovery = try await ShortEncoder.route(pcm.count,frames:expected,short:{
                     throw ShortEncoder.Problem.schema
                 },original:{
                     try await ShortEncoder.recognize(pcm,using:nil,otherwise:full).words

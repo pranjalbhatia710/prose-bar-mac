@@ -8,16 +8,25 @@ import Foundation
 // Keep at least three complete 80 ms frames for rounding and convolution
 // context. Longer takes follow the original full-window path unchanged.
 enum ShortEncoder {
-    #if PROSE_LONG_TEST
-    static let frames = [64,112]
-    #elseif PROSE_WINDOW_TEST
+    #if PROSE_WINDOW_TEST
     static let frames = [40,64]
     #else
-    // One short encoder beside the stock one avoids loading a new model
-    // during speech. A 64-position graph keeps 4.88 seconds of real input.
-    static let frames = [64]
+    // Reserve three frames at either cutoff. Keep the 188 frame
+    // original available for long takes and for any failure.
+    static let frames = [64,112]
     #endif
     static let shippingFrames = 64
+    static let mediumFrames = 112
+
+    // An experiment can run the exact old routing on the same VM. The
+    // installed app ignores these switches, even for hosted fixtures.
+    static var extended:Bool {
+        #if PROSE_LONG_TEST
+        return ProcessInfo.processInfo.environment["PROSE_DURATION"] != "prior"
+        #else
+        return true
+        #endif
+    }
     static let weightDigest = "e2020f323703477a5b21d7c2d282c403e371afb5962e79877e3033e73ba6f421"
     enum Problem:Error { case weights, schema, resources }
     static func fits(_ samples:Int, frames:Int) -> Bool {
@@ -50,7 +59,7 @@ enum ShortEncoder {
         return root.deletingLastPathComponent().appendingPathComponent("ProseWindows-v1-\(device)-\(inode)")
     }
 
-    static func prepare(_ models:AsrModels, at root:URL, allowBuild:Bool = true) async throws -> [Window] {
+    static func prepare(_ models:AsrModels, at root:URL, allowBuild:Bool = true, frames:[Int] = ShortEncoder.frames) async throws -> [Window] {
         guard let assets = Bundle.main.resourceURL?.appendingPathComponent("ShortWindows") else {
             throw Problem.resources
         }
@@ -112,13 +121,29 @@ enum ShortEncoder {
         }
     }
 
-    static func available(_ models:AsrModels, at root:URL, allowBuild:Bool) async throws -> Window? {
+    struct Windows {
+        let short:Window
+        let medium:Window?
+        func select(_ count:Int) -> Window? {
+            if fits(count,frames:short.frames) { return short }
+            guard let medium, fits(count,frames:medium.frames) else { return nil }
+            return medium
+        }
+    }
+
+    static func available(_ models:AsrModels, at root:URL, allowBuild:Bool) async throws -> Windows? {
         #if PROSE_TIMING_BUILD
         return nil
         #else
         do {
-            let windows = try await prepare(models,at:root,allowBuild:allowBuild)
-            return windows.first { $0.frames == shippingFrames }
+            guard let short = try await prepare(models,at:root,allowBuild:allowBuild,
+                                                frames:[shippingFrames]).first else { return nil }
+            let medium:Window?
+            if extended && frames.contains(mediumFrames) {
+                medium = try? await prepare(models,at:root,allowBuild:allowBuild,frames:[mediumFrames]).first
+                try Task.checkCancellation()
+            } else { medium = nil }
+            return Windows(short:short,medium:medium)
         } catch {
             try Task.checkCancellation()
             // A model revision, an unsupported compiler or a read-only
@@ -128,19 +153,20 @@ enum ShortEncoder {
         #endif
     }
 
-    static func recognize(_ samples:[Float], using compact:Window?, otherwise full:AsrManager)
+    static func recognize(_ samples:[Float], using compact:Window?, otherwise full:AsrManager,
+                          reuse:BatchWindowReuseContext? = nil)
         async throws -> (words:String,frames:Int) {
-        func decode(_ manager:AsrManager) async throws -> String {
+        func decode(_ manager:AsrManager,context:BatchWindowReuseContext? = nil) async throws -> String {
             try Task.checkCancellation()
             var state = try TdtDecoderState(decoderLayers:await manager.decoderLayerCount)
-            let words = try await manager.transcribe(samples,decoderState:&state).text
+            let words = try await manager.transcribe(samples,decoderState:&state,reuse:context).text
             try Task.checkCancellation()
             return words.trimmingCharacters(in:.whitespacesAndNewlines)
         }
         return try await route(samples.count,frames:compact?.frames,short:{
             guard let compact else { throw Problem.resources }
             return try await decode(compact.recognizer)
-        },original:{ try await decode(full) })
+        },original:{ try await decode(full,context:reuse) })
     }
 
     static func route(_ count:Int,frames:Int?,short:() async throws -> String,original:() async throws -> String)

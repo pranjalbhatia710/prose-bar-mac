@@ -55,12 +55,12 @@ cp Boundary.m "$pkg/Sources/ClientBoundary/"
 cp Boundary.h "$pkg/Sources/ClientBoundary/include/"
 cp KeyboardChoice.swift Insertion.swift Pad.swift PadSweep.swift ProseSettings.swift Setup.swift Account.swift Voice.swift \
     ProseBar.swift Mascot.swift DictationBar.swift InlineInk.swift InkDelta.swift \
-    Writing.swift ShortEncoder.swift ModernSpeech.swift StreamingSpeech.swift Vocabulary.swift LiveCheck.swift \
+    Writing.swift ShortEncoder.swift CompletedWindows.swift ModernSpeech.swift StreamingSpeech.swift Vocabulary.swift LiveCheck.swift \
     DictationMetrics.swift SpeechAgreement.swift SpeechInput.swift Target.swift ProseConnector.swift \
     tests/SelectionCheck.swift tests/InputClientCheck.swift tests/DirectAdversary.swift \
     tests/APIPathCheck.swift tests/VoiceCheck.swift tests/StreamingCheck.swift \
     tests/SpeedCheck.swift tests/AccentCheck.swift tests/PadCheck.swift tests/FilmCheck.swift \
-    tests/ResumeCheck.swift "$pkg/Sources/ProseBar/"
+    tests/ResumeCheck.swift tests/PassageCheck.swift "$pkg/Sources/ProseBar/"
 # Compile C separately as a module so the Swift package works without an Xcode project.
 args=(--package-path "$pkg" --configuration release --jobs 2 --product ProseBar)
 if [[ "${PROSE_LONG_TEST:-}" = 1 ]]; then
@@ -82,7 +82,7 @@ if [[ -n "${PROSE_WINDOWS_DIR:-}" ]]; then
     graphs="$app/Contents/Resources/ShortWindows"
     mkdir "$graphs"
     cp "$PROSE_WINDOWS_DIR/Manifest.json" "$PROSE_WINDOWS_DIR/Encoder64.mlmodel" "$graphs/"
-    if [[ "${PROSE_LONG_TEST:-}" = 1 ]]; then
+    if [[ "${PROSE_WINDOW_TEST:-}" != 1 ]]; then
         cp "$PROSE_WINDOWS_DIR/Encoder112.mlmodel" "$graphs/"
     fi
     if [[ "${PROSE_WINDOW_TEST:-}" = 1 ]]; then

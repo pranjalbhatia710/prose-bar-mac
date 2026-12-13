@@ -44,10 +44,11 @@ jobs:
           source "$RUNNER_TEMP/convert/bin/activate"
           python -m pip install -q --only-binary=:all: coremltools==9.0
           export PROSE_WINDOWS_DIR="$RUNNER_TEMP/graphs"
-          python benchmarks/short_encoder.py "$PROSE_WINDOWS_DIR" 64
+          python benchmarks/short_encoder.py "$PROSE_WINDOWS_DIR" 64 112
           deactivate
           bash mac/build.sh
           test -s "mac/build/Prose Bar.app/Contents/Resources/ShortWindows/Encoder64.mlmodel"
+          test -s "mac/build/Prose Bar.app/Contents/Resources/ShortWindows/Encoder112.mlmodel"
       - name: Build, mount and check installer and update recovery
         id: packaging
         run: |

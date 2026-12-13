@@ -17,7 +17,8 @@ import CoreML
     struct Engines {
         let stream: StreamingEouAsrManager
         let finalPass: AsrManager?
-        var compact: ShortEncoder.Window?
+        var prefixPass: AsrManager?
+        var compact: ShortEncoder.Windows?
         var pendingUpgrade: AsrModels?
     }
     private var engines: Engines?
@@ -41,14 +42,15 @@ import CoreML
 
     // Setup is the only path allowed to fetch weights. Starting Prose or
     // taking a second dictation after Escape only opens installed files.
-    private nonisolated static func openFinal(_ directory:URL) async throws -> (AsrManager,ShortEncoder.Window?,AsrModels?) {
+    private nonisolated static func openFinal(_ directory:URL) async throws -> (AsrManager,AsrManager?,ShortEncoder.Windows?,AsrModels?) {
         let location = directory.appendingPathComponent(Repo.parakeetV3.folderName,isDirectory:true)
         guard AsrModels.modelsExist(at:location,version:.v3) else { throw Failure.unavailable }
         try Task.checkCancellation()
         let models = try AsrModels.loadLocal(from:location,version:.v3)
         try Task.checkCancellation()
         let window = try await ShortEncoder.available(models,at:location,allowBuild:false)
-        return (AsrManager(models:models),window,window == nil ? models : nil)
+        let pending = window == nil || (ShortEncoder.extended && window?.medium == nil)
+        return (AsrManager(models:models),CompletedWindows.worker(models),window,pending ? models : nil)
     }
 
     private nonisolated static func openPreview(_ directory:URL) async throws -> StreamingEouAsrManager {
@@ -99,8 +101,8 @@ import CoreML
                 if installedOnly {
                     guard wantsFinalPass else { throw Failure.unavailable }
                     async let live = Self.openPreview(directory)
-                    let (final,window,pending) = try await Self.openFinal(directory)
-                    return try await Engines(stream:live,finalPass:final,compact:window,pendingUpgrade:pending)
+                    let (final,prefix,window,pending) = try await Self.openFinal(directory)
+                    return try await Engines(stream:live,finalPass:final,prefixPass:prefix,compact:window,pendingUpgrade:pending)
                 }
                 #if PROSE_TIMING_BUILD
                 let size: StreamingChunkSize = TimingVariant.small ? .ms160 : .ms320
@@ -118,7 +120,8 @@ import CoreML
                 await engine.reset()
                 try Task.checkCancellation()
                 var finalPass: AsrManager?
-                var compact: ShortEncoder.Window?
+                var prefixPass: AsrManager?
+                var compact: ShortEncoder.Windows?
                 if wantsFinalPass {
                     #if PROSE_TIMING_BUILD
                     let test = ProcessInfo.processInfo.environment["PROSE_COMPARE_FINAL"] ?? "standard"
@@ -159,6 +162,7 @@ import CoreML
                     }
                     #else
                     if !compareV2 {
+                        prefixPass = CompletedWindows.worker(models)
                         compact = try await ShortEncoder.available(models,at:location,allowBuild:true)
                     }
                     if preheat, let manager = finalPass {
@@ -166,7 +170,7 @@ import CoreML
                         // graphs at setup added work and coincided with
                         // late previews on both small hosted machines.
                         if let short = compact {
-                            do { try await Self.warm(short.recognizer) }
+                            do { try await Self.warm(short.short.recognizer) }
                             catch {
                                 try Task.checkCancellation()
                                 compact = nil
@@ -183,7 +187,7 @@ import CoreML
                     }
                     #endif
                 }
-                return Engines(stream:engine, finalPass:finalPass, compact:compact)
+                return Engines(stream:engine, finalPass:finalPass, prefixPass:prefixPass, compact:compact)
             }
             loading = job
         }
@@ -216,10 +220,10 @@ import CoreML
             let location = folder.appendingPathComponent(Repo.parakeetV3.folderName,isDirectory:true)
             let window = try? await ShortEncoder.available(models,at:location,allowBuild:true)
             guard token == revision else { return }
-            engines?.compact = window
+            if let window { engines?.compact = window }
         }
         guard token == revision, !Task.isCancelled, !leased, waitingTakes == 0,
-              warming == nil, let manager = engines?.compact?.recognizer ?? engines?.finalPass else { return }
+              warming == nil, let manager = engines?.compact?.short.recognizer ?? engines?.finalPass else { return }
         let prediction = Task { @MainActor in
             do {
                 try await beforeWarm?()
@@ -291,9 +295,11 @@ import CoreML
     // Per-take stage boundaries used by the hosted speech checks. No
     // samples, transcript or app identifier are stored in these counters.
     private var stopRequested:TimeInterval?
+    private let completedWindows = CompletedWindows()
     struct FinalTrace: Encodable {
         let samples,encoderFrames:Int
         let drainMs,setupMs,decodeMs:Double
+        let reusedWindows,uncachedWindows:Int
     }
     private(set) var trace:FinalTrace?
     private(set) var lastPhase = "input"
@@ -474,6 +480,9 @@ import CoreML
                         // Drain every queued sample into it, without making that
                         // result wait behind preview frames nobody will see.
                         if stopping { continue }
+                        if let worker = pair.prefixPass {
+                            completedWindows.offer(take,worker:worker,stream:engine)
+                        }
                         #if !PROSE_TIMING_BUILD
                         guard let batch = try preview.drain(take) else { continue }
                         livePacket = batch
@@ -512,14 +521,21 @@ import CoreML
                     #endif
                     await engine.reset()
                     try await SpeechModel.shared.waitForFinalDecoder(engine)
+                    let cache = try await completedWindows.finish()
+                    let initial = fixture == nil ? nil : await cache?.statistics()
                     let beforeDecode = ProcessInfo.processInfo.systemUptime
                     if fixture != nil { lastPhase = "decode" }
-                    let result = try await ShortEncoder.recognize(take,using:pair.compact,otherwise:finalPass)
+                    let result = try await ShortEncoder.recognize(take,using:pair.compact?.select(take.count),
+                                                                  otherwise:finalPass,reuse:cache)
                     if let stopRequested, fixture != nil {
+                        let elapsed = ProcessInfo.processInfo.systemUptime-beforeDecode
+                        let current = await cache?.statistics()
                         lastPhase = "decoded"
                         trace = FinalTrace(samples:take.count,encoderFrames:result.frames,
                             drainMs:1000*(drained-stopRequested),setupMs:1000*(beforeDecode-drained),
-                            decodeMs:1000*(ProcessInfo.processInfo.systemUptime-beforeDecode))
+                            decodeMs:1000*elapsed,
+                            reusedWindows:(current?.hits ?? 0)-(initial?.hits ?? 0),
+                            uncachedWindows:(current?.misses ?? 0)-(initial?.misses ?? 0))
                     }
                     #if PROSE_TIMING_BUILD
                     if TimingVariant.trace {
@@ -594,6 +610,7 @@ import CoreML
     private func complete(_ text:String,_ issue:String?,reusable:Bool = false) {
         guard !closed else { return }
         closed = true
+        completedWindows.cancel()
         if let latencyActivity {
             ProcessInfo.processInfo.endActivity(latencyActivity)
             self.latencyActivity = nil

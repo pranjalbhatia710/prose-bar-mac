@@ -68,6 +68,8 @@ def prepare(dest):
         raise ValueError("Too few mid-length uncut readings")
     for i, key in enumerate(middle):
         save(f"mid{i}", [key])
+        # These are published book readings, for selecting a legible film excerpt.
+        print("SOURCE", i, key, words[key], flush=True)
     # A one-sample difference is the entire routing change at each cutoff.
     for n in (78080, 78081, 139520, 139521):
         eligible = [k for k in audio if len(audio[k])//2 <= n-1]
