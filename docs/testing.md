@@ -1,5 +1,7 @@
 # What the checks cover
 
+See the [Mac 0.6.1 results](mac-0.6.1.md) for the two clean installations, the slower conversation run, the reversed-order comparison and the two recordings that returned no text in either decoder.
+
 Prose Bar has three different boundaries where mistakes matter. A transcript can be wrong, the editor can change its meaning, or a correct edit can go to the wrong field. A pass in one group says nothing about the others.
 
 ## Speech

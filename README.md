@@ -2,9 +2,9 @@
 
 Dictate a draft, check the words and decide where they go. Prose uses local speech recognition. You can start with a keyboard and a blank document. No account, developer tools or API key required.
 
-[Get the Mac installer](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/Prose-Bar.dmg) · [Get the Windows ZIP](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/Prose-Windows-Lab.zip) · [Watch the app tour](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/Prose-tour.mp4)
+[Get the Mac installer](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.1/Prose-Bar.dmg) · [Get the Windows ZIP](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/Prose-Windows-Lab.zip) · [Watch the Mac demo](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.1/Prose-tour.mp4)
 
-**Version 0.6.0 is a preview.** The Mac apps are ad hoc signed and unnotarized. The Windows executables are unsigned. The operating system may block launch. Check the source and [release checksums](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/SHA256SUMS) before trusting a download. Keep platform protections enabled. See [Apple’s guidance](https://support.apple.com/en-us/102445) if you see a warning.
+**Mac 0.6.1 and Windows 0.6.0 are previews.** The Mac apps are ad hoc signed and unnotarized. The Windows executables are unsigned. The operating system may block launch. Check the source and checksums for [Mac](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.1/SHA256SUMS) or [Windows](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/SHA256SUMS) before trusting a download. Keep platform protections enabled. See [Apple’s guidance](https://support.apple.com/en-us/102445) if you see a warning.
 
 | | Mac | Windows |
 | --- | --- | --- |
@@ -19,8 +19,10 @@ Dictate a draft, check the words and decide where they go. Prose uses local spee
 
 ## Start on Mac
 
+If you already have Prose Bar, switch to another keyboard, quit Prose Bar and choose **Update** in the new installer. Your settings and speech models stay in place.
+
 1. Open **Prose-Bar.dmg**, then **Install Prose**. Click **Install**. This adds Prose Bar to your own `~/Library/Input Methods` folder and opens setup. You can also add a shortcut to your Applications folder.
-2. Choose **Parakeet** for English. The first download includes a streaming model and a final recognizer. Give it time to finish. Apple Speech is an optional on-device alternative for US English.
+2. Choose **Parakeet** for English. The first download includes a streaming model and a final recognizer. Wait for the download to finish. The first launch prepares a faster path for speech up to 4.88 seconds. Apple Speech is an optional on-device alternative for US English.
 3. Choose **Try microphone**. When the input is ready, the 15-second practice period starts. Say “I might be free Friday after six.” Press **Stop**. Read it back, including “might.” The practice text stays in setup. You can skip the sample.
 4. Choose **Type what I say** to keep the final transcript, or **Review local edits** to see suggestions before applying them. Unchanged words can go straight through. Choose **Try Prose Pad** for a private scratchpad.
 5. In Prose Pad, choose **Try an example**. Pick **Messages**, then **Review edit**. Look for “by noon on Tuesday.” Choose **Apply edit** and **Undo**. Switch to **Email** and repeat. The strokes move under one complete suggestion while your draft stays untouched.
@@ -56,8 +58,8 @@ On Mac, first switch away from the Prose keyboard and quit Prose Bar. Reopen **I
 
 ## Evidence and source
 
-[Verification and limitations](docs/testing.md) · [Speech comparisons](benchmarks/README.md) · [Held-out protocol](benchmarks/holdout.md) · [Test reports](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/Prose-Checks.zip)
+[Mac 0.6.1 results](docs/mac-0.6.1.md) · [Verification and limitations](docs/testing.md) · [Speech comparisons](benchmarks/README.md) · [Held-out protocol](benchmarks/holdout.md) · [Mac reports](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.1/Prose-Checks.zip) · [Windows reports](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/Prose-Checks.zip)
 
-The films use timestamped captures of real app views with scripted actions. Hear the same 235 wpm example in [Prose Pad](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/Prose-pace.mp4) and [Windows Email](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/Prose-Windows-Pace.mp4). Its voice is [synthesized locally](benchmarks/fast_voice.py). The human reading is LibriSpeech 1272-135031-0018, Panayotov et al., [CC BY 4.0](https://www.openslr.org/12/), converted from WAV to AAC. The [EdAcc](https://doi.org/10.7488/ds/7914) comparison uses separate conversational recordings. No desktop, private recordings or messages appear.
+The films use timestamped captures of real app views with scripted actions. Hear the same 235 wpm example in [Prose Pad](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.1/Prose-pace.mp4) and [Windows Email](https://github.com/pranjalbhatia710/prose-bar-mac/releases/download/v0.6.0/Prose-Windows-Pace.mp4). Its voice is [synthesized locally](benchmarks/fast_voice.py). The human reading is LibriSpeech 1272-135031-0018, Panayotov et al., [CC BY 4.0](https://www.openslr.org/12/), converted from WAV to AAC. The [EdAcc](https://doi.org/10.7488/ds/7914) comparison uses separate conversational recordings. No desktop, private recordings or messages appear.
 
-To build from source, see [the Mac build](mac/build.sh), [the installer](packaging/dmg.sh) and [Windows build instructions](windows/README.md#reproduce-the-native-checks). The Mac build needs Swift 6.2, the macOS 26 SDK and Python 3. The release downloads already contain the applications.
+To build from source, see [the Mac build](mac/build.sh), [the installer](packaging/dmg.sh) and [Windows build instructions](windows/README.md#reproduce-the-native-checks). The Mac build needs Swift 6.2, the macOS 26 SDK and Python 3. The [Mac release workflow](.github/workflows/mac.yml) also builds the shorter Core ML graph. A source build without that resource uses the full model for every take. The release downloads already contain the applications.
