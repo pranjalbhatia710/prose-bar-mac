@@ -35,7 +35,7 @@ $sources = @("$PSScriptRoot\ProseWindows.cs", "$PSScriptRoot\WindowChecks.cs",
              "$PSScriptRoot\Demo.cs", "$PSScriptRoot\SpeechProbe.cs", "$PSScriptRoot\AccentBench.cs",
              "$PSScriptRoot\LocalModel.cs", "$PSScriptRoot\WaveCapture.cs", "$PSScriptRoot\SpeechOptions.cs",
              "$PSScriptRoot\Parakeet.cs", "$PSScriptRoot\SpokenDemo.cs", "$PSScriptRoot\Motion.cs",
-             "$PSScriptRoot\QuickReview.cs", "$PSScriptRoot\QuickChecks.cs")
+             "$PSScriptRoot\QuickReview.cs", "$PSScriptRoot\QuickChecks.cs", "$PSScriptRoot\Style.cs")
 if ($InstallParakeet) {
     if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
         throw 'Packaging requires the disposable hosted Windows runner.'
@@ -64,6 +64,9 @@ if ($Test) {
     Write-Host "Native windows: $($result.windows), captures: $($result.images.Count), speech: $($result.speech)"
     if ($process.ExitCode -ne 0 -or !$result.passed -or $result.windows -ne 3 -or $result.images.Count -ne 8) {
         throw "Native window checks failed. $($result.failure)"
+    }
+    if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows' -and !$result.styleChecked) {
+        throw 'The native F6 preview and restore checks did not finish.'
     }
     $probe = Get-Content -LiteralPath "$outDir\evidence\speech.json" -Raw -Encoding UTF8 | ConvertFrom-Json
     Write-Host "Synthetic speech: $($probe.status). $($probe.detail)"

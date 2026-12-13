@@ -16,18 +16,35 @@ namespace ProseWindows
 {
     internal sealed partial class Writer
     {
-        internal void LabelSpokenFixture()
+        internal void LabelSpokenFixture(bool reading)
         {
             if (!Program.IsFixture || !workspace.Demonstrating)
                 throw new InvalidOperationException("Expected a scripted speech fixture.");
             speechLabel.SetBounds(31, 65, 350, 19);
-            speechLabel.Text = "Synthesized voice  /  local Parakeet";
-            Say("A synthesized voice will replace only the highlighted words after approval.", false);
+            speechLabel.Text = reading ? "LibriSpeech  /  local Parakeet" : "Synthesized voice  /  local Parakeet";
+            Say("Only the highlighted words will change after approval.", false);
         }
     }
 
     internal sealed partial class Demo
     {
+        private const string Reference = "Oh no, I'm quite sure he didn't.";
+
+        // This CI-only path accepts just one identified CC BY recording.
+        private byte[] ReadingPcm()
+        {
+            string path = Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP"),
+                "LibriSpeech-1272-135031-0018.wav");
+            Assert(new FileInfo(path).Length == 78282, "Unexpected public speech length.");
+            byte[] wav = File.ReadAllBytes(path);
+            using (var hash = System.Security.Cryptography.SHA256.Create())
+                Assert(BitConverter.ToString(hash.ComputeHash(wav)).Replace("-", "").ToLowerInvariant() ==
+                    "43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d", "Wrong public reading.");
+            byte[] pcm = new byte[wav.Length - 44];
+            Buffer.BlockCopy(wav,44,pcm,0,pcm.Length);
+            return pcm;
+        }
+
         private byte[] Synthesize()
         {
 #if LOCAL_SPEECH
@@ -75,6 +92,12 @@ namespace ProseWindows
             Assert(Program.IsFixture && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted" &&
                 Environment.GetEnvironmentVariable("RUNNER_OS") == "Windows" && Parakeet.IsInstalled,
                 "Stage the verified Parakeet package and weights on the disposable Windows runner first.");
+            if (reading)
+            {
+                recording.label = "LibriSpeech  /  local Parakeet";
+                recording.source = "Native Windows app captures and a public spoken clip through the packaged decoder. Scripted review and Undo. No microphone or external editor.";
+                recording.sample = Reference;
+            }
             workspace.SetFixtureChoice(SpeechChoice.Parakeet);
             Stopwatch loading = Stopwatch.StartNew();
             using (CancellationTokenSource setup = new CancellationTokenSource(40000))
@@ -88,28 +111,30 @@ namespace ProseWindows
                 ready.GetAwaiter().GetResult();
             }
             recording.prepareMs = loading.ElapsedMilliseconds;
-            byte[] pcm = Synthesize();
+            byte[] pcm = reading ? ReadingPcm() : Synthesize();
             byte[] buffered = new byte[pcm.Length];
             byte[] sourceWave = null;
             byte[] wave = null;
             try
             {
                 recording.voiceMs = (pcm.Length + 31) / 32;
-                window.Heading.Text = "Friday plans with Jo";
-                window.Body.Text = Placeholder;
-                WindowChecks.Focus(window, window.Body, 0, Placeholder.Length);
-                window.LabelSpokenFixture();
+                string selection = reading ? "A line from the reading." : Placeholder;
+                window.Heading.Text = reading ? "Book club" : "Friday plans with Jo";
+                window.Body.Text = selection;
+                WindowChecks.Focus(window, window.Body, 0, selection.Length);
+                window.LabelSpokenFixture(reading);
                 yield return new Beat(window, "voice-target", 1050);
 
                 window.TestCommand(Keys.F2);
                 Assert(window.HasTarget && window.InScope(window.Review) && window.Review.TextLength == 0,
                     "The spoken take needs an empty Review field and a bound selection.");
                 string targetLabel = window.Spot.Text;
-                window.Status.Text = "Synthesized input     “" + Phrase + "”";
+                window.Status.Text = reading ? "Listening to a public English audiobook clip." : "Synthesized input     “" + Phrase + "”";
                 // Pace the source bytes at their recorded rate. No playback device is opened.
                 int filled = 0;
                 sourceWave = WaveCapture.Pack(pcm, pcm.Length);
                 window.DemoMark(sourceWave, false);
+                recording.voiceStartMs = clock.ElapsedMilliseconds;
                 Stopwatch speaking = Stopwatch.StartNew();
                 do
                 {
@@ -118,14 +143,14 @@ namespace ProseWindows
                     Buffer.BlockCopy(pcm, filled, buffered, filled, available - filled);
                     filled = available;
                     if (filled == pcm.Length) break;
-                    window.Spot.Text = "Voice rate +2     /     " + (now / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s";
+                    window.Spot.Text = (reading ? "LibriSpeech   /   " : "Voice rate +2     /     ") + (now / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s";
                     yield return new Beat(window, "voice-speaking", Math.Max(1, Math.Min(17, recording.voiceMs - now)));
                 } while (filled < pcm.Length);
 
                 window.DemoMark(null, true);
                 wave = WaveCapture.Pack(buffered, filled);
                 window.Spot.Text = targetLabel;
-                window.Status.Text = "Transcribing the synthesized take with Parakeet on this PC.";
+                window.Status.Text = "Transcribing with Parakeet on this PC.";
                 recording.deadlineMs = 20000;
                 Stopwatch decoding = Stopwatch.StartNew();
                 using (CancellationTokenSource deadline = new CancellationTokenSource(recording.deadlineMs))
@@ -147,21 +172,25 @@ namespace ProseWindows
                 }
                 recording.decodeMs = decoding.ElapsedMilliseconds;
                 window.DemoMark(null, false);
-                recording.syntheticTranscript = window.Review.Text;
+                string transcript = window.Review.Text;
+                var reference = new ProbeTake { reference = recording.sample, transcript = transcript };
+                SpeechProbe.Score(reference);
+                if (reading) recording.readingTranscript = transcript;
+                else recording.syntheticTranscript = transcript;
                 Assert(recording.decodeMs < recording.deadlineMs && window.HasTarget &&
-                    window.Body.Text == Placeholder && MatchesSpokenPhrase(recording.syntheticTranscript),
+                    window.Body.Text == selection && (reading ? reference.normalizedExact : MatchesSpokenPhrase(transcript)),
                     "The returned speech text or its deadline failed verification. No insertion was attempted.");
                 yield return new Beat(window, "voice-review", 1950);
                 // Confirm only after rereading the actual transcript and the target.
-                Assert(window.InScope(window.Review) && window.Review.Text == recording.syntheticTranscript &&
-                    window.Body.Text == Placeholder, "The review changed before approval.");
+                Assert(window.InScope(window.Review) && window.Review.Text == transcript &&
+                    window.Body.Text == selection, "The review changed before approval.");
                 window.TestCommand(Confirm);
-                recording.approved = window.Applied && window.Body.Text == recording.syntheticTranscript &&
+                recording.approved = window.Applied && window.Body.Text == transcript &&
                     window.Review.TextLength == 0 && window.Body.CanUndo;
                 Assert(recording.approved, "The spoken replacement did not verify.");
                 yield return new Beat(window, "voice-approved", 1580);
                 window.TestCommand(Keys.Control | Keys.Z);
-                recording.undoVerified = window.Body.Text == Placeholder && window.Review.Text == recording.syntheticTranscript;
+                recording.undoVerified = window.Body.Text == selection && window.Review.Text == transcript;
                 Assert(recording.undoVerified, "Undo did not restore the original and the reviewed transcript.");
                 yield return new Beat(window, "voice-undo", 1600);
             }

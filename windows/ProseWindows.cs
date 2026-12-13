@@ -311,8 +311,9 @@ namespace ProseWindows
             BottomRight(Command("Copy " + (kind == 2 ? "note" : "body") + "   Ctrl+Shift+C",
                 496, 325, 230, delegate { CopyText(Body.Text); }, false));
 
-            BottomLeft(AddLabel("Review", 29, 379, 135, 24, 16, Ink, true));
-            Spot = BottomRight(AddLabel("Type, paste or dictate", 167, 379, 558, 24,
+            BottomLeft(AddLabel("Review", 29, 379, 78, 24, 16, Ink, true));
+            int spotLeft = kind == 2 ? 167 : 437;
+            Spot = BottomRight(AddLabel("Type, paste or dictate", spotLeft, 379, 725 - spotLeft, 24,
                 14, Muted, false, true));
             Box(Review, 31, 410, 694, 77, "Draft for review", true, 2);
             Review.Parent.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
@@ -330,7 +331,8 @@ namespace ProseWindows
             Status.Anchor |= AnchorStyles.Right;
             Status.AccessibleName = "Insertion status";
             Status.AutoEllipsis = true;
-            Review.TextChanged += delegate { RefreshInsert(); };
+            SetUpStyle();
+            Review.TextChanged += delegate { DraftChanged(); };
             Watch(Heading);
             Watch(Body);
             Shown += delegate { Body.Focus(); };
@@ -484,6 +486,7 @@ namespace ProseWindows
         private void RefreshInsert()
         {
             ink.RefreshState();
+            RefreshStyle();
             insert.Enabled = (compact ? origin != null : HasTarget) && !Busy && !String.IsNullOrWhiteSpace(Review.Text);
         }
 
@@ -543,6 +546,7 @@ namespace ProseWindows
                 return;
             }
             string draft = Review.Text;
+            StyleDraft approvedPreview = preview;
             if (String.IsNullOrWhiteSpace(draft))
             {
                 Say("Type, paste or dictate a draft first.", true);
@@ -561,9 +565,10 @@ namespace ProseWindows
                 return;
             }
             // Focus can synchronously trigger application events. Check again after it returns.
-            if (!target.Field.Focus() || bound != target || !InScope(target.Field) || !target.Matches())
+            if (!target.Field.Focus() || bound != target || !InScope(target.Field) || !target.Matches() ||
+                Review.Text != draft || preview != approvedPreview)
             {
-                InvalidateTarget("The insertion point moved. Set it again or copy the draft.");
+                InvalidateTarget("The target or draft changed. Review it and set the target again.");
                 return;
             }
             bound = null;
@@ -579,7 +584,7 @@ namespace ProseWindows
                 return;
             }
             previous = target.Before;
-            insertedDraft = draft;
+            insertedDraft = approvedPreview == null ? draft : approvedPreview.Before;
             undo = new Destination(target.Field);
             Applied = true;
             Review.Clear();
@@ -634,6 +639,7 @@ namespace ProseWindows
             else if (keys == (Keys.Control | Keys.D3)) workspace.Open(2);
             else if (keys == Keys.F2) Pin();
             else if (keys == Keys.F4) OpenSpeechOptions();
+            else if (keys == Keys.F6) ToggleStyle();
             else if (keys == Keys.F8) { if (!workspace.Demonstrating) ToggleSpeech(); }
             else if (keys == Keys.Escape) Release();
             else if (keys == (Keys.Control | Keys.Enter)) Insert();

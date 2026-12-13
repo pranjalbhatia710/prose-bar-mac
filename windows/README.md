@@ -10,6 +10,19 @@ A native scratchpad with three separate windows for a message, an email and a no
 4. Press **F2** again, type a draft and switch to **Email**. Return to **Message**. The draft is still there, but the target has been released. Choose a new spot and press **F2** or use **Copy draft**.
 5. Use **Copy body** to take a finished reply elsewhere. Copy a subject or title separately. Closing a window discards its contents.
 
+## Try one small style change
+
+In **Message** or **Email**, select a destination and press **F2**. Type `i will send the revised drawings by noon on Tuesday` into **Review**. Your draft stays exactly as typed until you choose **Style** or press **F6**.
+
+| Window | Preview after F6 |
+| --- | --- |
+| Message | `i'll send the revised drawings by noon on Tuesday` |
+| Email | `I will send the revised drawings by noon on Tuesday.` |
+
+This local rule only considers one line beginning with “I will ” or “i will ”. Message contracts the opening while keeping its case. It leaves a direct “will not” alone. Email capitalizes the first pronoun and adds a period after a plain final word when appropriate. Existing punctuation, names, times and the rest of the wording stay intact. Notes and Quick Review have no style control.
+
+Press **F6** again to restore your draft and its selection. Editing a preview closes it and makes the new wording your draft. **Ctrl+Enter** still requires a valid insertion target. After insertion, **Ctrl+Z** at that same caret restores the prior destination and returns the original draft to an empty Review. If you edited the preview, Undo returns the edited wording.
+
 ## Write from another app
 
 Open **Speech** with **F4** and choose **Enable this session** beside **Quick Review**. Windows reserves **Ctrl+Alt+Space** until you turn it off or close the last Prose editor. If another app has the shortcut, setup explains the conflict. Leave at least one Prose editor open.
@@ -29,6 +42,7 @@ Quick Review has its own draft. It never reads another window’s title, text, k
 | Tab, Shift+Tab | Move between the fields |
 | F2 | Bind the current caret or selection and move to Review |
 | F4 | Choose speech and enable or disable the Quick Review shortcut |
+| F6 | Preview or restore a narrow change in Message or Email Review |
 | F8 | Dictate one phrase or finish listening, when local speech is available |
 | Ctrl+Enter | Insert the draft into the checked target once |
 | Ctrl+Z | Use the focused field’s native Undo |
@@ -86,6 +100,8 @@ The script invokes the installed .NET Framework compiler. The executable’s `--
 Read `windows/out/evidence/results.json` for the outcome and the available speech runtime. The PNGs are [captures of the visible client controls](https://learn.microsoft.com/en-us/dotnet/api/system.windows.forms.control.drawtobitmap?view=netframework-4.8.1) rendered by Windows Forms. They exclude the desktop and other apps. On a noninteractive Windows station with no foreground window the checks still require the active native window and the focused child on the same UI thread. The report records whether the station was interactive and whether the first window had foreground status.
 
 The checks dispatch commands directly. To check physical keys and the mouse, repeat the first try in person, speak an invented phrase with F8, cancel a second take with Esc and paste a deliberately copied phrase into a blank local document. Third-party insertion and microphone permissions are outside the automated checks.
+
+On a GitHub-hosted Windows runner, `-Test` also checks character-by-character input, both F6 previews and exact restoration, insertion and Undo, manual changes, a moved selection and an edit during the final focus change. The `styleChecked` field in `results.json` indicates whether this hosted-only suite finished.
 
 ## Check Quick Review on a hosted runner
 

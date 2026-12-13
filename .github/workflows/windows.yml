@@ -12,6 +12,16 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Verify the public reading for the recording
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -eu
+          file=LibriSpeech-1272-135031-0018.wav
+          gh release download v0.6.0 -p "$file" --dir "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          echo "43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d  $file" | sha256sum -c -
       - name: Compile Windows Forms and exercise native editor windows
         shell: pwsh
         run: |
@@ -21,6 +31,16 @@ jobs:
           $heldout = Join-Path $env:RUNNER_TEMP 'edacc-holdout'
           try {
             ./windows/build.ps1 -Test -QuickCheck -Demo -Accent -InstallWhisper -InstallParakeet -Spoken
+            $env:PROSE_PUBLIC_READING = '1'
+            $take = Start-Process -FilePath .\windows\out\ProseWindows.exe -ArgumentList '--spoken' -PassThru
+            if (!$take.WaitForExit(80000)) { $take.Kill(); throw 'Public reading timed out.' }
+            Remove-Item Env:PROSE_PUBLIC_READING
+            Copy-Item windows/out/reading/frames.json windows/out/evidence/reading.json
+            $voice = Get-Content windows/out/evidence/reading.json -Raw | ConvertFrom-Json
+            if ($take.ExitCode -or !$voice.passed -or !$voice.approved -or !$voice.undoVerified) {
+              throw "Reading failed. $($voice.failure) Transcript '$($voice.readingTranscript)'"
+            }
+            Write-Host "Public reading: $($voice.readingTranscript) $($voice.decodeMs) ms. Undo restored the original."
             python benchmarks/win-local/edges.py
             if ($LASTEXITCODE -ne 0) { throw 'Endpoint controls failed.' }
             python benchmarks/holdout.py $heldout
@@ -41,6 +61,8 @@ jobs:
           python capture/encode.py windows/out/demo Prose-Windows.mp4
           if ($LASTEXITCODE -ne 0) { throw 'Typed demo did not encode.' }
           python capture/encode.py windows/out/spoken Prose-Windows-Speech.mp4
+          if ($LASTEXITCODE -ne 0) { throw 'Synthesized speech demo did not encode.' }
+          python capture/encode.py windows/out/reading Prose-Windows-Reading.mp4
       - name: Collect app-only captures and checks
         if: ${{ !cancelled() && hashFiles('windows/out/evidence/results.json') != '' }}
         shell: pwsh
@@ -78,5 +100,8 @@ jobs:
           fi
           if [[ -s Prose-Windows-Speech.mp4 && -s Prose-Windows-Speech.json ]]; then
             gh release upload v0.6.0 Prose-Windows-Speech.mp4 Prose-Windows-Speech.json --clobber
+          fi
+          if [[ -s Prose-Windows-Reading.mp4 && -s Prose-Windows-Reading.json ]]; then
+            gh release upload v0.6.0 Prose-Windows-Reading.mp4 Prose-Windows-Reading.json --clobber
           fi
           if [[ -s Prose-Windows-Lab.zip && "${{ job.status }}" == success ]]; then gh release upload v0.6.0 Prose-Windows-Lab.zip --clobber; fi

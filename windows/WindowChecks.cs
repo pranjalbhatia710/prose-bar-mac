@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Windows.Forms;
@@ -17,6 +18,7 @@ namespace ProseWindows
         [DataMember] public int windows = 0;
         [DataMember] public bool interactive = Environment.UserInteractive;
         [DataMember] public bool foregroundAtStart = false;
+        [DataMember] public bool styleChecked = false;
         [DataMember] public string speech = "Not examined";
         [DataMember] public string scope = "App-owned WinForms windows, native EDIT, command dispatch, synthetic text. No system keys, clipboard or microphone. Separate in-memory speech probe in speech.json.";
         [DataMember] public List<string> checks = new List<string>();
@@ -205,6 +207,119 @@ namespace ProseWindows
             workspace.SetFixtureChoice(SpeechChoice.Windows);
         }
 
+        [DllImport("user32.dll", EntryPoint = "SendMessageW", ExactSpelling = true)]
+        private static extern IntPtr SendCharacter(IntPtr field, int message, IntPtr character, IntPtr repeats);
+
+        private const string Plain = "i will send the revised drawings by noon on Tuesday";
+        private const string Chat = "i'll send the revised drawings by noon on Tuesday";
+        private const string Email = "I will send the revised drawings by noon on Tuesday.";
+
+        private static void ExerciseStyle(Writer window, string channel, string expected)
+        {
+            const string before = "Hi Jo,\r\n[reply]\r\nThanks";
+            int start = before.IndexOf("[reply]", StringComparison.Ordinal);
+            window.Body.Text = before;
+            Arm(window, window.Body, start, 7, "");
+            for (int n = 0; n < Plain.Length; n++)
+            {
+                Require(window.InScope(window.Review), "Review must own typing focus");
+                // Only the synthetic app-owned EDIT receives this WM_CHAR.
+                SendCharacter(window.Review.Handle, 0x0102, new IntPtr((int)Plain[n]), new IntPtr(1));
+                Require(window.Review.Text == Plain.Substring(0, n + 1) && !window.StyleActive,
+                    "Typing must preserve each entered character");
+            }
+            Check(window.Body.Text == before && window.HasTarget && window.Review.Text == Plain,
+                channel + " | Ordinary typing preserves the exact draft and destination");
+            window.Review.Select(2, 4);
+            window.TestCommand(Keys.F6);
+            Check(window.StyleActive && window.Review.Text == expected && window.Body.Text == before &&
+                window.HasTarget && window.Body.SelectedText == "[reply]" && !window.Applied,
+                channel + " | F6 changes only Review and keeps the bound selection");
+            window.TestCommand(Keys.F6);
+            Check(!window.StyleActive && window.Review.Text == Plain &&
+                window.Review.SelectionStart == 2 && window.Review.SelectionLength == 4 && window.HasTarget,
+                channel + " | F6 restores exact source and Review selection");
+            window.TestCommand(Keys.F6);
+            window.TestCommand(Confirm);
+            Check(window.Applied && window.Body.Text == before.Replace("[reply]", expected) &&
+                window.Review.TextLength == 0 && !window.StyleActive && !window.HasTarget,
+                channel + " | Only confirmation replaces the intended words");
+            window.TestCommand(Undo);
+            Check(window.Body.Text == before && window.Review.Text == Plain && !window.StyleActive,
+                channel + " | Native Undo restores the body and original unstyled draft");
+
+            Arm(window, window.Body, start, 7, Plain);
+            window.TestCommand(Keys.F6);
+            window.Body.Select(start + 1, 7);
+            window.TestCommand(Keys.F6);
+            window.TestCommand(Keys.F6);
+            Refused(window, before, expected, channel + " | F6 cannot revive a moved target");
+
+            const string replacement = "I might not send the drawings to Renée until Thursday.";
+            Arm(window, window.Body, start, 7, Plain);
+            window.TestCommand(Keys.F6);
+            window.Review.Text = replacement;
+            window.TestCommand(Keys.F6);
+            Check(!window.StyleActive && window.Review.Text == replacement && window.Body.Text == before,
+                channel + " | Manual edits discard the old preview and preserve a hedge and negation");
+            window.Review.Text = expected;
+            window.TestCommand(Keys.F6);
+            Check(!window.StyleActive && window.Review.Text == expected,
+                channel + " | Recreating the prior preview cannot restore a stale snapshot");
+
+            Arm(window, window.Body, start, 7, Plain);
+            window.TestCommand(Keys.F6);
+            EventHandler edit = delegate { window.Review.Text = replacement; };
+            window.Body.GotFocus += edit;
+            try { Refused(window, before, replacement, channel + " | Reject a draft change during final focus"); }
+            finally { window.Body.GotFocus -= edit; }
+        }
+
+        private static void StyleChecks(Writer message, Writer mail, Writer note)
+        {
+            ExerciseStyle(message, "Message", Chat);
+            ExerciseStyle(mail, "Email", Email);
+            const string protectedWords = "send it to Renée by 6:30 on Tuesday only if Jo agrees";
+            Arm(message, message.Body, 0, 0, "i will " + protectedWords);
+            message.TestCommand(Keys.F6);
+            Check(message.Review.Text == "i'll " + protectedWords, "Style | Preserve names, time and conditions");
+            message.Review.AppendText(" and not before");
+            message.TestCommand(Keys.F6);
+            Check(!message.StyleActive && message.Review.Text == "i'll " + protectedWords + " and not before",
+                "Style | Appending an edit invalidates restore");
+            bool unchanged = true;
+            foreach (string close in new string[] {
+                "i will not send this", "i Will send this", "i willowy tree", "i won't send this",
+                "i will send this\r\non Tuesday", "“i will send this”", "I might send this"
+            })
+            {
+                message.Review.Text = close;
+                message.TestCommand(Keys.F6);
+                unchanged &= message.Review.Text == close && !message.StyleActive;
+            }
+            Check(unchanged, "Style | Preserve direct negatives, names, near-matches, quotes and line breaks");
+            Arm(mail, mail.Body, 0, 0, "i will not send this until Tuesday?");
+            mail.TestCommand(Keys.F6);
+            Check(mail.Review.Text == "I will not send this until Tuesday?",
+                "Style | Preserve the negative and question mark in an email");
+            mail.Review.Text = "i will send the drawing as Draft-v2.pdf";
+            mail.TestCommand(Keys.F6);
+            Check(mail.Review.Text == "I will send the drawing as Draft-v2.pdf",
+                "Style | No extra punctuation on a filename");
+            mail.Review.Text = Plain;
+            mail.Review.ReadOnly = true;
+            try
+            {
+                mail.TestCommand(Keys.F6);
+                Check(!mail.StyleActive && mail.Review.Text == Plain, "Style | Never rewrite a read-only draft");
+            }
+            finally { mail.Review.ReadOnly = false; }
+            Arm(note, note.Body, 0, 0, Plain);
+            note.TestCommand(Keys.F6);
+            Check(!note.StyleActive && note.Review.Text == Plain, "Style | Notes stay untouched");
+            Result.styleChecked = true;
+        }
+
         private static void Exercise(Workspace workspace, Writer message)
         {
             Result.speech = Writer.SpeechCapability();
@@ -346,6 +461,10 @@ namespace ProseWindows
                 "Recovery | Edit the draft after a no-op and confirm explicitly");
             message.TestCommand(Undo);
             Check(message.Body.Text == original, "Recovery | Undo still restores the original");
+            if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted" &&
+                Environment.GetEnvironmentVariable("RUNNER_OS") == "Windows" &&
+                Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+                StyleChecks(message, mail, note);
             Result.passed = true;
         }
     }

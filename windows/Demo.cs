@@ -46,6 +46,8 @@ namespace ProseWindows
         [DataMember] public List<Frame> frames = new List<Frame>();
         [DataMember(EmitDefaultValue = false)] public string label = null;
         [DataMember(EmitDefaultValue = false)] public string syntheticTranscript = null;
+        [DataMember(EmitDefaultValue = false)] public long voiceStartMs = 0;
+        [DataMember(EmitDefaultValue = false)] public string readingTranscript = null;
         [DataMember(EmitDefaultValue = false)] public string voiceLocale = null;
         [DataMember(EmitDefaultValue = false)] public int voiceRate = 0, voiceMs = 0, deadlineMs = 0;
         [DataMember(EmitDefaultValue = false)] public long prepareMs = 0, decodeMs = 0;
@@ -58,6 +60,10 @@ namespace ProseWindows
         private const string Placeholder = "I'm free on Friday.";
         private const Keys Confirm = Keys.Control | Keys.Enter;
         private readonly string directoryPath;
+        private readonly bool reading;
+        private const string OriginalDraft = "i will send the revised drawings by noon on Tuesday";
+        private const string ChatDraft = "i'll send the revised drawings by noon on Tuesday";
+        private const string FormalDraft = "I will send the revised drawings by noon on Tuesday.";
         private readonly Recording recording = new Recording();
         private readonly Stopwatch clock = new Stopwatch();
         private readonly Timer timer = new Timer();
@@ -82,7 +88,9 @@ namespace ProseWindows
 
         private Demo(bool spoken)
         {
-            directoryPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, spoken ? "spoken" : "demo");
+            reading = spoken && Environment.GetEnvironmentVariable("PROSE_PUBLIC_READING") == "1";
+            directoryPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, reading ? "reading" : spoken ? "spoken" : "demo");
+            if (!spoken) recording.sample = OriginalDraft;
         }
 
         internal static int Run(bool spoken)
@@ -181,55 +189,66 @@ namespace ProseWindows
             window.TestCommand(Keys.F2);
             Assert(window.HasTarget && window.Review.TextLength == 0, "Expected a fresh review target.");
             yield return new Beat(window, scene + "-target", 450);
-            for (int i = 0; i < Phrase.Length; i++)
+            for (int i = 0; i < OriginalDraft.Length; i++)
             {
                 Assert(window.InScope(window.Review), "Review lost keyboard focus.");
                 // WM_CHAR to this app's focused EDIT only. No SendKeys or desktop injection.
-                SendCharacter(window.Review.Handle, 0x0102, new IntPtr((int)Phrase[i]), new IntPtr(1));
-                Assert(window.Review.Text == Phrase.Substring(0, i + 1), "Native typing diverged.");
-                yield return new Beat(window, scene + "-typing", i + 1 == Phrase.Length ? 780 : 53);
+                SendCharacter(window.Review.Handle, 0x0102, new IntPtr((int)OriginalDraft[i]), new IntPtr(1));
+                Assert(window.Review.Text == OriginalDraft.Substring(0, i + 1), "Native typing diverged.");
+                yield return new Beat(window, scene + "-typing", i + 1 == OriginalDraft.Length ? 650 : 27);
             }
         }
 
         private IEnumerable<Beat> Steps(Writer message)
         {
-            message.Heading.Text = "Friday plans with Jo";
-            message.Body.Text = Placeholder;
-            WindowChecks.Focus(message, message.Body, 0, Placeholder.Length);
+            recording.label = "Same draft  /  two local styles";
+            message.Heading.Text = "Drawings for Jo";
+            message.Body.Text = "I'll check and get back to you.";
+            string prior = message.Body.Text;
+            WindowChecks.Focus(message, message.Body, 0, prior.Length);
             yield return new Beat(message, "message-selection", 850);
             foreach (Beat step in TypeDraft(message, "message")) yield return step;
+            message.TestCommand(Keys.F6);
+            Assert(message.StyleActive && message.Review.Text == ChatDraft && message.Body.Text == prior, "Message preview failed.");
+            yield return new Beat(message, "message-style", 1460);
             message.TestCommand(Confirm);
-            Assert(message.Applied && message.Body.Text == Phrase, "Message insertion failed.");
+            Assert(message.Applied && message.Body.Text == ChatDraft, "Message insertion failed.");
             yield return new Beat(message, "message-inserted", 1250);
             message.TestCommand(Keys.Control | Keys.Z);
-            Assert(message.Body.Text == Placeholder && message.Review.Text == Phrase, "Message undo failed.");
+            Assert(message.Body.Text == prior && message.Review.Text == OriginalDraft, "Message undo failed.");
             yield return new Beat(message, "message-undone", 1450);
 
             message.TestCommand(Keys.Control | Keys.D2);
             Writer mail = workspace.Open(1);
             const string intro = "Hi Jo,\r\n\r\n";
             const string end = "\r\n\r\nThanks,\r\nSam";
-            string original = intro + Placeholder + end;
-            mail.Heading.Text = "Friday availability";
+            string original = intro + prior + end;
+            mail.Heading.Text = "Revised drawings";
             mail.Body.Text = original;
-            WindowChecks.Focus(mail, mail.Body, intro.Length, Placeholder.Length);
+            WindowChecks.Focus(mail, mail.Body, intro.Length, prior.Length);
             yield return new Beat(mail, "email-selection", 850);
             foreach (Beat step in TypeDraft(mail, "email")) yield return step;
             mail.Body.Select(0, 0);
             Assert(!mail.HasTarget, "A moved caret must invalidate the target.");
             yield return new Beat(mail, "email-selection-changed", 1250);
             mail.TestCommand(Confirm);
-            Assert(!mail.Applied && mail.Body.Text == original && mail.Review.Text == Phrase,
+            Assert(!mail.Applied && mail.Body.Text == original && mail.Review.Text == OriginalDraft,
                 "A stale confirmation must leave both fields alone.");
             yield return new Beat(mail, "email-refused", 950);
-            WindowChecks.Focus(mail, mail.Body, intro.Length, Placeholder.Length);
+            WindowChecks.Focus(mail, mail.Body, intro.Length, prior.Length);
             mail.TestCommand(Keys.F2);
-            Assert(mail.HasTarget && mail.Review.Text == Phrase, "Draft did not survive re-binding.");
-            yield return new Beat(mail, "email-rebound", 900);
+            Assert(mail.HasTarget && mail.Review.Text == OriginalDraft, "Draft did not survive re-binding.");
+            yield return new Beat(mail, "email-rebound", 770);
+            mail.TestCommand(Keys.F6);
+            Assert(mail.StyleActive && mail.Review.Text == FormalDraft && mail.Body.Text == original, "Email preview failed.");
+            yield return new Beat(mail, "email-style", 1500);
             mail.TestCommand(Confirm);
-            Assert(mail.Applied && mail.Body.Text == intro + Phrase + end && message.Body.Text == Placeholder,
+            Assert(mail.Applied && mail.Body.Text == intro + FormalDraft + end && message.Body.Text == prior,
                 "Unexpected result after explicit re-binding.");
-            yield return new Beat(mail, "email-inserted", 1850);
+            yield return new Beat(mail, "email-inserted", 1600);
+            mail.TestCommand(Keys.Control | Keys.Z);
+            Assert(mail.Body.Text == original && mail.Review.Text == OriginalDraft, "Email body or draft lost on undo.");
+            yield return new Beat(mail, "email-undone", 1470);
         }
     }
 }

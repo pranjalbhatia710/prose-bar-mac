@@ -24,6 +24,7 @@ TITLES = {
     "message-selection": "Select a sentence in a message",
     "message-target": "Keep the selection while you write",
     "message-typing": "The draft stays separate",
+    "message-style": "F6 previews a shorter Message opening",
     "message-inserted": "Replace only the selected words",
     "message-undone": "Undo restores the original",
     "email-selection": "Switch to the email window",
@@ -33,6 +34,8 @@ TITLES = {
     "email-refused": "The email stays untouched",
     "email-rebound": "Choose the destination again",
     "email-inserted": "Only the sentence changes",
+    "email-style": "F6 previews the Email version",
+    "email-undone": "Undo restores the email and the first draft",
     "idle": "Dictate in Prose Pad",
     "listening": "Watch the words arrive at the caret",
     "stopping": "Finishing on this Mac",
@@ -166,11 +169,17 @@ def render(src, target):
                 out = paint.copy()
                 out.paste(card.resize((ow,oh),Image.Resampling.LANCZOS),(left,top),mask)
                 scene = frame["scene"]
-                ImageDraw.Draw(out).text((width//2,top+oh+55),TITLES[scene],font=caption,
+                title = TITLES[scene]
+                if reading:
+                    title = {"voice-speaking":"Listen to the original recording",
+                             "listening":"Watch the live words arrive",
+                             "inserted":"Check both negatives in the final text",
+                             "voice-review":"Check both negatives in Review"}.get(scene,title)
+                ImageDraw.Draw(out).text((width//2,top+oh+55),title,font=caption,
                                           fill="#1D2949",anchor="mm")
                 if scene not in scenes:
                     scenes[scene] = i
-                if (scene not in saved and scene in ("inserted","applied","deadline","message-inserted","email-refused","finish","voice-review","voice-approved")):
+                if (scene not in saved and scene in ("inserted","applied","deadline","message-inserted","email-refused","email-style","finish","voice-review","voice-approved")):
                     out.save(target.with_name(target.stem+"-"+scene+".png"))
                     saved.add(scene)
                 raw = out.tobytes()
