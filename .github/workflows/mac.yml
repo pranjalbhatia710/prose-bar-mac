@@ -26,7 +26,7 @@ jobs:
   mac:
     if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 36
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -38,7 +38,16 @@ jobs:
           xcrun --sdk macosx --show-sdk-version
       - name: Compile and run the controller, safety and UI checks
         id: compile
-        run: bash mac/build.sh
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -m venv "$RUNNER_TEMP/convert"
+          source "$RUNNER_TEMP/convert/bin/activate"
+          python -m pip install -q --only-binary=:all: coremltools==9.0
+          export PROSE_WINDOWS_DIR="$RUNNER_TEMP/graphs"
+          python benchmarks/short_encoder.py "$PROSE_WINDOWS_DIR" 72
+          deactivate
+          bash mac/build.sh
+          test -s "mac/build/Prose Bar.app/Contents/Resources/ShortWindows/Encoder72.mlmodel"
       - name: Build, mount and check installer and update recovery
         id: packaging
         run: |
@@ -50,13 +59,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          test "$(gh release view v0.6.1 --json isDraft --jq .isDraft)" = true
           cd dist
           shasum -a 256 -c Prose-Bar.dmg.sha256
           cp Prose-Bar.dmg candidate.dmg
           cp Prose-Bar.dmg.sha256 candidate.sha256
           printf '%s\n' "$GITHUB_SHA" > candidate.txt
-          gh release upload v0.6.0 candidate.dmg candidate.sha256 candidate.txt --clobber
+          gh release upload v0.6.1 candidate.dmg candidate.sha256 candidate.txt --clobber
       - name: Compare Messages and Email in a native Pad window, apply and undo
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         timeout-minutes: 2
@@ -106,6 +115,7 @@ jobs:
           PROSE_PRECISION: '1'
         run: |
           set -euo pipefail
+          export PROSE_BOUNDARY=1
           "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --resume-check | tee dist/resume.txt
       - name: Record native setup, two styles, speech, insertion and undo
         if: ${{ !cancelled() && inputs.record && steps.compile.outcome == 'success' }}
@@ -129,14 +139,14 @@ jobs:
           done
           exit "$rc"
       - name: Stage app-only footage for visual review
-        if: ${{ !cancelled() && inputs.record && hashFiles('dist/Prose-*.mp4') != '' }}
+        if: ${{ !cancelled() && inputs.stage && inputs.record && hashFiles('dist/Prose-*.mp4') != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          test "$(gh release view v0.6.1 --json isDraft --jq .isDraft)" = true
           shopt -s nullglob
-          gh release upload v0.6.0 dist/Prose-*.mp4 dist/Prose-*.png dist/Prose-*.json --clobber
+          gh release upload v0.6.1 dist/Prose-*.mp4 dist/Prose-*.png dist/Prose-*.json --clobber
       - name: Compare the same 16 real speech clips across two local models
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         timeout-minutes: 7
@@ -149,7 +159,7 @@ jobs:
           trap 'rm -rf "$PROSE_ACCENT_DIR"' EXIT
           rc=0
           for variant in 0 1; do
-            export PROSE_PRECISION="$variant" PROSE_ACCENT_REPORT="$PWD/dist/edacc-$variant.json"
+            export PROSE_PARITY=1 PROSE_PRECISION="$variant" PROSE_ACCENT_REPORT="$PWD/dist/edacc-$variant.json"
             result=0
             "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --accent-check || result=$?
             if [[ $result != 0 ]]; then
@@ -182,7 +192,7 @@ jobs:
           trap 'rm -rf "$PROSE_ACCENT_DIR"' EXIT
           rc=0
           for variant in 0 1; do
-            export PROSE_PRECISION="$variant" PROSE_ACCENT_REPORT="$PWD/dist/holdout-$variant.json"
+            export PROSE_PARITY=1 PROSE_PRECISION="$variant" PROSE_ACCENT_REPORT="$PWD/dist/holdout-$variant.json"
             result=0
             "mac/build/Prose Bar.app/Contents/MacOS/ProseBar" --accent-check || result=$?
             if [[ $result != 0 ]]; then
@@ -203,7 +213,7 @@ jobs:
         run: |
           set -eu
           cd dist
-          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          test "$(gh release view v0.6.1 --json isDraft --jq .isDraft)" = true
           shasum -a 256 -c Prose-Bar.dmg.sha256
           printf '%s\n' "$GITHUB_SHA" > build-commit.txt
           assets=(Prose-Bar.dmg Prose-Bar.dmg.sha256 build-commit.txt Speech-Results.json speed.json precision.json edacc-0.json edacc-1.json)
@@ -211,4 +221,4 @@ jobs:
           if [[ -f Holdout-Results.json ]]; then
             assets+=(Holdout-Results.json holdout-0.json holdout-1.json)
           fi
-          gh release upload v0.6.0 "${assets[@]}" --clobber
+          gh release upload v0.6.1 "${assets[@]}" --clobber

@@ -24,6 +24,7 @@ import Foundation
         var input:TimeInterval?
         var partial:TimeInterval?
         var stopped:TimeInterval?
+        var late = 0.0
         var feed:Task<Void,Never>?
         var beforeReady = false
         let began = now
@@ -53,6 +54,7 @@ import Foundation
                             catch { return }
                         }
                         guard !Task.isCancelled else { return }
+                        late = max(late,now - (origin+Double(frames)/16000))
                         StreamingSpeech.enqueue(packet,sink)
                     }
                     stopped = now
@@ -71,6 +73,12 @@ import Foundation
         if trial == .overflow {
             ok = issue != nil && words.isEmpty && partial == nil
         } else {
+            guard let t = stream.trace, t.samples == 39119 else {
+                print("FAIL  Decoder did not receive the complete reading")
+                return false
+            }
+            print("PHASE",trial.rawValue,t.samples,t.encoderFrames,
+                  "feed",Int(late*1000),"drain",Int(t.drainMs),"setup",Int(t.setupMs),"decode",Int(t.decodeMs))
             let alreadyOpen = trial == .warm || trial == .duringWarmup
             ok = issue == nil && exact && beforeReady == !alreadyOpen &&
                 (!alreadyOpen || partial != nil) && (trial != .duringWarmup || input-began < 0.5)
@@ -80,6 +88,39 @@ import Foundation
               "stop to final ms",Int((ended-stopped)*1000),"input before ready",beforeReady,
               "exact",exact,"refusal",issue != nil)
         return ok
+    }
+
+    private static func boundary(_ packets:[AVAudioPCMBuffer]) async throws -> Bool {
+        let pair = try await SpeechModel.shared.acquire(installedOnly:true)
+        defer { SpeechModel.shared.release(pair.stream,afterFailure:false) }
+        guard let full = pair.finalPass, let short = pair.compact else { return false }
+        let end = (short.frames-3)*1280
+        var speech = [Float]()
+        for packet in packets {
+            guard let p = packet.floatChannelData?[0] else { return false }
+            speech.append(contentsOf:UnsafeBufferPointer(start:p,count:Int(packet.frameLength)))
+        }
+        // Put both negatives at the end, not in a prefix that would still
+        // be visible if a truncated buffer silently lost the last seconds.
+        guard speech.count == 39119, end > speech.count else { return false }
+        for size in [end,end+1] {
+            let pcm = [Float](repeating:0,count:size-speech.count) + speech
+            let selected = try await ShortEncoder.recognize(pcm,using:short,otherwise:full)
+            let expected = size == end ? short.frames : 188
+            let exact = DictationMetrics.wordErrorRate(reference:reference,transcript:selected.words) == 0
+            print("BOUNDARY",size,"frames",selected.frames,"exact",exact)
+            guard selected.frames == expected, exact else { return false }
+            if size == end {
+                let recovery = try await ShortEncoder.route(pcm.count,frames:short.frames,short:{
+                    throw ShortEncoder.Problem.schema
+                },original:{
+                    try await ShortEncoder.recognize(pcm,using:nil,otherwise:full).words
+                })
+                guard recovery.frames == 188, recovery.words.utf8.elementsEqual(selected.words.utf8) else { return false }
+                print("PASS  Forced compact decoder failure recovered identical full-window text")
+            }
+        }
+        return true
     }
 
     static func run() async -> Bool {
@@ -112,6 +153,10 @@ import Foundation
         guard await iterator.next() != nil else { await launch.value; return false }
         let ok = await check(.duringWarmup, packets)
         await launch.value
+        if env["PROSE_BOUNDARY"] == "1", (try? await boundary(packets)) != true {
+            print("FAIL  Check short-window boundary and recovery")
+            return false
+        }
         return ok
     }
 }

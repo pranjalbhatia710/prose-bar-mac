@@ -27,6 +27,13 @@ import SwiftUI
     static func run() async -> Bool {
         guard (try? verifyPackets()) == true else { print("FAIL  Preview packet boundary"); return false }
         print("PASS  Preview preserves PCM across partial and multi-hop packets. Final retains the tail.")
+        let n = ShortEncoder.shippingFrames
+        let capacity = (n-3)*1280
+        guard ShortEncoder.fits(39119,frames:n), ShortEncoder.fits(capacity,frames:n),
+              !ShortEncoder.fits(capacity+1,frames:n), !ShortEncoder.fits(0,frames:n),
+              !ShortEncoder.fits(39119,frames:188), !ShortEncoder.fits(16_000*55,frames:n)
+        else { print("FAIL  Unsafe short-window routing"); return false }
+        print("PASS  One sample beyond",capacity,"selects the full model")
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         let model = BarState(pasteboard:board)

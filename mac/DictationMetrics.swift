@@ -20,6 +20,21 @@ struct DictationMetrics {
 
     private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
+    // Report what the user waited for, including validation of live words.
+    // Insertion is separate because it can require an approval gesture.
+    struct ResultTime:Encodable {
+        let finalMs:Int
+        let readyMs:Int
+        let insertionMs:Int?
+    }
+    var resultTime:ResultTime? {
+        guard let stopTime, let finalTime, let readyTime,
+              readyTime >= finalTime, finalTime >= stopTime else { return nil }
+        func ms(_ event:TimeInterval) -> Int { Int(((event-stopTime)*1000).rounded()) }
+        return ResultTime(finalMs:ms(finalTime),readyMs:ms(readyTime),
+                          insertionMs:deliveryName == "confirmed insertion" ? deliveryTime.map(ms) : nil)
+    }
+
     mutating func begin() {
         self = Self()
         startTime = Self.now

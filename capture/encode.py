@@ -248,6 +248,15 @@ def render(src, target):
     unique = set()
     scenes = {}
     saved = set()
+    measured = None
+    if not win and (reading or pace):
+        measured, stop = meta["latency"], meta["voiceStopMs"]
+        if not 0 <= measured["finalMs"] <= measured["readyMs"] <= 8000:
+            raise ValueError("Inconsistent Stop and ready timestamps")
+        if not -2 < stop - start - voice_frames / 16 < 600:
+            raise ValueError("Input missed the recording clock")
+        if "insertionMs" in measured and measured["insertionMs"] < measured["readyMs"]:
+            raise ValueError("App inserted a result before it was ready")
     with subprocess.Popen(encode,stdin=subprocess.PIPE) as job:
         for i in range(total):
             while pointer + 1 < len(frames) and frames[pointer+1]["ms"] <= i * 1000 / fps:
@@ -285,6 +294,12 @@ def render(src, target):
                              "listening":"Watch the live words arrive",
                              "inserted":"Check both negatives in the final text",
                              "voice-review":"Check both negatives in Review"}.get(scene,title)
+                if measured and scene not in ("idle","listening","wrapped","stopping"):
+                    if "insertionMs" in measured:
+                        badge = f"Stop to insertion   {measured['insertionMs']} ms"
+                    else:
+                        badge = f"Stop to review   {measured['readyMs']} ms"
+                    ImageDraw.Draw(out).text((width//2,top-48),badge,font=sub,anchor="mm",fill="#213D9E")
                 ImageDraw.Draw(out).text((width//2,top+oh+55),title,font=caption,
                                           fill="#1D2949",anchor="mm")
                 if scene not in scenes:
@@ -309,6 +324,12 @@ def render(src, target):
                   nativeSizes=sorted(sizes), sha256=hashlib.sha256(target.read_bytes()).hexdigest())
     if audit:
         record["wholeSentences"] = audit
+    if measured:
+        ready = scenes.get("checked", scenes.get("inserted"))
+        latency = measured.get("insertionMs",measured["readyMs"])
+        if ready is None or not -3 <= ready*1000/fps - stop - latency < 450:
+            raise ValueError("Native result and filmed result disagree")
+        record.update(voiceStopMs=stop, latency=measured, firstResultFrame=ready)
     if motion:
         record["signatureVariants"] = motion
     if reading or pace:

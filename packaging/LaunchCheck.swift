@@ -30,9 +30,10 @@ import Carbon.HIToolbox
         guard try await install.install() == nil else { throw InstallError("Unexpected previous copy") }
         let fresh = try Payload.folder(user.target)
         let installed = user.target.resolvingSymlinksInPath().path
+        var keepForSpeech = false
         defer {
             try? FileManager.default.removeItem(at:result)
-            if !user.running(), let copy = try? Payload.folder(user.target), copy.st_dev == fresh.st_dev,
+            if !keepForSpeech, !user.running(), let copy = try? Payload.folder(user.target), copy.st_dev == fresh.st_dev,
                copy.st_ino == fresh.st_ino, (try? Payload.verify(user.target,pinned:true)) != nil {
                 try? FileManager.default.removeItem(at:user.target)
             }
@@ -61,6 +62,9 @@ import Carbon.HIToolbox
             try await Task.sleep(for:.milliseconds(100))
         }
         guard app.isTerminated else { throw InstallError("Runner app still running.") }
+        // Only the clean-install job needs this copy. The ephemeral VM is
+        // discarded after the extracted executables finish their comparison.
+        keepForSpeech = CommandLine.arguments.contains("--keep-for-speech")
         print("PASS  Selected input source unchanged, installed app quit normally.")
     }
 }

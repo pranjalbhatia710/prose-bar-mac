@@ -106,16 +106,20 @@ def alignment(source, decoded, at):
     return dict(onTime=round(aligned,4),late250ms=round(delayed,4))
 
 
-def make(clips, frames):
+def make(clips, frames, *, mac_only=False):
     sequence = [("pace","Mac • 235 wpm, one take in Messages and Email"),
                 ("reading","Mac • Dictation and Undo"),
                 ("Windows-Reading","Windows • The same recording in Review"),
                 ("Windows-Pace","Windows • F8 to Review and F6 to edit"),
                 ("Windows-Quick","Windows • Copy, return, paste and Undo")]
+    if mac_only:
+        sequence = [sequence[1],sequence[0]]
     args = [FF,"-y","-nostdin","-v","error","-filter_complex_threads","2"]
     metadata = [";FFMETADATA1", "title=Prose Bar • Mac and Windows",
                 "comment=Scripted app captures. Piper en_US-ljspeech-medium synthetic input. LibriSpeech 1272-135031-0018, Panayotov et al. CC BY 4.0, openslr.org/12. WAV converted to AAC."]
     blocks, chapters, references = [], [], []
+    if mac_only:
+        metadata[1] = "title=Prose Bar • Dictation on Mac"
     elapsed = 0
     for i, (name, title) in enumerate(sequence):
         clip = clips[name]
@@ -167,6 +171,10 @@ def make(clips, frames):
     result = dict(commit=SHA, source="Timestamped native views. Scripted actions and identical prerecorded inputs on both platforms.",
                   credit=[clips[key]["audio"] for key in SOURCES], fps=60, frames=count, seconds=round(count/60,3),
                   chapters=chapters, sha256=digest(OUT), decodedReviewChecks=frames)
+    if mac_only:
+        result["source"] = "Scripted Mac app captures at original speed with prerecorded inputs. No microphone."
+        for chapter in chapters:
+            chapter["measuredMs"] = clips[chapter["clip"]]["latency"]
     print(json.dumps(result))
     OUT.with_suffix(".json").write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8")
 

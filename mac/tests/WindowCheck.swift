@@ -42,10 +42,11 @@ import Foundation
                 let folder = temp.appendingPathComponent(UUID().uuidString)
                 try manager.createDirectory(at:folder,withIntermediateDirectories:false)
                 defer { try? manager.removeItem(at:folder) }
+                let optimized = try ShortEncoder.cache(at:location)
                 for source in try manager.contentsOfDirectory(at:location,includingPropertiesForKeys:nil) {
                     let name = source.lastPathComponent
                     let model = name == "Encoder.mlmodelc" && n != 188
-                        ? root.appendingPathComponent("ProseWindows-v1/Window\(n).mlmodelc") : source
+                        ? optimized.appendingPathComponent("Window\(n).mlmodelc") : source
                     try manager.createSymbolicLink(at:folder.appendingPathComponent(name),withDestinationURL:model)
                 }
                 let start = now()
@@ -99,7 +100,7 @@ import Foundation
                 let audio = Array(UnsafeBufferPointer(start:p,count:Int(buf.frameLength)))
                 if clip.id == publicReading.id && audio.count != 39119 { throw Problem.wrong }
                 if clip.id == fast.id && audio.count != 73561 { throw Problem.wrong }
-                let window = windows.first { ShortEncoder.fits(audio.count,frames:$0.frames) }
+                let window = windows.first { $0.frames == ShortEncoder.shippingFrames && ShortEncoder.fits(audio.count,frames:$0.frames) }
                 func pass(_ engine:AsrManager) async throws -> (String,Double) {
                     var state = try TdtDecoderState(decoderLayers:await engine.decoderLayerCount)
                     let t = now()
@@ -126,7 +127,7 @@ import Foundation
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
             try encoder.encode(trials).write(to:URL(fileURLWithPath:output),options:.atomic)
-            return trials.allSatisfy { $0.candidateErrors <= $0.baselineErrors } && trials.count == 10 + manifest.clips.count
+            return trials.allSatisfy { $0.identical && $0.candidateErrors == $0.baselineErrors } && trials.count == 10 + manifest.clips.count
         } catch {
             print("Window check failed",String(describing:error).prefix(500))
             return false

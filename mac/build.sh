@@ -55,7 +55,7 @@ cp Boundary.m "$pkg/Sources/ClientBoundary/"
 cp Boundary.h "$pkg/Sources/ClientBoundary/include/"
 cp KeyboardChoice.swift Insertion.swift Pad.swift PadSweep.swift ProseSettings.swift Setup.swift Account.swift Voice.swift \
     ProseBar.swift Mascot.swift DictationBar.swift InlineInk.swift InkDelta.swift \
-    Writing.swift ModernSpeech.swift StreamingSpeech.swift Vocabulary.swift LiveCheck.swift \
+    Writing.swift ShortEncoder.swift ModernSpeech.swift StreamingSpeech.swift Vocabulary.swift LiveCheck.swift \
     DictationMetrics.swift SpeechAgreement.swift SpeechInput.swift Target.swift ProseConnector.swift \
     tests/SelectionCheck.swift tests/InputClientCheck.swift tests/DirectAdversary.swift \
     tests/APIPathCheck.swift tests/VoiceCheck.swift tests/StreamingCheck.swift \
@@ -66,8 +66,19 @@ args=(--package-path "$pkg" --configuration release --jobs 2 --product ProseBar)
 if [[ "${PROSE_WINDOW_TEST:-}" = 1 ]]; then
     [[ "${RUNNER_ENVIRONMENT:-}" = github-hosted && "$run_checks" = 0 ]] || exit 2
     args+=(-Xswiftc -DPROSE_WINDOW_TEST)
-    cp tests/WindowCheck.swift ShortEncoder.swift "$pkg/Sources/ProseBar/"
-    cp -R "$RUNNER_TEMP/graphs" "$app/Contents/Resources/ShortWindows"
+    cp tests/WindowCheck.swift "$pkg/Sources/ProseBar/"
+    PROSE_WINDOWS_DIR="$RUNNER_TEMP/graphs"
+fi
+cp Parakeet-NOTICE.txt "$app/Contents/Resources/"
+# The release builder specializes only the graph. A developer can still
+# compile offline against cached sources without enabling the optimization.
+if [[ -n "${PROSE_WINDOWS_DIR:-}" ]]; then
+    graphs="$app/Contents/Resources/ShortWindows"
+    mkdir "$graphs"
+    cp "$PROSE_WINDOWS_DIR/Manifest.json" "$PROSE_WINDOWS_DIR/Encoder72.mlmodel" "$graphs/"
+    if [[ "${PROSE_WINDOW_TEST:-}" = 1 ]]; then
+        cp "$PROSE_WINDOWS_DIR/Encoder40.mlmodel" "$graphs/"
+    fi
 fi
 # Only the disposable timing build includes selectable preview controls.
 if [[ "${PROSE_TIMING_BUILD:-}" = 1 ]]; then

@@ -1,0 +1,38 @@
+name: Check Mac release, paired speech and original-speed footage
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  film:
+    if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Get the candidate reports and the reference recordings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh release view v0.6.1 --json isDraft --jq .isDraft)" = true
+          gh release download v0.6.1 --dir bundle -p 'Prose-Bar.dmg*' -p 'Prose-*.mp4' -p '*.json' -p 'build-commit.txt' -p resume.txt
+          gh release download v0.6.0 --dir bundle -p LibriSpeech-1272-135031-0018.wav -p Prose-pace.wav
+          gh release download v0.6.0 --dir bundle/baseline -p Prose-Checks.zip
+      - name: Compare every recording to the prior release and decode the Mac film
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/film"
+          source "$RUNNER_TEMP/film/bin/activate"
+          python -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0
+          python capture/mac_release.py
+          (cd bundle && sha256sum -c SHA256SUMS)
+      - name: Stage Mac tour, installation receipts and verification reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh release view v0.6.1 --json isDraft --jq .isDraft)" = true
+          gh release upload v0.6.1 bundle/Prose-tour.mp4 bundle/Prose-tour.json bundle/Mac-Results.json bundle/SHA256SUMS bundle/Prose-Checks.zip --clobber

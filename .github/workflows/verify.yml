@@ -22,7 +22,7 @@ jobs:
   install:
     if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
     runs-on: ${{ inputs.current_os && 'macos-26' || 'macos-15' }}
-    timeout-minutes: 12
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -36,17 +36,18 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = arm64
           sw_vers
-          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          test "$(gh release view v0.6.1 --json isDraft --jq .isDraft)" = true
           file=LibriSpeech-1272-135031-0018.wav
           gh release download v0.6.0 -p "$file" --dir "$RUNNER_TEMP"
           (cd "$RUNNER_TEMP" && echo "43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d  $file" | shasum -a 256 -c -)
+          gh release download v0.6.0 -p 'Prose-Bar.dmg' --dir "$RUNNER_TEMP/baseline"
           if [[ "$CANDIDATE" = true ]]; then
-            gh release download v0.6.0 -p candidate.dmg -p candidate.sha256 -p candidate.txt --dir dist
+            gh release download v0.6.1 -p candidate.dmg -p candidate.sha256 -p candidate.txt --dir dist
             mv dist/candidate.dmg dist/Prose-Bar.dmg
             mv dist/candidate.sha256 dist/Prose-Bar.dmg.sha256
             mv dist/candidate.txt dist/build-commit.txt
           else
-            gh release download v0.6.0 -p 'Prose-Bar.dmg' -p 'Prose-Bar.dmg.sha256' -p build-commit.txt --dir dist
+            gh release download v0.6.1 -p 'Prose-Bar.dmg' -p 'Prose-Bar.dmg.sha256' -p build-commit.txt --dir dist
           fi
           cd dist
           expected="${EXPECTED_BUILD:-$GITHUB_SHA}"
@@ -67,14 +68,16 @@ jobs:
             exit 1
           fi
           bash packaging/verify-dmg.sh --host-check --check-speech | tee dist/verify.log
+          bash packaging/time-installed.sh
+          test "$(find dist -name 'paired-*.log' | wc -l | tr -d ' ')" = 6
       - name: Save only the matching release install and timing checks
-        if: ${{ success() && !inputs.candidate && !inputs.expected_build }}
+        if: ${{ success() && !inputs.expected_build }}
         run: python3 capture/install_checks.py record-mac
       - name: Attach the clean Mac install receipt to this draft
-        if: ${{ success() && !inputs.candidate && !inputs.expected_build }}
+        if: ${{ success() && !inputs.expected_build }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
-          gh release upload v0.6.0 dist/Install-macOS-*.json --clobber
+          test "$(gh release view v0.6.1 --json isDraft --jq .isDraft)" = true
+          gh release upload v0.6.1 dist/Install-macOS-*.json --clobber

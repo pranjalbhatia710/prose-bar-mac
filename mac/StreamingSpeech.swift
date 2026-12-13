@@ -17,6 +17,8 @@ import CoreML
     struct Engines {
         let stream: StreamingEouAsrManager
         let finalPass: AsrManager?
+        var compact: ShortEncoder.Window?
+        var pendingUpgrade: AsrModels?
     }
     private var engines: Engines?
     private var loading: Task<Engines, Error>?
@@ -39,13 +41,14 @@ import CoreML
 
     // Setup is the only path allowed to fetch weights. Starting Prose or
     // taking a second dictation after Escape only opens installed files.
-    private nonisolated static func openFinal(_ directory:URL) async throws -> AsrManager {
+    private nonisolated static func openFinal(_ directory:URL) async throws -> (AsrManager,ShortEncoder.Window?,AsrModels?) {
         let location = directory.appendingPathComponent(Repo.parakeetV3.folderName,isDirectory:true)
         guard AsrModels.modelsExist(at:location,version:.v3) else { throw Failure.unavailable }
         try Task.checkCancellation()
         let models = try AsrModels.loadLocal(from:location,version:.v3)
         try Task.checkCancellation()
-        return AsrManager(models:models)
+        let window = try await ShortEncoder.available(models,at:location,allowBuild:false)
+        return (AsrManager(models:models),window,window == nil ? models : nil)
     }
 
     private nonisolated static func openPreview(_ directory:URL) async throws -> StreamingEouAsrManager {
@@ -96,8 +99,8 @@ import CoreML
                 if installedOnly {
                     guard wantsFinalPass else { throw Failure.unavailable }
                     async let live = Self.openPreview(directory)
-                    async let final = Self.openFinal(directory)
-                    return try await Engines(stream:live,finalPass:final)
+                    let (final,window,pending) = try await Self.openFinal(directory)
+                    return try await Engines(stream:live,finalPass:final,compact:window,pendingUpgrade:pending)
                 }
                 #if PROSE_TIMING_BUILD
                 let size: StreamingChunkSize = TimingVariant.small ? .ms160 : .ms320
@@ -115,6 +118,7 @@ import CoreML
                 await engine.reset()
                 try Task.checkCancellation()
                 var finalPass: AsrManager?
+                var compact: ShortEncoder.Window?
                 if wantsFinalPass {
                     #if PROSE_TIMING_BUILD
                     let test = ProcessInfo.processInfo.environment["PROSE_COMPARE_FINAL"] ?? "standard"
@@ -154,8 +158,18 @@ import CoreML
                         print("TDT silence preheat ms",Int(1000*(ProcessInfo.processInfo.systemUptime-clock)))
                     }
                     #else
+                    if !compareV2 {
+                        compact = try await ShortEncoder.available(models,at:location,allowBuild:true)
+                    }
                     if preheat, let manager = finalPass {
-                        try await Self.warm(manager)
+                        if let short = compact {
+                            do { try await Self.warm(short.recognizer) }
+                            catch {
+                                try Task.checkCancellation()
+                                compact = nil
+                                try await Self.warm(manager)
+                            }
+                        } else { try await Self.warm(manager) }
                         // A first install can spend a minute fetching the
                         // second model. Prime the actual preview path again
                         // at the end of setup, including overlapping hops.
@@ -166,7 +180,7 @@ import CoreML
                     }
                     #endif
                 }
-                return Engines(stream:engine, finalPass:finalPass)
+                return Engines(stream:engine, finalPass:finalPass, compact:compact)
             }
             loading = job
         }
@@ -191,8 +205,18 @@ import CoreML
         guard precision, engines == nil else { return }
         do { try await prepare(installedOnly:true,preheat:false) }
         catch { return }
+        // When upgrading an existing install, compiling the optional shape
+        // must not hold the shared load task or a running take's warm-up
+        // fence. The leased pair is a snapshot and never changes mid-take.
+        if token == revision, let models = engines?.pendingUpgrade {
+            engines?.pendingUpgrade = nil
+            let location = folder.appendingPathComponent(Repo.parakeetV3.folderName,isDirectory:true)
+            let window = try? await ShortEncoder.available(models,at:location,allowBuild:true)
+            guard token == revision else { return }
+            engines?.compact = window
+        }
         guard token == revision, !Task.isCancelled, !leased, waitingTakes == 0,
-              warming == nil, let manager = engines?.finalPass else { return }
+              warming == nil, let manager = engines?.compact?.recognizer ?? engines?.finalPass else { return }
         let prediction = Task { @MainActor in
             do {
                 try await beforeWarm?()
@@ -261,6 +285,14 @@ import CoreML
     private var timeout: Task<Void,Never>?
     private var startupLimit: Task<Void,Never>?
     private var latencyActivity: NSObjectProtocol?
+    // Per-take stage boundaries used by the hosted speech checks. No
+    // samples, transcript or app identifier are stored in these counters.
+    private var stopRequested:TimeInterval?
+    struct FinalTrace: Encodable {
+        let samples,encoderFrames:Int
+        let drainMs,setupMs,decodeMs:Double
+    }
+    private(set) var trace:FinalTrace?
 
     // The full-take recognizer already needs mono 16 kHz PCM. Reuse those
     // exact samples for live words and only cross to the streaming actor
@@ -466,6 +498,7 @@ import CoreML
                 try Task.checkCancellation()
                 let text:String
                 if let finalPass = pair.finalPass {
+                    let drained = ProcessInfo.processInfo.systemUptime
                     // A blank *partial* must not discard audio before the
                     // independent model hears it. Reject empty/quiet takes
                     // before inference, and never submit a partial as final.
@@ -475,11 +508,13 @@ import CoreML
                     #endif
                     await engine.reset()
                     try await SpeechModel.shared.waitForFinalDecoder(engine)
-                    var state = try TdtDecoderState(decoderLayers:await finalPass.decoderLayerCount)
-                    #if PROSE_TIMING_BUILD
                     let beforeDecode = ProcessInfo.processInfo.systemUptime
-                    #endif
-                    let result = try await finalPass.transcribe(take,decoderState:&state)
+                    let result = try await ShortEncoder.recognize(take,using:pair.compact,otherwise:finalPass)
+                    if let stopRequested, fixture != nil {
+                        trace = FinalTrace(samples:take.count,encoderFrames:result.frames,
+                            drainMs:1000*(drained-stopRequested),setupMs:1000*(beforeDecode-drained),
+                            decodeMs:1000*(ProcessInfo.processInfo.systemUptime-beforeDecode))
+                    }
                     #if PROSE_TIMING_BUILD
                     if TimingVariant.trace {
                         print("TDT PCM ms",take.count/16,"reset ms",Int(1000*(beforeDecode-beforeReset)),
@@ -487,7 +522,7 @@ import CoreML
                     }
                     #endif
                     try Task.checkCancellation()
-                    text = result.text.trimmingCharacters(in:.whitespacesAndNewlines)
+                    text = result.words
                     take.removeAll(keepingCapacity:false)
                 } else {
                     // Supply missing lookahead without waiting for more
@@ -527,6 +562,7 @@ import CoreML
 
     func finish() {
         guard !closed, !stopping else { return }
+        stopRequested = ProcessInfo.processInfo.systemUptime
         stopping = true
         guard started else {
             complete("", "Stopped before the microphone started.")

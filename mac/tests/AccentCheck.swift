@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import FluidAudio
 
 #if PROSE_TIMING_BUILD
 // Excluded from the shipping binary. Only the causal decoder's left
@@ -92,6 +93,8 @@ enum TimingVariant {
         let stopToFinalMs: Double?
         let maxFeedLagMs: Double
         let failure: String?
+        let timing: StreamingSpeech.FinalTrace?
+        var matchesFullWindow: Bool? = nil
     }
 
     @MainActor private final class Take {
@@ -107,6 +110,7 @@ enum TimingVariant {
         var firstWord: String?
         var lastPreview = ""
         var maxLagMs = 0.0
+        var observed = ""
 
         init(_ fixture: Fixture, other: Clip) {
             self.fixture = fixture
@@ -160,6 +164,7 @@ enum TimingVariant {
         private func end(words: String = "", failure: String?) {
             let finished = AccentCheck.now
             guard let continuation = result else { return }
+            observed = words
             result = nil
             producer?.cancel()
             watchdog?.cancel()
@@ -188,7 +193,7 @@ enum TimingVariant {
                 previewErrors: Int(((DictationMetrics.wordErrorRate(reference: clip.reference,
                     transcript: lastPreview) ?? 1) * count).rounded()),
                 reviewFlag: SpeechAgreement.review(preview:lastPreview,final:words) != nil, stopToFinalMs: stopMs,
-                maxFeedLagMs: maxLagMs, failure: issue))
+                maxFeedLagMs: maxLagMs, failure: issue, timing: stream.trace))
         }
     }
 
@@ -259,13 +264,39 @@ enum TimingVariant {
             let precision = SpeechModel.shared.precision
             do { try await SpeechModel.shared.prepare() } catch { throw Problem.model }
             var rows = [Row]()
+            let compare = precision && env["PROSE_PARITY"] == "1" && env["PROSE_TEST_ENCODER"] == nil
+            var observed = [String]()
             for fixture in fixtures {
                 guard !Task.isCancelled else { throw Problem.cancelled }
                 guard SpeechModel.shared.precision == precision else { throw Problem.model }
                 guard let other = clips.first(where: {
                     $0.pair == fixture.clip.pair && $0.id != fixture.clip.id
                 }) else { throw Problem.manifest }
-                rows.append(await Take(fixture, other: other).measure())
+                let take = Take(fixture, other: other)
+                rows.append(await take.measure())
+                if compare { observed.append(take.observed) }
+            }
+            if compare {
+                // Run AFTER all timed calls. Reconstruct the identical mono
+                // samples and compare full UTF-8, including punctuation.
+                // Neither the text nor its hash leaves this fixture.
+                SpeechModel.shared.unload()
+                let directory = ProseAccount.folder.appendingPathComponent("Speech",isDirectory:true)
+                    .appendingPathComponent(Repo.parakeetV3.folderName,isDirectory:true)
+                let full = AsrManager(models:try AsrModels.loadLocal(from:directory,version:.v3))
+                for (i,fixture) in fixtures.enumerated() {
+                    var samples = [Float]()
+                    for packet in fixture.packets {
+                        guard let source = packet.floatChannelData?[0] else { throw Problem.audio }
+                        samples.append(contentsOf:UnsafeBufferPointer(start:source,count:Int(packet.frameLength)))
+                    }
+                    var state = try TdtDecoderState(decoderLayers:await full.decoderLayerCount)
+                    let baseline = try await full.transcribe(samples,decoderState:&state).text
+                        .trimmingCharacters(in:.whitespacesAndNewlines)
+                    rows[i].matchesFullWindow = rows[i].timing?.samples == samples.count &&
+                        !baseline.isEmpty && baseline.utf8.elementsEqual(observed[i].utf8)
+                }
+                print("Original-weight full-window matches",rows.filter { $0.matchesFullWindow == true }.count,"of",rows.count)
             }
             let overall = Summary(rows)
             // A within-pair swap preserves the pooled reference denominator.
@@ -282,7 +313,7 @@ enum TimingVariant {
             try encoder.encode(report).write(to: URL(fileURLWithPath: path), options: .atomic)
             print("EdAcc", report.status, "precision", precision, "clips", overall.clips,
                   "failed", overall.failed, "errors", overall.errors, "reference words", overall.referenceWords)
-            return overall.failed == 0
+            return overall.failed == 0 && (!compare || rows.allSatisfy { $0.matchesFullWindow == true })
         } catch let issue as Problem {
             print("FAIL  EdAcc", issue.rawValue)
         } catch {

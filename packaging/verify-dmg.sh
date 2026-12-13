@@ -28,11 +28,19 @@ fi
 echo 'PASS  Mounted read-only disk image, verified both signatures.'
 "$app/Contents/MacOS/ProseInstaller" --check
 if [[ "${1:-}" = --host-check && "${RUNNER_ENVIRONMENT:-}" = github-hosted ]]; then
-    "$app/Contents/MacOS/ProseInstaller" --host-check
     if [[ "${2:-}" == --check-speech ]]; then
+        "$app/Contents/MacOS/ProseInstaller" --host-check --keep-for-speech
+        installed="$HOME/Library/Input Methods/Prose Bar.app"
+        test -d "$installed" && test ! -L "$installed" || exit 2
+        diff -qr "$payload" "$installed"
+        codesign --verify --strict "$installed"
+        payload="$installed"
+        echo 'PASS  Installed copy identical to mounted payload. Running speech from the installed path.'
         "$payload/Contents/MacOS/ProseBar" --layout-check
         "$payload/Contents/MacOS/ProseBar" --input-check
         "$payload/Contents/MacOS/ProseBar" --stream-check
         "$payload/Contents/MacOS/ProseBar" --resume-check
+    else
+        "$app/Contents/MacOS/ProseInstaller" --host-check
     fi
 fi

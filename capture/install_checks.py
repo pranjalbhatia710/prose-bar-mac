@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from statistics import median
 import sys
 import zipfile
 
@@ -62,14 +63,54 @@ def record_mac():
     checks = ["Mounted read-only disk image", "Real install, TIS registration and listing",
               "IMK adapter and NSTextView inserted once", "Synthetic stream direct insertion",
               "Synthetic stream selection fallback"]
+    if list(root.glob("paired-*.log")):
+        checks.append("Installed copy identical to mounted payload")
     passed = [line for line in log.splitlines() if line.startswith("PASS ")]
     require(all(any(phrase in line for line in passed) for phrase in checks), "Incomplete installation coverage")
     result = dict(commit=revision, workflow=os.environ["GITHUB_RUN_ID"], os=version, checks=checks,
                   sha256=sha(root / "Prose-Bar.dmg"), localReopen=reopening(log),
                   scope="User install and launch. Audio from fixtures. Controlled native fields. No live microphone.",
                   limitations=[line for line in log.splitlines() if line.startswith("UNSUPPORTED ")])
+    if list(root.glob("paired-*.log")):
+        result["comparison"] = paired(root)
     (root / filename).write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result))
+
+
+def paired(root):
+    order = ("old","new","new","old","old","new")
+    names = [f"paired-{i}-{app}.log" for i, app in enumerate(order,1)]
+    require(sorted(p.name for p in root.glob("paired-*.log")) == names, "Missing or duplicate attempt")
+    runs = []
+    for file, app in zip(names, order):
+        log = (root/file).read_text()
+        require("Local reopen 39119 samples per complete take" in log and "FAIL " not in log,
+                "Failed or incomplete comparison")
+        trials = reopening(log)
+        if app == "new":
+            phases = re.findall(r"^PHASE (\w+) (\d+) (\d+) feed (\d+) drain (\d+) setup (\d+) decode (\d+)$",
+                                log,re.M)
+            require(len(phases) == 4 and {p[0] for p in phases} == set(trials)-{"overflow"},
+                    "Missing per-take measurements")
+            for step, count, frames, feed, drain, setup, decode in phases:
+                require(count == "39119" and frames == "72", "Incomplete take or unexpected shape")
+                trials[step].update(samples=int(count), encoderFrames=int(frames), feedLagMs=int(feed),
+                                    drainMs=int(drain), setupMs=int(setup), decodeMs=int(decode))
+                require(-1 <= trials[step]["stopMs"]-int(drain)-int(setup)-int(decode) <= 400,
+                        "Incomplete or inconsistent timing")
+        runs.append(dict(build=app, trials=trials))
+    report = dict(baseline="0.6.0", baselineSha256="d7136bcf0a47e932e60f57d36c5f1548ff4a275b74ff3d5a992d877f4be2cb1d",
+                  voice="LibriSpeech 1272-135031-0018", samples=39119,
+                  scope="One host. Identical public audio. Stop to final callback. No microphone or UI.",
+                  runs=runs)
+    for stage in ("restart", "warm", "duringWarmup"):
+        samples = {name:[r["trials"][stage]["stopMs"] for r in runs if r["build"] == name]
+                   for name in ("old","new")}
+        summary = {name:median(times) for name,times in samples.items()}
+        report[stage] = dict(stopMs=samples,medianMs=summary,
+                             fasterPairs=sum(a>b for a,b in zip(samples["old"],samples["new"])))
+        print("PAIRED",stage,"Stop ms",samples,"median",summary)
+    return report
 
 
 def check_startup(doc):

@@ -13,6 +13,8 @@ import SwiftUI
         let frames:[Frame]
         let elapsedMs:Int
         let voiceStartMs:Int?
+        let voiceStopMs:Int?
+        let latency:DictationMetrics.ResultTime?
     }
     private let view:NSView
     private let folder:URL
@@ -25,7 +27,10 @@ import SwiftUI
     private var failure:Error?
     private var samples = 0
     private var voiceStartMs:Int?
+    private var voiceStopMs:Int?
+    var latency:DictationMetrics.ResultTime?
     func startReading() { voiceStartMs = Int(1000*(now-began)) }
+    func stopReading() { voiceStopMs = Int(1000*(now-began)) }
     var scene:String
     var now:Double { ProcessInfo.processInfo.systemUptime }
     init(window:NSWindow,root:URL,name:String,label:String,scene:String) throws {
@@ -85,7 +90,8 @@ import SwiftUI
         cancel()
         if let failure { throw failure }
         let report = Recording(passed:true,source:"Time-stamped AppKit content-view capture on a hosted Apple silicon Mac. Scripted controls. No microphone, user data, external editor, desktop capture or cloud inference.",
-                               label:label,frames:frames,elapsedMs:Int(1000*(now-began)),voiceStartMs:voiceStartMs)
+                               label:label,frames:frames,elapsedMs:Int(1000*(now-began)),voiceStartMs:voiceStartMs,
+                               voiceStopMs:voiceStopMs,latency:latency)
         try JSONEncoder().encode(report).write(to:folder.appendingPathComponent("frames.json"))
         print("Recorded",folder.lastPathComponent,frames.count,"frame changes,",samples,"samples,",report.elapsedMs,"ms")
     }
@@ -246,6 +252,7 @@ import SwiftUI
                         }
                     }
                     if !move { film.scene = "stopping" }
+                    if reading || fast { film.stopReading() }
                     model.finish()
                 }
             })
@@ -255,6 +262,14 @@ import SwiftUI
                 try await PadCheck.wait(0.02)
             }
             let words = model.original
+            if reading || fast {
+                guard let timing = model.resultTime,
+                      model.copiedAndHidden ? timing.insertionMs != nil : timing.insertionMs == nil
+                else { throw PadCheck.Failure("Missing result or insertion timing") }
+                film.latency = timing
+                print("Measured",fast ? "pace" : "reading","final ms",timing.finalMs,
+                      "ready ms",timing.readyMs,"auto insert ms",timing.insertionMs ?? -1)
+            }
             print(fast ? "Fast demo" : (reading ? "Reading demo" : "Synthetic demo"),
                   "move",move,"partial visible",watchedInline,"final",words.debugDescription,model.message)
             if fast && !model.copiedAndHidden {

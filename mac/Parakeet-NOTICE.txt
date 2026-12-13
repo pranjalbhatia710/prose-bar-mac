@@ -1,0 +1,13 @@
+Prose Bar uses NVIDIA Parakeet TDT 0.6B v3 and the Core ML conversion by Fluid Inference.
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/tree/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe
+
+Both models are distributed under Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/
+
+The short programs bundled by Prose change the encoder's time dimension, attention masks and relative position indexing. They take their weights from the unmodified on-device encoder. The programs do not include those weights. The original dimensions remain available for longer recordings.
+
+The app also uses the 320 ms Parakeet end-of-utterance model for live previews.
+https://huggingface.co/FluidInference/parakeet-realtime-eou-120m-coreml
+
+The FluidAudio source license is in FluidAudio-LICENSE.txt.
