@@ -62,7 +62,7 @@ The conversation label is for reference. Email subjects and note titles accept a
 | Whisper Small English | About 198 MB for x64 Windows. A smaller English-only download. | Press F8 to start and again to finish. The engine loads for each take. |
 | Windows speech | The default uses an installed [Windows desktop speech recognizer](https://learn.microsoft.com/en-us/dotnet/api/system.speech.recognition.speechrecognitionengine?view=netframework-4.8.1). Prose prefers the display language, then the first installed speech pack. | Press F8 and speak a short phrase. Pause to finish or press F8. |
 
-When you reopen Prose with Parakeet selected and its files installed, it starts loading locally while you type. No download or microphone access occurs at launch. **Esc** cancels loading. Opening **F4** or quitting also cancels it. If you canceled startup, your next take loads the engine on demand.
+When you reopen Prose with Parakeet selected and its files installed, it starts loading locally while you type. No download or microphone access occurs at launch. You can look at **F4** settings while it loads. **Esc** in the editor cancels startup. After a cancellation, **F8** begins recording and loads the engine in parallel. A short first take can still finish before the model is ready. Quitting or switching engines releases the worker.
 
 Click in your message or select the words to replace before pressing **F8**. The microphone requires Windows permission. A take is limited to 45 seconds. **Esc** cancels. Check names, dates, negations and commitments in **Review** before inserting. Prose never sends a message.
 

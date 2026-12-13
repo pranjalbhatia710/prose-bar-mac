@@ -5,9 +5,15 @@ using System.Text;
 
 namespace ProseWindows
 {
+    internal interface IVoiceTake : IDisposable
+    {
+        double Level { get; }
+        byte[] End();
+    }
+
     // A bounded ring of 64 ms driver buffers. Only returned blocks enter the take.
     // The audio device never sees a file or the review text.
-    internal sealed class WaveCapture : IDisposable
+    internal sealed class WaveCapture : IVoiceTake
     {
         [StructLayout(LayoutKind.Sequential, Pack = 2)]
         private struct Format
@@ -57,14 +63,14 @@ namespace ProseWindows
         private IntPtr device;
         private int prepared, next;
         private bool interrupted, disposed;
-        internal double Level { get { return take.Level; } }
+        public double Level { get { return take.Level; } }
 
         // Both the fixture and the live path use the same bounded assembler.
-        internal sealed class Take : IDisposable
+        internal sealed class Take : IVoiceTake
         {
             private readonly byte[] pcm = new byte[45 * Rate * 2];
             private int used;
-            internal double Level { get; private set; }
+            public double Level { get; private set; }
             internal bool Full { get { return used == pcm.Length; } }
 
             internal void Append(byte[] data, int offset, int count, bool final)
@@ -79,6 +85,7 @@ namespace ProseWindows
                 used += bytes;
             }
             internal byte[] Finish() { return Pack(pcm,used); }
+            public byte[] End() { return Finish(); }
             public void Dispose()
             {
                 Array.Clear(pcm,0,pcm.Length);
@@ -162,7 +169,7 @@ namespace ProseWindows
             }
         }
 
-        internal byte[] End()
+        public byte[] End()
         {
             meter.Stop();
             if (interrupted || disposed) throw new InvalidDataException("Capture was interrupted.");

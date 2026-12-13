@@ -21,15 +21,17 @@ namespace ProseWindows
         }
 
         // Startup never installs, repairs, contacts a download host or opens an audio device.
-        internal async void PrepareSelectedSpeech(Writer initial)
+        internal async void PrepareSelectedSpeech(Writer initial, bool announce = true)
         {
-            if (Program.IsFixture || preparation != null || ActiveSpeech != SpeechChoice.Parakeet ||
-                !Parakeet.Selected || !Parakeet.IsInstalled || initial.IsDisposed) return;
+            if (preparation != null || ActiveSpeech != SpeechChoice.Parakeet || initial.IsDisposed) return;
+            // Only a chosen, installed model can be preloaded. Opening a take
+            // never repairs or downloads weights. Fixtures use a separate path.
+            if (Program.IsFixture ? !StartupCheck.Enabled || StartupCheck.Serial : !Parakeet.Selected) return;
             using (CancellationTokenSource pending = new CancellationTokenSource(45000))
             {
                 preparation = pending;
                 const string loading = "Loading Parakeet on this PC. F8 can start a take now. Esc cancels startup.";
-                initial.Status.Text = loading;
+                if (announce) initial.Status.Text = loading;
                 bool ready = false;
                 try
                 {
@@ -42,7 +44,7 @@ namespace ProseWindows
                     if (preparation == pending)
                     {
                         preparation = null;
-                        if (!initial.IsDisposed && initial.Status.Text == loading)
+                        if (announce && !initial.IsDisposed && initial.Status.Text == loading)
                             initial.Status.Text = ready ? "Parakeet is ready. F8 starts and stops dictation." :
                                 "Could not preload Parakeet. Press F4 to check its files or choose another engine.";
                     }
@@ -287,7 +289,7 @@ namespace ProseWindows
 
         private Label speechLabel;
         private readonly System.Windows.Forms.Timer captureLimit = new System.Windows.Forms.Timer { Interval = 45000 };
-        private WaveCapture capture;
+        private IVoiceTake capture;
         private CancellationTokenSource decoding;
         private bool Busy { get { return Listening || capture != null || decoding != null; } }
 
@@ -318,21 +320,25 @@ namespace ProseWindows
 
         private void OpenSpeechOptions()
         {
-            if (Program.IsFixture) return;
+            if (Program.IsFixture && !StartupCheck.Enabled) return;
             if (Busy) { Say("Finish this take first, or press Esc to cancel.", true); return; }
-            if (workspace.CancelPreparation())
-                Say("Startup canceled. F8 will load the selected engine on demand.", false);
+            // Looking at settings or turning on Quick Review should not throw
+            // away an in-flight load. SetChoice, Escape and quit still cancel it.
             workspace.SettingsVisible = true;
             try
             {
-                using (SpeechOptions options = new SpeechOptions(workspace)) options.ShowDialog(this);
+                using (SpeechOptions options = new SpeechOptions(workspace))
+                {
+                    if (Program.IsFixture) options.Shown += delegate { options.BeginInvoke((Action)options.Close); };
+                    options.ShowDialog(this);
+                }
             }
             finally { workspace.SettingsVisible = false; }
         }
 
         private void ToggleSpeech()
         {
-            if (Program.IsFixture) return;
+            if (Program.IsFixture && (!StartupCheck.Enabled || workspace.ActiveSpeech != SpeechChoice.Parakeet)) return;
             if (workspace.ActiveSpeech == SpeechChoice.Windows) { ToggleWindowsSpeech(); return; }
             if (capture != null) { EndLocalRecording(); return; }
             if (decoding != null) { Say("Transcribing on this PC. Esc cancels.", false); return; }
@@ -347,11 +353,14 @@ namespace ProseWindows
             if (!InScope(Review)) { Say("Choose a writing field first or click inside Review.", true); return; }
             try
             {
-                capture = new WaveCapture();
+                capture = Program.IsFixture ? (IVoiceTake)new WaveCapture.Take() : new WaveCapture();
                 microphone.Text = "Stop   F8";
                 captureLimit.Start();
                 RefreshInsert();
                 Say("Recording locally for up to 45 seconds. F8 finishes the take. Esc cancels.", false);
+                // Start capture first, then overlap any missing model startup
+                // with the take, including the first one after an explicit Esc.
+                workspace.PrepareSelectedSpeech(this, false);
             }
             catch (Exception)
             {
@@ -392,7 +401,7 @@ namespace ProseWindows
             if (capture == null) return;
             captureLimit.Stop();
             byte[] wave;
-            WaveCapture microphoneTake = capture;
+            IVoiceTake microphoneTake = capture;
             capture = null;
             microphone.Text = "Dictate   F8";
             try

@@ -24,7 +24,7 @@ namespace ProseWindows
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             if (args.Length == 1 && (args[0] == "--test" || args[0] == "--demo" || args[0] == "--spoken" ||
-                args[0] == "--quick-check" || args[0] == "--quick-origin" ||
+                args[0] == "--quick-check" || args[0] == "--quick-origin" || args[0] == "--startup-check" ||
                 args[0] == "--accent" || args[0] == "--accent-whisper" ||
                 args[0] == "--accent-parakeet" || args[0] == "--accent-all"))
             {
@@ -33,6 +33,7 @@ namespace ProseWindows
                 Application.AddMessageFilter(filter);
                 try
                 {
+                    if (args[0] == "--startup-check") return StartupCheck.Run();
                     if (args[0] == "--quick-check" || args[0] == "--quick-origin")
                         return QuickChecks.Run(args[0] == "--quick-origin");
                     if (args[0].StartsWith("--accent", StringComparison.Ordinal))

@@ -42,6 +42,17 @@ jobs:
               throw "Reading failed. $($voice.failure) Transcript '$($voice.readingTranscript)'"
             }
             Write-Host "Public reading: $($voice.readingTranscript) $($voice.decodeMs) ms. Undo restored the original."
+            $latency = Start-Process -FilePath .\windows\out\ProseWindows.exe -ArgumentList '--startup-check' -PassThru
+            if (!$latency.WaitForExit(160000)) { $latency.Kill(); throw 'Timed F8 trials timed out.' }
+            $bench = Get-Content windows/out/evidence/startup.json -Raw | ConvertFrom-Json
+            if ($latency.ExitCode -or !$bench.passed -or !$bench.settingsPreservedLoad -or !$bench.canceled -or $bench.takes.Count -ne 9) {
+              throw "Timed F8 trials failed. $($bench.failure)"
+            }
+            foreach ($mode in 'serial','overlap','warm') {
+              $times = @($bench.takes | Where-Object mode -eq $mode | ForEach-Object secondF8ToReviewMs | Sort-Object)
+              if ($times.Count -ne 3) { throw 'Unbalanced startup trials' }
+              Write-Host "F8 $mode to Review ms $($times -join ', ')"
+            }
             python benchmarks/win-local/edges.py
             if ($LASTEXITCODE -ne 0) { throw 'Endpoint controls failed.' }
             python benchmarks/holdout.py $heldout

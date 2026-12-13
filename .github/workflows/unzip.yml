@@ -20,15 +20,21 @@ jobs:
           set -euo pipefail
           test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
           gh release download v0.6.0 -p Prose-Windows-Lab.zip -p Windows-Checks.zip
+          file=LibriSpeech-1272-135031-0018.wav
+          gh release download v0.6.0 -p "$file" --dir "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP" && echo "43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d  $file" | sha256sum -c -)
           gh release view v0.6.0 --json assets --jq '.assets[]|select(.name=="Prose-Windows-Lab.zip" or .name=="Windows-Checks.zip")|[.digest[7:],.name]|join("  ")' > sums
           test "$(wc -l < sums)" = 2
           sha256sum -c sums
-          test "$(unzip -p Windows-Checks.zip source.txt | tr -d '\r\n')" = "$GITHUB_SHA"
           cat sums
       - name: Unpack to a non-ASCII path, launch normally and exercise the extracted decoder
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $checks = Join-Path $env:RUNNER_TEMP 'Prose build checks'
+          Expand-Archive -LiteralPath Windows-Checks.zip -DestinationPath $checks
+          $revision = (Get-Content (Join-Path $checks 'source.txt') -Raw).Trim()
+          if ($revision -cne $env:GITHUB_SHA) { throw 'Release revision mismatch' }
           $homeDir = Join-Path $env:RUNNER_TEMP 'Prose release — Jo'
           $env:PROSE_ACCENT_DIR = Join-Path $env:RUNNER_TEMP 'separate-prose-accents'
           python benchmarks/fetch_accents.py $env:PROSE_ACCENT_DIR
@@ -55,12 +61,20 @@ jobs:
               if (!$normal.WaitForExit(2500)) { $normal.Kill(); $normal.WaitForExit() }
             }
           }
-          foreach ($mode in '--test','--accent-parakeet') {
+          foreach ($mode in '--test','--accent-parakeet','--startup-check') {
             $check = Start-Process -FilePath $app -WorkingDirectory $homeDir -ArgumentList $mode -PassThru
             if (!$check.WaitForExit(310000)) { $check.Kill(); throw 'Runtime check timeout' }
             if ($check.ExitCode -ne 0) { throw "Extracted app failed $mode" }
           }
           $ui = Get-Content (Join-Path $homeDir 'evidence\results.json') -Raw | ConvertFrom-Json
+          $startup = Get-Content (Join-Path $homeDir 'evidence\startup.json') -Raw | ConvertFrom-Json
+          if (!$startup.passed -or !$startup.settingsPreservedLoad -or !$startup.canceled -or $startup.takes.Count -ne 9) {
+            throw 'Incomplete native F8 timing trials'
+          }
+          foreach ($mode in 'serial','overlap','warm') {
+            $times = @($startup.takes | Where-Object mode -eq $mode | ForEach-Object secondF8ToReviewMs | Sort-Object)
+            Write-Host "Extracted F8 $mode to Review ms $($times -join ', ')"
+          }
           $speech = Get-Content (Join-Path $homeDir 'evidence\accents.json') -Raw | ConvertFrom-Json
           $final = $speech.engines[-1]
           if (!$ui.passed -or !$ui.styleChecked -or !$speech.requiredPassed -or !$final.complete -or

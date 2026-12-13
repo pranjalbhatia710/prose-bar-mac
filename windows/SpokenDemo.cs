@@ -28,10 +28,10 @@ namespace ProseWindows
 
     internal sealed partial class Demo
     {
-        private const string Reference = "Oh no, I'm quite sure he didn't.";
+        internal const string Reference = "Oh no, I'm quite sure he didn't.";
 
         // This CI-only path accepts just one identified CC BY recording.
-        private byte[] ReadingPcm()
+        internal static byte[] ReadingPcm()
         {
             string path = Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP"),
                 "LibriSpeech-1272-135031-0018.wav");

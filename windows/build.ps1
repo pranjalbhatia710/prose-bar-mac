@@ -36,7 +36,7 @@ $sources = @("$PSScriptRoot\ProseWindows.cs", "$PSScriptRoot\WindowChecks.cs",
              "$PSScriptRoot\LocalModel.cs", "$PSScriptRoot\WaveCapture.cs", "$PSScriptRoot\SpeechOptions.cs",
              "$PSScriptRoot\Parakeet.cs", "$PSScriptRoot\SpokenDemo.cs", "$PSScriptRoot\Motion.cs",
              "$PSScriptRoot\QuickReview.cs", "$PSScriptRoot\QuickChecks.cs", "$PSScriptRoot\Style.cs",
-             "$PSScriptRoot\QuickPaste.cs")
+             "$PSScriptRoot\QuickPaste.cs", "$PSScriptRoot\StartupCheck.cs")
 if ($InstallParakeet) {
     if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
         throw 'Packaging requires the disposable hosted Windows runner.'
