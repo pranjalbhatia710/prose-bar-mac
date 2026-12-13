@@ -44,6 +44,7 @@ namespace ProseWindows
                         {
                             Exercise(workspace, message);
                             SpeechProbe.Measure(message, Evidence);
+                            SetupChecks(workspace, message);
                         }
                         catch (Exception error) { RecordError(error); }
                         finally { workspace.ExitThread(); }
@@ -142,6 +143,47 @@ namespace ProseWindows
                 bitmap.Save(Path.Combine(Evidence, file), ImageFormat.Png);
             }
             Result.images.Add(file);
+        }
+
+        private static void SetupChecks(Workspace workspace, Writer message)
+        {
+            const string digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+            using (MemoryStream valid = new MemoryStream(new byte[] { 97, 98, 99 }))
+            using (MemoryStream changed = new MemoryStream(new byte[] { 97, 98, 100 }))
+                Check(LocalModel.Matches(valid, digest) && !LocalModel.Matches(changed, digest),
+                    "Setup | SHA-256 accepts a known fixture and rejects a one-byte change");
+            Check(LocalModel.Allowed(new Uri("https://release-assets.githubusercontent.com/")) &&
+                LocalModel.Allowed(new Uri("https://cdn-lfs.hf.co/")) &&
+                !LocalModel.Allowed(new Uri("http://github.com/")) &&
+                !LocalModel.Allowed(new Uri("https://github.com.example.org/")),
+                "Setup | Reject insecure and unrelated redirect hosts");
+            byte[] samples = new byte[8000];
+            bool silent = false, shortTake = false;
+            try { WaveCapture.Pack(samples, samples.Length); }
+            catch (InvalidDataException) { silent = true; }
+            samples[1] = 8;
+            try { WaveCapture.Pack(samples, 100); }
+            catch (InvalidDataException) { shortTake = true; }
+            Check(silent && shortTake, "Capture | Reject silent and short buffers without opening an audio device");
+            byte[] wave = WaveCapture.Pack(samples, samples.Length);
+            Check(wave.Length == samples.Length + 44 && BitConverter.ToInt32(wave, 24) == 16000 &&
+                BitConverter.ToInt16(wave, 22) == 1 && BitConverter.ToInt16(wave, 34) == 16 &&
+                BitConverter.ToInt32(wave, 40) == samples.Length && wave[45] == 8,
+                "Capture | PCM bytes form a 16 kHz mono WAV entirely in memory");
+            using (SpeechOptions setup = new SpeechOptions(workspace))
+            {
+                setup.Show(message);
+                Application.DoEvents();
+                Panel view = setup.Surface;
+                using (Bitmap image = new Bitmap(view.Width, view.Height, PixelFormat.Format32bppRgb))
+                {
+                    view.DrawToBitmap(image, view.ClientRectangle);
+                    image.Save(Path.Combine(Evidence, "08-speech-setup.png"), ImageFormat.Png);
+                }
+                Result.images.Add("08-speech-setup.png");
+                setup.Close();
+            }
+            Check(!workspace.UseWhisper, "Setup | Opening and closing the chooser leaves speech selection unchanged");
         }
 
         private static void Exercise(Workspace workspace, Writer message)

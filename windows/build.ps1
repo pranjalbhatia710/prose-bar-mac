@@ -30,7 +30,7 @@ if ($speechAssembly) {
 }
 $sources = @("$PSScriptRoot\ProseWindows.cs", "$PSScriptRoot\WindowChecks.cs",
              "$PSScriptRoot\Demo.cs", "$PSScriptRoot\SpeechProbe.cs", "$PSScriptRoot\AccentBench.cs",
-             "$PSScriptRoot\LocalModel.cs", "$PSScriptRoot\WaveCapture.cs")
+             "$PSScriptRoot\LocalModel.cs", "$PSScriptRoot\WaveCapture.cs", "$PSScriptRoot\SpeechOptions.cs")
 & "$framework\csc.exe" /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /warn:4 /warnaserror+ @refs "/out:$exe" @sources
 if ($LASTEXITCODE -ne 0) { throw 'The Windows companion did not compile.' }
 Copy-Item -LiteralPath "$PSScriptRoot\README.md" -Destination $outDir -Force
@@ -46,7 +46,7 @@ if ($Test) {
     $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
     $result.checks | ForEach-Object { Write-Host $_ }
     Write-Host "Native windows: $($result.windows), captures: $($result.images.Count), speech: $($result.speech)"
-    if ($process.ExitCode -ne 0 -or !$result.passed -or $result.windows -ne 3 -or $result.images.Count -ne 7) {
+    if ($process.ExitCode -ne 0 -or !$result.passed -or $result.windows -ne 3 -or $result.images.Count -ne 8) {
         throw "Native window checks failed. $($result.failure)"
     }
     $probe = Get-Content -LiteralPath "$outDir\evidence\speech.json" -Raw -Encoding UTF8 | ConvertFrom-Json

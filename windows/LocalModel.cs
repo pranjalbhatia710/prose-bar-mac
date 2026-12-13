@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
+using System.Runtime.Serialization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -11,6 +13,15 @@ using System.Threading.Tasks;
 
 namespace ProseWindows
 {
+    [DataContract]
+    internal sealed class DecoderStats
+    {
+        [DataMember] public bool reusedVerifiedFiles = false;
+        [DataMember] public long prepareMs = 0, processMs = 0;
+        [DataMember] public int exitCode = -1, stdoutChars = 0, stderrChars = 0;
+        [DataMember] public string diagnostic = "preparing";
+    }
+
     // Only explicit setup calls EnsureInstalled. Decode has no network path.
     internal static class LocalModel
     {
@@ -54,7 +65,7 @@ namespace ProseWindows
             File.WriteAllText(Choice, enabled ? "whisper" : "windows", Encoding.ASCII);
         }
 
-        private static bool Matches(Stream input, string digest)
+        internal static bool Matches(Stream input, string digest)
         {
             using (SHA256 sha = SHA256.Create())
             {
@@ -72,7 +83,7 @@ namespace ProseWindows
             Fetch(Model, root, Weights, ModelHash, WeightBytes, "English model", progress, stop);
         }
 
-        private static bool Allowed(Uri uri)
+        internal static bool Allowed(Uri uri)
         {
             string host = uri.IdnHost.ToLowerInvariant();
             return uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
@@ -173,36 +184,85 @@ namespace ProseWindows
                 throw new InvalidDataException("Missing whisper-cli.");
         }
 
-        // Keep the verified files read-locked through the entire child process.
-        // The temporary folder contains runtime files alone. Audio goes to stdin.
-        internal static string Decode(string root, byte[] wave, CancellationToken cancel)
+        private static readonly object SessionLock = new object();
+        private static VerifiedFiles session;
+
+        private sealed class VerifiedFiles : IDisposable
+        {
+            internal readonly string Root, Work;
+            private readonly List<FileStream> handles = new List<FileStream>();
+
+            internal VerifiedFiles(string root, CancellationToken cancel)
+            {
+                Root = root;
+                Work = Path.Combine(root, "run-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    FileStream model = File.OpenRead(Path.Combine(root, Weights));
+                    handles.Add(model);
+                    FileStream zip = File.OpenRead(Path.Combine(root, Archive));
+                    handles.Add(zip);
+                    if (model.Length != WeightBytes || zip.Length > ZipLimit ||
+                        !Matches(model, ModelHash) || !Matches(zip, RuntimeHash))
+                        throw new InvalidDataException("Speech files did not match their pinned hashes.");
+                    cancel.ThrowIfCancellationRequested();
+                    Directory.CreateDirectory(Work);
+                    ExtractEngine(zip, Work);
+                    foreach (string file in Directory.GetFiles(Work)) handles.Add(File.OpenRead(file));
+                }
+                catch { Dispose(); throw; }
+            }
+
+            public void Dispose()
+            {
+                foreach (FileStream stream in handles) stream.Dispose();
+                handles.Clear();
+                try { if (Directory.Exists(Work)) Directory.Delete(Work, true); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+
+        // One validation per session. Keep Windows read locks on weights, archive,
+        // executable and DLLs until switching engines or closing the application.
+        internal static void Release()
+        {
+            lock (SessionLock)
+            {
+                if (session != null) session.Dispose();
+                session = null;
+            }
+        }
+
+        internal static string Decode(string root, byte[] wave, CancellationToken cancel, DecoderStats stats = null)
         {
             cancel.ThrowIfCancellationRequested();
             if (wave == null || wave.Length < 44 || wave.Length > 1500000)
                 throw new InvalidDataException("Invalid WAV size.");
-            using (FileStream model = File.OpenRead(Path.Combine(root, Weights)))
-            using (FileStream zip = File.OpenRead(Path.Combine(root, Archive)))
+            if (stats == null) stats = new DecoderStats();
+            Stopwatch elapsed = Stopwatch.StartNew();
+            lock (SessionLock)
             {
-                if (model.Length != WeightBytes || zip.Length > ZipLimit ||
-                    !Matches(model, ModelHash) || !Matches(zip, RuntimeHash))
-                    throw new InvalidDataException("Speech files did not match their pinned hashes.");
                 cancel.ThrowIfCancellationRequested();
-                string work = Path.Combine(root, "run-" + Guid.NewGuid().ToString("N"));
-                Directory.CreateDirectory(work);
-                try
-                {
-                    ExtractEngine(zip, work);
-                    return Recognize(work, wave, cancel);
-                }
-                finally { Directory.Delete(work, true); }
+                if (session != null && session.Root != root) Release();
+                stats.reusedVerifiedFiles = session != null;
+                if (session == null) session = new VerifiedFiles(root, cancel);
+                stats.prepareMs = elapsed.ElapsedMilliseconds;
+                stats.diagnostic = "launch";
+                elapsed.Restart();
+                try { return Recognize(session.Work, wave, cancel, stats); }
+                finally { stats.processMs = elapsed.ElapsedMilliseconds; }
             }
         }
 
-        private static string Recognize(string work, byte[] wave, CancellationToken cancel)
+        private static string Recognize(string work, byte[] wave, CancellationToken cancel, DecoderStats stats)
         {
             int threads = Math.Min(Environment.ProcessorCount, 4);
+            // v1.9.2 cli.cpp:1045-1052 defaults the output basename to the input.
+            // Stdin "-" would disable the segment callback. A non-dash basename
+            // keeps that callback on stdout. No output-format flag means no file.
             ProcessStartInfo start = new ProcessStartInfo(Path.Combine(work, "whisper-cli.exe"),
-                "-m ..\\" + Weights + " -l en -t " + threads + " -ng -nt -np -nf -f -");
+                "-m ..\\" + Weights + " -l en -t " + threads + " -ng -nt -np -nf -of prose -f -");
             start.UseShellExecute = false;
             start.CreateNoWindow = true;
             start.WorkingDirectory = work;
@@ -229,15 +289,25 @@ namespace ProseWindows
                 timeout.CancelAfter(60000);
                 try
                 {
+                    stats.diagnostic = "pipe";
                     Task<string> output = child.StandardOutput.ReadToEndAsync();
                     Task<string> errors = child.StandardError.ReadToEndAsync();
                     child.StandardInput.BaseStream.Write(wave, 0, wave.Length);
                     child.StandardInput.Close();
                     if (!child.WaitForExit(60000)) throw new TimeoutException();
                     timeout.Token.ThrowIfCancellationRequested();
-                    if (!Task.WaitAll(new Task[] { output, errors }, 3000) || child.ExitCode != 0)
-                        throw new InvalidOperationException("Whisper did not return a transcript.");
+                    stats.exitCode = child.ExitCode;
+                    if (!Task.WaitAll(new Task[] { output, errors }, 3000)) throw new TimeoutException();
+                    stats.stdoutChars = output.Result.Length;
+                    stats.stderrChars = errors.Result.Length;
                     string text = output.Result.Trim();
+                    stats.diagnostic = errors.Result.Contains("without any other '--output") ? "no-output-writer" :
+                        errors.Result.Contains("failed to read audio") ? "input-decode-failed" :
+                        errors.Result.Contains("failed to load") ? "model-load-failed" :
+                        child.ExitCode != 0 ? "process-error" : text.Length == 0 ? "empty-result" : "received";
+                    if (child.ExitCode != 0) throw new InvalidOperationException("Whisper did not return a transcript.");
+                    if (Directory.GetFiles(work, "prose*").Length != 0)
+                        throw new InvalidDataException("Unexpected speech output file.");
                     if (text.Length > 16000 || text.IndexOf('\0') >= 0)
                         throw new InvalidDataException("Unexpected transcript.");
                     return Regex.Replace(text, @"\s+", " ");

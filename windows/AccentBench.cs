@@ -40,12 +40,14 @@ namespace ProseWindows
         [DataMember] public double seconds;
         [DataMember] public long finalMs;
         [DataMember] public bool insertVerified, undoVerified;
+        [DataMember(EmitDefaultValue = false)] public DecoderStats decoder = null;
     }
 
     [DataContract]
     internal sealed class Condition
     {
         [DataMember] public string engine;
+        [DataMember] public bool complete = false;
         [DataMember] public List<ClipScore> rows = new List<ClipScore>();
         [DataMember] public int referenceWords, wordEdits, swappedEdits, missingFinals, editFailures;
         [DataMember] public int slowerWords, slowerEdits, fasterWords, fasterEdits;
@@ -59,6 +61,7 @@ namespace ProseWindows
             swappedEdits = rows.Sum(row => row.swappedEdits);
             missingFinals = rows.Count(row => row.state != "recognized");
             editFailures = rows.Count(row => row.state == "recognized" && (!row.insertVerified || !row.undoVerified));
+            complete = missingFinals == 0 && editFailures == 0;
             slowerWords = rows.Where(row => row.pace == "slower").Sum(row => row.referenceWords);
             slowerEdits = rows.Where(row => row.pace == "slower").Sum(row => row.wordEdits);
             fasterWords = referenceWords - slowerWords;
@@ -79,7 +82,7 @@ namespace ProseWindows
         private const string Revision = "ccdbc4e8a8b09450eb5fa07e02b9004853fcebd5";
         [DataMember] public string revision = Revision;
         [DataMember] public string source = "Sanabria et al., EdAcc test subset, https://doi.org/10.7488/ds/7914. Selected and paired. CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/";
-        [DataMember] public string timing = "Whole WAV in memory to Review. Includes engine creation and per-call model verification, extraction and process start. Excludes file reads, installation, microphone and insertion. p95 nearest rank, all attempts.";
+        [DataMember] public string timing = "Whole WAV in memory to Review. Includes engine creation and process start, plus verification and extraction on first Whisper call. Excludes recording reads, installation, microphone and insertion. p95 nearest rank, all attempts.";
         [DataMember] public string scoring = "Word edit distance, case and punctuation folded, internal apostrophes kept. Missing finals count as all deletions. Swapped control uses the other reference for that speaker.";
         [DataMember] public string status = "starting", failure = "", model = "", modelSha256 = "", runtimeSha256 = "";
         [DataMember] public long setupMs = 0;
@@ -138,8 +141,8 @@ namespace ProseWindows
                 string speed = ((pairNumber + index) % 2 == 1) ? "slower" : "faster";
                 if (!Regex.IsMatch(clip.id, @"^edacc_\d{2}_\d{5}$") || clip.pair != pairNumber ||
                     clip.pace != speed || clip.seconds < 1.5 || clip.seconds > 5.1 || clip.referenceWords < 6 ||
-                    clip.referenceWords > 16 || clip.reference.Split(' ').Length != clip.referenceWords ||
-                    clip.accent.Length > 80 || !Regex.IsMatch(clip.reference, @"^[a-zA-Z ']+$"))
+                    clip.referenceWords > 16 || Regex.Split(clip.reference.Trim(), @"\s+").Length != clip.referenceWords ||
+                    clip.accent.Length > 80 || !Regex.IsMatch(clip.reference, @"^[a-zA-Z'\s]+$"))
                     throw new InvalidDataException("Unexpected clip metadata.");
                 ReadWave(path, clip);
             }
@@ -196,7 +199,11 @@ namespace ProseWindows
                 }
                 status = engines.All(c => c.missingFinals == 0 && c.editFailures == 0) ? "complete" : "incomplete";
             }
-            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+            finally
+            {
+                LocalModel.Release();
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+            }
         }
 
         private Condition Measure(Writer window, FixtureSet set, string input, string modelFolder)
@@ -215,10 +222,11 @@ namespace ProseWindows
                 Utterance clip = set.clips[i];
                 byte[] wave = ReadWave(input, clip);
                 ProbeTake take = new ProbeTake { reference = clip.reference };
+                DecoderStats stats = modelFolder == null ? null : new DecoderStats();
                 Stopwatch elapsed = Stopwatch.StartNew();
                 try
                 {
-                    if (modelFolder != null) MeasureWhisper(window, modelFolder, wave, take);
+                    if (modelFolder != null) MeasureWhisper(window, modelFolder, wave, take, stats);
 #if LOCAL_SPEECH
                     else using (MemoryStream stream = new MemoryStream(wave, false))
                         SpeechProbe.MeasureTake(window, recognizer, stream, take);
@@ -237,7 +245,7 @@ namespace ProseWindows
                 condition.rows.Add(new ClipScore {
                     id = clip.id, pair = clip.pair, accent = clip.accent, pace = clip.pace, seconds = clip.seconds,
                     state = take.state, referenceWords = clip.referenceWords, wordEdits = take.wordEdits,
-                    swappedEdits = swapped.wordEdits, finalMs = take.elapsedMs,
+                    swappedEdits = swapped.wordEdits, finalMs = take.elapsedMs, decoder = stats,
                     insertVerified = take.insertVerified, undoVerified = take.undoVerified
                 });
                 if (take.referenceWords != clip.referenceWords) throw new InvalidDataException();
@@ -246,7 +254,7 @@ namespace ProseWindows
             return condition;
         }
 
-        private static void MeasureWhisper(Writer window, string modelFolder, byte[] wave, ProbeTake take)
+        private static void MeasureWhisper(Writer window, string modelFolder, byte[] wave, ProbeTake take, DecoderStats stats)
         {
             const string original = "Replace this sentence.";
             window.Body.Text = original;
@@ -257,7 +265,7 @@ namespace ProseWindows
             Stopwatch clock = Stopwatch.StartNew();
             using (CancellationTokenSource stop = new CancellationTokenSource(45000))
             {
-                Task<string> job = Task.Run(() => LocalModel.Decode(modelFolder, wave, stop.Token));
+                Task<string> job = Task.Run(() => LocalModel.Decode(modelFolder, wave, stop.Token, stats));
                 while (!job.IsCompleted)
                 {
                     Application.DoEvents();

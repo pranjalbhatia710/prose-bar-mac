@@ -11,6 +11,8 @@ namespace ProseWindows
 {
     internal static class Program
     {
+        internal static bool IsFixture { get; private set; }
+
         [STAThread]
         private static int Main(string[] args)
         {
@@ -20,6 +22,7 @@ namespace ProseWindows
             if (args.Length == 1 && (args[0] == "--test" || args[0] == "--demo" ||
                 args[0] == "--accent" || args[0] == "--accent-whisper"))
             {
+                IsFixture = true;
                 FixtureInput filter = new FixtureInput();
                 Application.AddMessageFilter(filter);
                 try
@@ -33,7 +36,8 @@ namespace ProseWindows
             using (Workspace workspace = new Workspace())
             {
                 workspace.Open(0);
-                Application.Run(workspace);
+                try { Application.Run(workspace); }
+                finally { LocalModel.Release(); }
             }
             return 0;
         }
@@ -45,10 +49,20 @@ namespace ProseWindows
         private readonly Dictionary<int, Writer> open = new Dictionary<int, Writer>();
 
         internal readonly bool Demonstrating;
+        internal bool UseWhisper { get; private set; }
+
+        internal void SetChoice(bool whisper)
+        {
+            LocalModel.Select(whisper);
+            if (!whisper) LocalModel.Release();
+            UseWhisper = whisper;
+            foreach (Writer item in open.Values) item.SpeechChoiceChanged(true);
+        }
 
         internal Workspace(bool demonstrating = false)
         {
             Demonstrating = demonstrating;
+            UseWhisper = !Program.IsFixture && LocalModel.IsSelected();
         }
 
         internal Writer Open(int kind)
@@ -236,8 +250,10 @@ namespace ProseWindows
             };
 
             AddLabel("Prose", 28, 13, 148, 43, 28, Ink, true);
-            AddLabel(workspace.Demonstrating ? "WINDOWS     /     SYNTHETIC TYPING" : "WINDOWS     /     LOCAL",
-                31, 58, 280, 19, 12, Muted, true);
+            speechLabel = AddLabel(workspace.Demonstrating ? "WINDOWS     /     SYNTHETIC TYPING" : "WINDOWS     /     LOCAL",
+                31, 58, 223, 19, 12, Muted, true);
+            Command("Speech   F4", 259, 26, 112, OpenSpeechOptions, false).Anchor =
+                AnchorStyles.Top | AnchorStyles.Right;
             for (int n = 0; n < Titles.Length; n++)
             {
                 int index = n;
@@ -286,7 +302,7 @@ namespace ProseWindows
             Shown += delegate { Body.Focus(); };
             Deactivate += delegate
             {
-                if (Listening) StopSpeech(true);
+                if (Busy) StopSpeech(true);
                 InvalidateTarget("Window changed. Set the target again or copy the draft.");
             };
 #if LOCAL_SPEECH
@@ -305,6 +321,7 @@ namespace ProseWindows
             Spot.Text = "Type or paste a draft";
 #endif
             FormClosed += delegate { StopSpeech(true); limit.Dispose(); };
+            ConfigureSpeech();
         }
 
         private static Font Face(float pixels, bool bold)
@@ -427,7 +444,7 @@ namespace ProseWindows
 
         private void RefreshInsert()
         {
-            insert.Enabled = HasTarget && !Listening && !String.IsNullOrWhiteSpace(Review.Text);
+            insert.Enabled = HasTarget && !Busy && !String.IsNullOrWhiteSpace(Review.Text);
         }
 
         private void InvalidateTarget(string reason)
@@ -472,7 +489,7 @@ namespace ProseWindows
         {
             Applied = false;
             Destination target = bound;
-            if (Listening) { Say("Finish dictation with F8 before inserting.", true); return; }
+            if (Busy) { Say("Finish dictation and review the transcript before inserting.", true); return; }
             if (target == null)
             {
                 Say("No insertion. Select a target with F2 or copy the draft.", true);
@@ -573,6 +590,7 @@ namespace ProseWindows
             else if (keys == (Keys.Control | Keys.D2)) workspace.Open(1);
             else if (keys == (Keys.Control | Keys.D3)) workspace.Open(2);
             else if (keys == Keys.F2) Pin();
+            else if (keys == Keys.F4) OpenSpeechOptions();
             else if (keys == Keys.F8) { if (!workspace.Demonstrating) ToggleSpeech(); }
             else if (keys == Keys.Escape) Release();
             else if (keys == (Keys.Control | Keys.Enter)) Insert();
@@ -658,7 +676,7 @@ namespace ProseWindows
             });
         }
 
-        private void ToggleSpeech()
+        private void ToggleWindowsSpeech()
         {
             if (Listening) { StopSpeech(false); return; }
             if (Body.Focused || Heading.Focused) Pin();
@@ -672,7 +690,7 @@ namespace ProseWindows
                 RecognizerInfo selected = SelectRecognizer();
                 if (selected == null)
                 {
-                    Say("No Windows desktop recognizer installed. Type or paste in Review.", true);
+                    Say("No Windows speech pack. Press F4 for Whisper or type in Review.", true);
                     return;
                 }
                 BeginTake(selected, delegate(SpeechRecognitionEngine instance)
@@ -707,7 +725,7 @@ namespace ProseWindows
             catch (InvalidOperationException) { /* Window closed during recognition. */ }
         }
 
-        private void StopSpeech(bool cancel)
+        private void StopWindowsSpeech(bool cancel)
         {
             if (!Listening || (finishing && !cancel)) return;
             limit.Stop();
@@ -737,12 +755,12 @@ namespace ProseWindows
 #else
         private bool Listening { get { return false; } }
         internal static string SpeechCapability() { return "Typed input build. No speech runtime found."; }
-        private void ToggleSpeech()
+        private void ToggleWindowsSpeech()
         {
             microphone.Text = "Type only";
             Say("This build has no desktop speech runtime. Type or paste a draft below.", true);
         }
-        private void StopSpeech(bool cancel) { }
+        private void StopWindowsSpeech(bool cancel) { }
 #endif
     }
 }

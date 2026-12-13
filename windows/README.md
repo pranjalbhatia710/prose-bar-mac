@@ -17,6 +17,7 @@ A native scratchpad with three separate windows for a message, an email and a no
 | Ctrl+1, Ctrl+2, Ctrl+3 | Open or switch to Message, Email or Notes |
 | Tab, Shift+Tab | Move between the fields |
 | F2 | Bind the current caret or selection and move to Review |
+| F4 | Choose a speech engine or install Whisper on x64 Windows |
 | F8 | Dictate one phrase or finish listening, when local speech is available |
 | Ctrl+Enter | Insert the draft into the checked target once |
 | Ctrl+Z | Use the focused field’s native Undo |
@@ -26,13 +27,31 @@ A native scratchpad with three separate windows for a message, an email and a no
 
 The conversation label is for reference. Email subjects and note titles accept a single line. If the field, text, caret or window changes, check the retained draft and set a fresh target. If an edit could not be verified, inspect the field before trying again.
 
-## Speech and privacy
+## Choose local speech
 
-**F8** uses an installed [Windows desktop speech recognizer](https://learn.microsoft.com/en-us/dotnet/api/system.speech.recognition.speechrecognitionengine?view=netframework-4.8.1) in the app process. Use an available microphone and a Windows desktop speech language pack. The app prefers the recognizer matching the Windows display language, otherwise the first installed recognizer. Speak a short phrase and pause. F8 also requests a stop. After 45 seconds the app asks the recognizer to finish. An unanswered stop request cancels the take after another five seconds. Recognized words are appended to Review. Check names, dates and commitments before inserting.
+Press **F4** before starting a take. Opening the chooser does not turn on the microphone. You can always type or paste instead.
 
-Speech can be unavailable on Windows Server or systems missing the desktop runtime, a compatible speech pack or microphone access. Manual input remains available. This Windows preview has no bundled model, accent benchmark or connection to the Mac speech engine.
+* **Windows speech** is the default. It uses an installed [Windows desktop speech recognizer](https://learn.microsoft.com/en-us/dotnet/api/system.speech.recognition.speechrecognitionengine?view=netframework-4.8.1) with a dictation grammar. Prose prefers the display language, then the first installed speech pack. Press **F8**, speak a short phrase and pause. F8 also requests a stop. This option requires a compatible installed recognizer and the Windows desktop speech runtime.
+* **Whisper Small English** runs on a 64-bit x86 CPU. Choose **Download and use** for the optional one-time setup, about 198 MB. It downloads from GitHub and Hugging Face over HTTPS and checks pinned SHA-256 digests. Press **F8** to record and **F8** again to finish. The engine starts after you stop. It can take several seconds on a CPU. No account, key or model API is used.
 
-Prose has no network client, account, key, global keyboard hook or automatic clipboard writes. During normal use the app does not save your writing or recordings to disk. Windows clipboard history or sync can keep text you choose to copy. Avoid sensitive text. There is no autosave.
+For both engines, click in your message or select the words to replace before pressing F8. The microphone requires Windows permission. A take is limited to 45 seconds. **Esc** cancels. Check names, dates, negations and commitments in **Review** before inserting. Prose never sends a message.
+
+If Whisper is unavailable or verification fails, open **F4** and choose **Verify and use** to check and repair the files, or choose **Use Windows**. A missing or blocked component leaves typing available. Reinstalling may require the full download. The app does not change Windows security settings.
+
+## Privacy and storage
+
+Prose opens the microphone only when you start dictation. The Whisper path keeps a fixed in-memory recording buffer, then pipes WAV bytes to the verified local executable over standard input. A temporary folder holds the engine files until you switch engines or exit. Prose does not write recordings or drafts to disk or send them to a transcription service. The optional setup contacts download hosts. Windows clipboard history or sync may keep a copy of text you explicitly copy. Closing a window discards your writing.
+
+Your speech choice and downloaded package live under `%LOCALAPPDATA%\Prose\Windows`. Switch to Windows speech, exit Prose and remove `whisper-1.9.2-small-en-q5_1` from that folder to reclaim space. You can remove `speech-choice.txt` to reset the choice.
+
+### Optional package sources
+
+The Windows executable does not bundle third-party speech binaries or weights. The installer downloads the official CPU archive and the quantized English model directly. Before the first take in a session Prose rechecks both files and extracts the runtime. It holds Windows read locks on the archive, weights, executable and libraries until you switch engines or exit.
+
+| Component | Origin and license | Pinned SHA-256 |
+| --- | --- | --- |
+| whisper.cpp v1.9.2, Windows x64 CPU | [Release archive and digest](https://github.com/ggml-org/whisper.cpp/releases/expanded_assets/v1.9.2), [MIT, ggml authors](https://github.com/ggml-org/whisper.cpp/blob/v1.9.2/LICENSE) | `49dcc16de826f20bd53d44f947a1ae49dfa81f86cad67a64d80820cb192d674a` |
+| Whisper Small English, Q5_1, 190,098,681 bytes | [Pinned model](https://huggingface.co/ggerganov/whisper.cpp/blob/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.en-q5_1.bin), [MIT, OpenAI](https://github.com/openai/whisper/blob/main/LICENSE) | `bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30` |
 
 ## Reproduce the native checks
 
@@ -56,9 +75,28 @@ The checks dispatch commands directly. To check physical keys and the mouse, rep
 >
 > I might not be free Friday after six.
 
-Both clips use the same open dictation grammar, completion callback and Review box as F8. The test inserts and undoes each returned transcript in an app-owned fixture. It never substitutes the expected words. Review the actual transcript, word-edit distance, whether the literal word “not” was present, and the insertion and Undo flags. The count ignores punctuation and case and treats “6” and “six” as different. Elapsed time covers recognizer creation through the return to Review, excluding synthesis.
+Both Windows speech clips use the same open dictation grammar, completion callback and Review box as F8. The test inserts and undoes each returned transcript in an app-owned fixture. It never substitutes the expected words. Review the actual transcript, word-edit distance, whether the literal word “not” was present, and the insertion and Undo flags. The count ignores punctuation and case and treats “6” and “six” as different. Elapsed time covers recognizer creation through the return to Review, excluding synthesis.
 
 A successful editor check alone says nothing about recognition accuracy. The speech report distinguishes measured results, missing components, errors and an incomplete run. Two synthesized samples cannot measure live dictation, accents or performance in noise.
+
+## Compare two engines on recorded speech
+
+Use a disposable GitHub-hosted Windows runner with a 15-minute job limit. From the source root, stage the pinned public recordings using the repository’s [EdAcc fetcher](../benchmarks/fetch_accents.py) and run the comparison in PowerShell.
+
+```powershell
+$env:PROSE_ACCENT_DIR = Join-Path $env:RUNNER_TEMP 'prose-accents'
+python benchmarks/fetch_accents.py $env:PROSE_ACCENT_DIR
+if ($LASTEXITCODE -ne 0) { throw 'Fixture verification failed.' }
+./windows/build.ps1 -Test -Accent -InstallWhisper
+```
+
+The benchmark downloads its own verified engine and model into runner temporary storage. Omit `-InstallWhisper` to run only the Windows recognizer. The report at `windows/out/evidence/accents.json` contains public clip IDs, speaker-provided accent descriptions, scores and timings. Keep the input WAVs and reference manifest on the disposable runner. No raw speech, references or recognized words are exported in this report.
+
+Sixteen different English turns from eight people give 167 reference words. Each person contributes a slower and a faster turn. Both engines receive the same complete clips in the same order without the references. Each final is checked by inserting and undoing it in an app-owned field. Word error rate is total word edits divided by 167. The swapped control scores the same transcripts against each speaker’s other reference. A missing final costs one deletion per reference word and makes the run incomplete. Inspect the report even after a nonzero exit.
+
+Timing covers the complete in-memory WAV through arrival in Review, including engine launch on every call. The first Whisper call also includes verification and extraction. Per-clip diagnostics report timing, process status and output size without recording text. It excludes downloading, reading the recording and insertion. The median uses the center two observations. The nearest-rank 95th percentile here is the maximum. These times cannot be compared directly with streaming Stop latency on Mac. A result for one speaker cannot establish accuracy across an accent or an effect of speaking speed.
+
+See the [test design and limits](../benchmarks/README.md). The recordings come from Sanabria et al., [The Edinburgh International Accents of English Corpus](https://doi.org/10.7488/ds/7914), University of Edinburgh, via the [pinned test subset](https://huggingface.co/datasets/abdsha12345/english-asr-testsets/tree/ccdbc4e8a8b09450eb5fa07e02b9004853fcebd5). This selection pairs and reorders 16 test clips. The selected EdAcc descriptions are credited under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 ## Capture the typing demo
 
