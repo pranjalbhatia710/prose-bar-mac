@@ -61,7 +61,7 @@ namespace ProseWindows
         private const Keys Confirm = Keys.Control | Keys.Enter;
         private readonly string directoryPath;
         private readonly bool reading;
-        private const string OriginalDraft = "i will send the revised drawings by noon on Tuesday";
+        private const string OriginalDraft = "i just wanted to let you know that i will send the revised drawings by noon on Tuesday";
         private const string ChatDraft = "i'll send the revised drawings by noon on Tuesday";
         private const string FormalDraft = "I will send the revised drawings by noon on Tuesday.";
         private readonly Recording recording = new Recording();
@@ -199,6 +199,18 @@ namespace ProseWindows
             }
         }
 
+        private IEnumerable<Beat> ReviewFrames(Writer window, string scene, string expected)
+        {
+            long start = clock.ElapsedMilliseconds;
+            do
+            {
+                Assert(window.Review.Text == expected && window.StyleActive, "Preview changed during motion.");
+                yield return new Beat(window, scene, 16);
+            } while (clock.ElapsedMilliseconds - start < 540);
+            Assert(window.Review.Text == expected && window.StyleActive, "Incomplete preview.");
+            yield return new Beat(window, scene, 965);
+        }
+
         private IEnumerable<Beat> Steps(Writer message)
         {
             recording.label = "Same draft  /  two local styles";
@@ -210,7 +222,7 @@ namespace ProseWindows
             foreach (Beat step in TypeDraft(message, "message")) yield return step;
             message.TestCommand(Keys.F6);
             Assert(message.StyleActive && message.Review.Text == ChatDraft && message.Body.Text == prior, "Message preview failed.");
-            yield return new Beat(message, "message-style", 1460);
+            foreach (Beat step in ReviewFrames(message, "message-style", ChatDraft)) yield return step;
             message.TestCommand(Confirm);
             Assert(message.Applied && message.Body.Text == ChatDraft, "Message insertion failed.");
             yield return new Beat(message, "message-inserted", 1250);
@@ -241,7 +253,7 @@ namespace ProseWindows
             yield return new Beat(mail, "email-rebound", 770);
             mail.TestCommand(Keys.F6);
             Assert(mail.StyleActive && mail.Review.Text == FormalDraft && mail.Body.Text == original, "Email preview failed.");
-            yield return new Beat(mail, "email-style", 1500);
+            foreach (Beat step in ReviewFrames(mail, "email-style", FormalDraft)) yield return step;
             mail.TestCommand(Confirm);
             Assert(mail.Applied && mail.Body.Text == intro + FormalDraft + end && message.Body.Text == prior,
                 "Unexpected result after explicit re-binding.");

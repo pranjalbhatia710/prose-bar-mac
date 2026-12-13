@@ -40,9 +40,27 @@ namespace ProseWindows
             return true;
         }
 
+        private static readonly string[] Introductions = {
+            "I just wanted to let you know that ",
+            "I wanted to let you know that ",
+            "Just wanted to let you know that "
+        };
+
         private string SuggestStyle(string draft)
         {
-            if (draft.Length <= 7 || draft.IndexOf('\n') >= 0 || draft.IndexOf('\r') >= 0 ||
+            if (draft.IndexOf('\n') >= 0 || draft.IndexOf('\r') >= 0) return null;
+            string original = draft;
+            // One exact, optional lead-in only. Never skim ahead to the next
+            // "I will" and accidentally discard a condition or uncertainty.
+            foreach (string prefix in Introductions)
+            {
+                if (draft.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    draft = draft.Substring(prefix.Length);
+                    break;
+                }
+            }
+            if (draft.Length <= 7 ||
                 !(draft.StartsWith("i will ", StringComparison.Ordinal) ||
                   draft.StartsWith("I will ", StringComparison.Ordinal)) ||
                 !Char.IsLetter(draft[7])) return null;
@@ -56,7 +74,7 @@ namespace ProseWindows
             if (kind != 1) return null;
             string result = "I" + draft.Substring(1);
             if (PlainEnding(draft)) result += ".";
-            return result == draft || result.Length > Review.MaxLength ? null : result;
+            return result == original || result.Length > Review.MaxLength ? null : result;
         }
 
         private void RefreshStyle()
@@ -112,7 +130,7 @@ namespace ProseWindows
             string after = SuggestStyle(before);
             if (after == null)
             {
-                Say("No change. F6 works on a single line starting with “I will” or “i will”.", false);
+                Say("No change suggested. F6 previews a short opening built around “I will”.", false);
                 return;
             }
             preview = new StyleDraft {
@@ -120,6 +138,7 @@ namespace ProseWindows
             };
             Review.Text = after;
             Review.Select(Review.TextLength, 0);
+            if (ink != null) ink.ReviewChange();
             Say("Review only. F6 restores the original. Editing the preview keeps your changes.", false);
         }
     }

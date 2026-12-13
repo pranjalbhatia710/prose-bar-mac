@@ -136,6 +136,24 @@ def render(src, target):
         raise ValueError("Capture clock reversed")
     win = os.environ["RUNNER_OS"] == "Windows"
     audit = audit_suggestions(src,frames) if src.name == "styles" else None
+    motion = {}
+    if win and src.name == "demo":
+        if meta["sample"] != "i just wanted to let you know that i will send the revised drawings by noon on Tuesday":
+            raise ValueError("Different input across the two platforms")
+        for scene in ("message-style","email-style"):
+            marks = set()
+            for f in frames:
+                if f["scene"] != scene:
+                    continue
+                file = src / f["file"]
+                if file.parent != src or file.suffix != ".png":
+                    raise ValueError("Unexpected native frame")
+                with Image.open(file) as view:
+                    marks.add(hashlib.sha256(view.crop((31,18,65,53)).tobytes()).digest())
+            motion[scene] = len(marks)
+            print("Windows signature states", scene, len(marks))
+            if len(marks) < 3:
+                raise ValueError("Missing native signature motion")
     reading = src.name == "reading"
     width, height = (1200, 1024) if win else (1440, 944)
     if src.name == "quick":
@@ -248,6 +266,8 @@ def render(src, target):
                   nativeSizes=sorted(sizes), sha256=hashlib.sha256(target.read_bytes()).hexdigest())
     if audit:
         record["wholeSentences"] = audit
+    if motion:
+        record["signatureVariants"] = motion
     if reading:
         import array
         sound = subprocess.check_output([ff,"-v","error","-i",str(target),"-map","0:a:0",

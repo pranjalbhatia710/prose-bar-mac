@@ -34,6 +34,8 @@ import AppKit
 
     static func styles(_ pad:ProsePad, scene:((String)->Void)? = nil) async throws {
         let sample = ProsePad.example
+        let source = "i just wanted to let you know that i will send the revised drawings by noon on Tuesday"
+        guard sample.utf8.elementsEqual(source.utf8) else { throw Failure("Cross-platform sample drift") }
         guard pad.field.string.isEmpty else { throw Failure("The scratchpad was not empty") }
         pad.select(.messages)
         pad.sample()
@@ -46,6 +48,12 @@ import AppKit
             try await wait(scene == nil ? 0.07 : 0.52)
             pad.review()
             guard let item = pad.preview else { throw Failure(channel.label+" review missing. "+pad.notice) }
+            let expected = channel == .messages
+                ? "i'll send the revised drawings by noon on Tuesday"
+                : "I will send the revised drawings by noon on Tuesday."
+            guard item.after.utf8.elementsEqual(expected.utf8) else {
+                throw Failure("Incomplete or duplicated sentence in "+channel.label)
+            }
             scene?(channel == .messages ? "messages" : "email")
             pad.apply(item)
             guard pad.field.string == sample && pad.preview != nil else { throw Failure("Applied an unseen suggestion") }

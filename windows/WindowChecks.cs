@@ -308,6 +308,14 @@ namespace ProseWindows
             ExerciseStyle(message, "Message", Chat);
             ExerciseStyle(mail, "Email", Email);
             const string protectedWords = "send it to Renée by 6:30 on Tuesday only if Jo agrees";
+            string prefaced = "Just wanted to let you know that I will " + protectedWords;
+            Arm(message, message.Body, 0, 0, prefaced);
+            message.TestCommand(Keys.F6);
+            Check(message.Review.Text == "I'll " + protectedWords && message.StyleActive,
+                  "Style | Remove one lead-in while preserving accents, time and a condition");
+            message.TestCommand(Keys.F6);
+            Check(message.Review.Text == prefaced && !message.StyleActive,
+                  "Style | Restore an entire prefaced draft");
             Arm(message, message.Body, 0, 0, "i will " + protectedWords);
             message.TestCommand(Keys.F6);
             Check(message.Review.Text == "i'll " + protectedWords, "Style | Preserve names, time and conditions");
@@ -318,7 +326,12 @@ namespace ProseWindows
             bool unchanged = true;
             foreach (string close in new string[] {
                 "i will not send this", "i Will send this", "i willowy tree", "i won't send this",
-                "i will send this\r\non Tuesday", "“i will send this”", "I might send this"
+                "i will send this\r\non Tuesday", "“i will send this”", "I might send this",
+                "I just wanted to let you know that I might send this",
+                "I wanted to let you know that if that works I will send it",
+                "Just wanted to let you know that I will not send it",
+                "You said I wanted to let you know that I will send it",
+                "I wanted to let you know that “I will” is the title"
             })
             {
                 message.Review.Text = close;

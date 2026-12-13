@@ -4,7 +4,7 @@ A native scratchpad with three separate windows for a message, an email and a no
 
 ## First try
 
-1. Extract the entire Windows ZIP. Keep the `decoder` folder beside **ProseWindows.exe**. Open the app on x64 Windows with .NET Framework 4.8. Press **F4** if you want to set up Parakeet, or start typing immediately.
+1. Extract the entire Windows ZIP. Keep the `decoder` folder beside **ProseWindows.exe**. Open the app on x64 Windows with .NET Framework 4.8. The first launch offers **Download and use** for Parakeet or **Start typing**. Press **F4** to reopen settings.
 2. Type “I might be free Friday.” in **Reply**. Select “Friday” and press **F2**.
 3. In **Review**, type or paste “Friday after six”. Check the highlighted words above. Press **Ctrl+Enter** to replace just those words. Press **Ctrl+Z** while still in Reply to undo the insertion. The guarded undo returns the draft to Review if it is still empty.
 4. Press **F2** again, type a draft and switch to **Email**. Return to **Message**. The draft is still there, but the target has been released. Choose a new spot and press **F2** or use **Copy draft**.
@@ -12,14 +12,14 @@ A native scratchpad with three separate windows for a message, an email and a no
 
 ## Try one small style change
 
-In **Message** or **Email**, select a destination and press **F2**. Type `i will send the revised drawings by noon on Tuesday` into **Review**. Your draft stays exactly as typed until you choose **Style** or press **F6**.
+In **Message** or **Email**, select a destination and press **F2**. Type `i just wanted to let you know that i will send the revised drawings by noon on Tuesday` into **Review**. Your draft stays exactly as typed until you choose **Style** or press **F6**.
 
 | Window | Preview after F6 |
 | --- | --- |
 | Message | `i'll send the revised drawings by noon on Tuesday` |
 | Email | `I will send the revised drawings by noon on Tuesday.` |
 
-This local rule only considers one line beginning with “I will ” or “i will ”. Message contracts the opening while keeping its case. It leaves a direct “will not” alone. Email capitalizes the first pronoun and adds a period after a plain final word when appropriate. Existing punctuation, names, times and the rest of the wording stay intact. Notes and Quick Review have no style control.
+This rule works on one line beginning with “I will” or “i will”. It can also remove one opening “I just wanted to let you know that”, “I wanted to let you know that” or “Just wanted to let you know that” immediately before those words. It leaves intervening conditions or uncertainty alone. Message contracts the opening while keeping its case. It leaves a direct “will not” alone. Email capitalizes the first pronoun and adds a period after a plain final word when appropriate. Existing punctuation, names, times and the rest of the wording stay intact. Notes and Quick Review have no style control.
 
 Press **F6** again to restore your draft and its selection. Editing a preview closes it and makes the new wording your draft. **Ctrl+Enter** still requires a valid insertion target. After insertion, **Ctrl+Z** at that same caret restores the prior destination and returns the original draft to an empty Review. If you edited the preview, Undo returns the edited wording.
 
@@ -111,7 +111,7 @@ On a GitHub-hosted Windows runner, `-Test` also checks character-by-character in
 
 Only a disposable GitHub-hosted Windows runner can use `-QuickCheck`. The test launches a second native process containing invented text. It checks actual shortcut registration and a conflict, then calls the shortcut handler directly. It requires the other process to regain foreground focus after Esc and after explicit confirmation. The child reports whether its own text changed. The test also checks draft retention, a failed copy, an expired confirmation and shortcut release.
 
-The copy destination is an in-memory test substitute. No system clipboard, microphone or synthesized global keystrokes are involved. Inspect `windows/out/evidence/quick.json` and `09-quick-review.png`. For a manual check, use a blank local document, verify that the first hotkey press leaves the microphone off, cancel a draft and reopen it, then confirm. Verify the document stays unchanged until you paste.
+These first checks use an in-memory copy target. The release workflow then sets `PROSE_QUICK_PASTE=public` for an isolated clipboard check. It skips an occupied clipboard. Otherwise, Quick Review copies a fixed sentence, returns focus, and a second native test process explicitly pastes and undoes the replacement. The check verifies ownership and the clipboard sequence before cleanup. No microphone or global keystrokes are involved. Inspect `windows/out/evidence/quick.json` and `09-quick-review.png`. For a manual check, use a blank local document, verify that the first hotkey press leaves the microphone off, cancel a draft and reopen it, then confirm. Verify the document stays unchanged until you paste.
 
 ## Inspect the synthetic speech test
 
@@ -168,7 +168,7 @@ The script refuses to insert if the transcript differs after ignoring case, punc
 ./windows/build.ps1 -Test -Demo
 ```
 
-The executable’s `--demo` mode uses the same sentence in Message and Email. It delivers one scripted [Windows character message](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-char) at a time to the focused native Review field. It shows insertion, Undo, a refusal after the email selection moves and correction by selecting the intended words again. It checks the exact text at each step. The demo is silent and labeled as synthetic typing.
+The executable’s `--demo` mode uses the same longer sentence as Prose Pad on Mac. It requires an exact, complete preview on each captured review frame, with the animated mark separate from the text. It delivers one scripted [Windows character message](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-char) at a time to the focused native Review field. It shows insertion, Undo, a refusal after the email selection moves and correction by selecting the intended words again. It checks the exact text at each step. The demo is silent and labeled as synthetic typing.
 
 The app records only its own client controls in `windows/out/demo/`. The PNGs are paired with monotonic elapsed milliseconds in `frames.json`. The [FFmpeg concat file](https://ffmpeg.org/ffmpeg-all.html#concat-1) records the actual intervals, including reading pauses. If FFmpeg is already available in your Windows test environment, render the timed sequence with this optional command from the repository root.
 

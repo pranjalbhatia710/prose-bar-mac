@@ -47,6 +47,7 @@ namespace ProseWindows
             private bool processing;
             private double strength;
             private double phase;
+            private bool reviewing;
 
             internal InkMark(Writer form)
             {
@@ -67,10 +68,22 @@ namespace ProseWindows
                 RefreshState();
             }
 
+            internal void ReviewChange()
+            {
+                if (IsDisposed || owner.Busy || !Visible) return;
+                if (!(Program.IsFixture && owner.workspace.Demonstrating) &&
+                    (!SystemInformation.IsMenuAnimationEnabled || SystemInformation.HighContrast)) return;
+                reviewing = true;
+                phase = 0;
+                clock.Restart();
+                RefreshState();
+            }
+
             internal void RefreshState()
             {
                 if (IsDisposed) return;
-                bool running = source != null || processing || owner.Busy;
+                if (owner.Busy || !owner.StyleActive || source != null || processing) reviewing = false;
+                bool running = source != null || processing || owner.Busy || reviewing;
                 if (running && !clock.IsRunning) clock.Restart();
                 if (!running)
                 {
@@ -86,8 +99,14 @@ namespace ProseWindows
 
             private void Tick()
             {
+                if (reviewing && (clock.ElapsedMilliseconds >= 480 || !owner.StyleActive))
+                {
+                    reviewing = false;
+                    RefreshState();
+                    return;
+                }
                 if ((owner.WindowState == FormWindowState.Minimized || !Visible)) return;
-                if (source == null && !processing && !owner.Busy) { RefreshState(); return; }
+                if (source == null && !processing && !owner.Busy && !reviewing) { RefreshState(); return; }
                 phase = clock.Elapsed.TotalSeconds;
                 double current = 0;
                 if (source != null)
@@ -126,6 +145,16 @@ namespace ProseWindows
                         {
                             y -= swing * (0.65 + 1.45 * strength);
                             length += strength * (4.4 + 1.8 * Math.Cos(cycle)) - 2.1;
+                        }
+                        else if (reviewing)
+                        {
+                            // A single staggered lift in the mark. No animation
+                            // ever overlays, erases or retypes the Review field.
+                            double part = Math.Min(1, Math.Max(0, (phase - (i+1)*0.058)/0.34));
+                            double lift = Math.Pow(Math.Sin(Math.PI*part), 2);
+                            x += 1.15 * lift;
+                            y -= 4.0 * lift;
+                            length -= (i == 0 ? 4 : 2) * lift;
                         }
                         float d = (float)(length * 0.1575), h = (float)length / 2;
                         float a = (float)x, b = (float)y;
