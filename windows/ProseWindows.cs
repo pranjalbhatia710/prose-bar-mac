@@ -677,7 +677,7 @@ namespace ProseWindows
             else if (keys == Keys.F2) Pin();
             else if (keys == Keys.F4) OpenSpeechOptions();
             else if (keys == Keys.F6) ToggleStyle();
-            else if (keys == Keys.F8) { if (!workspace.Demonstrating) ToggleSpeech(); }
+            else if (keys == Keys.F8) ToggleSpeech();
             else if (keys == Keys.Escape) Release();
             else if (keys == (Keys.Control | Keys.Enter)) Insert();
             else if (keys == (Keys.Control | Keys.Z) && undo != null && undo.Field.Focused) UndoInsert();

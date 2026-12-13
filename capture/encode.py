@@ -163,10 +163,10 @@ def render(src, target):
             raise ValueError("No visible live words on line two")
         print("Live multi-line capture passed",len(seen),"observed ink states")
     motion = {}
-    if win and src.name == "demo":
+    if win and (src.name == "demo" or pace):
         if meta["sample"] != "i just wanted to let you know that i will send the revised drawings by noon on Tuesday":
             raise ValueError("Different input across the two platforms")
-        for scene in ("message-style","email-style"):
+        for scene in (("voice-speaking", "email-style") if pace else ("message-style","email-style")):
             marks = set()
             for f in frames:
                 if f["scene"] != scene:
@@ -271,6 +271,10 @@ def render(src, target):
                     title = {"idle":"One fast take, two writing styles",
                              "listening":"Listen to the same 18 words Prose hears",
                              "voice-speaking":"The same 18 words at 235 wpm",
+                             "voice-review":"Check the transcript before changing it",
+                             "email-style":"F6 keeps the deadline and trims the opening",
+                             "voice-approved":"Ctrl+Enter applies the edit",
+                             "voice-undo":"Undo restores both the field and the transcript",
                              "inserted":"Here’s what the recognizer returned",
                              "messages":"Preview a shorter message",
                              "email":"Try the same recording as an email",

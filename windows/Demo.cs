@@ -60,7 +60,7 @@ namespace ProseWindows
         private const string Placeholder = "I'm free on Friday.";
         private const Keys Confirm = Keys.Control | Keys.Enter;
         private readonly string directoryPath;
-        private readonly bool reading;
+        private readonly bool reading, pace;
         private const string OriginalDraft = "i just wanted to let you know that i will send the revised drawings by noon on Tuesday";
         private const string ChatDraft = "i'll send the revised drawings by noon on Tuesday";
         private const string FormalDraft = "I will send the revised drawings by noon on Tuesday.";
@@ -89,7 +89,9 @@ namespace ProseWindows
         private Demo(bool spoken)
         {
             reading = spoken && Environment.GetEnvironmentVariable("PROSE_PUBLIC_READING") == "1";
-            directoryPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, reading ? "reading" : spoken ? "spoken" : "demo");
+            pace = spoken && !reading && Environment.GetEnvironmentVariable("PROSE_FAST_READING") == "1";
+            directoryPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+                pace ? "pace" : reading ? "reading" : spoken ? "spoken" : "demo");
             if (!spoken) recording.sample = OriginalDraft;
         }
 
@@ -99,7 +101,7 @@ namespace ProseWindows
             Directory.CreateDirectory(demo.directoryPath);
             try
             {
-                Writer window = demo.workspace.Open(0);
+                Writer window = demo.workspace.Open(demo.pace ? 1 : 0);
                 demo.script = (spoken ? demo.SpokenSteps(window) : demo.Steps(window)).GetEnumerator();
                 demo.timer.Tick += delegate { demo.Next(); };
                 window.BeginInvoke((Action)demo.Next);

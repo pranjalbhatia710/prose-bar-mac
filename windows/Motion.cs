@@ -17,14 +17,6 @@ namespace ProseWindows
             Surface.Controls.Add(ink);
         }
 
-        // A scripted run supplies its actual PCM instead of opening a device.
-        internal void DemoMark(byte[] wav, bool transcribing)
-        {
-            if (!Program.IsFixture || !workspace.Demonstrating)
-                throw new InvalidOperationException("Expected a scripted speech fixture.");
-            ink.Fixture(wav, transcribing);
-        }
-
         internal static double Envelope(byte[] samples, int first, int end)
         {
             if (samples == null || first < 0 || first >= end || end > samples.Length) return 0;
@@ -43,8 +35,6 @@ namespace ProseWindows
             private readonly Writer owner;
             private readonly Timer pulse = new Timer { Interval = 16 };
             private readonly Stopwatch clock = new Stopwatch();
-            private byte[] source;
-            private bool processing;
             private double strength;
             private double phase;
             private bool reviewing;
@@ -58,14 +48,6 @@ namespace ProseWindows
                 AccessibleRole = AccessibleRole.Graphic;
                 AccessibleName = "Prose";
                 pulse.Tick += delegate { Tick(); };
-            }
-
-            internal void Fixture(byte[] wav, bool writing)
-            {
-                source = wav;
-                processing = writing;
-                clock.Restart();
-                RefreshState();
             }
 
             internal void ReviewChange()
@@ -82,8 +64,8 @@ namespace ProseWindows
             internal void RefreshState()
             {
                 if (IsDisposed) return;
-                if (owner.Busy || !owner.StyleActive || source != null || processing) reviewing = false;
-                bool running = source != null || processing || owner.Busy || reviewing;
+                if (owner.Busy || !owner.StyleActive) reviewing = false;
+                bool running = owner.Busy || reviewing;
                 if (running && !clock.IsRunning) clock.Restart();
                 if (!running)
                 {
@@ -106,12 +88,10 @@ namespace ProseWindows
                     return;
                 }
                 if ((owner.WindowState == FormWindowState.Minimized || !Visible)) return;
-                if (source == null && !processing && !owner.Busy && !reviewing) { RefreshState(); return; }
+                if (!owner.Busy && !reviewing) { RefreshState(); return; }
                 phase = clock.Elapsed.TotalSeconds;
                 double current = 0;
-                if (source != null)
-                    current = Envelope(source, 44, Math.Min(source.Length, 44 + 32 * (int)clock.ElapsedMilliseconds));
-                else if (owner.capture != null)
+                if (owner.capture != null)
                     current = owner.capture.Level;
 #if LOCAL_SPEECH
                 else if (owner.engine != null)
@@ -125,8 +105,8 @@ namespace ProseWindows
             {
                 base.OnPaint(e);
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                bool writing = processing || owner.decoding != null;
-                bool listening = source != null || owner.capture != null || owner.Listening;
+                bool writing = owner.decoding != null;
+                bool listening = owner.capture != null || owner.Listening;
                 using (SolidBrush brush = new SolidBrush(SystemInformation.HighContrast ? SystemColors.WindowText : Accent))
                 {
                     for (int i = -1; i <= 1; ++i)
@@ -169,7 +149,7 @@ namespace ProseWindows
 
             protected override void Dispose(bool disposing)
             {
-                if (disposing) { pulse.Dispose(); source = null; }
+                if (disposing) pulse.Dispose();
                 base.Dispose(disposing);
             }
         }

@@ -413,7 +413,9 @@ namespace ProseWindows
         private void ToggleSpeech()
         {
             if (heldSpeech != null) { Say(HeldHint,true); return; }
-            if (Program.IsFixture && (!StartupCheck.Enabled || workspace.ActiveSpeech != SpeechChoice.Parakeet)) return;
+            // The scripted actor can feed known PCM to the in-memory Take only.
+            if (Program.IsFixture && ((!StartupCheck.Enabled && !workspace.Demonstrating) ||
+                workspace.ActiveSpeech != SpeechChoice.Parakeet)) return;
             if (workspace.ActiveSpeech == SpeechChoice.Windows) { ToggleWindowsSpeech(); return; }
             if (capture != null) { EndLocalRecording(); return; }
             if (decoding != null) { Say("Transcribing on this PC. Esc cancels.", false); return; }

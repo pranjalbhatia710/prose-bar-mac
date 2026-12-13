@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Verify the public reading for the recording
+      - name: Verify the public reading and fast synthetic take
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -25,7 +25,9 @@ jobs:
           set -eu
           file=LibriSpeech-1272-135031-0018.wav
           gh release download v0.6.0 -p "$file" --dir "$RUNNER_TEMP"
+          gh release download v0.6.0 -p Prose-pace.wav --dir "$RUNNER_TEMP"
           cd "$RUNNER_TEMP"
+          echo "cddf196aef59a82d875e4d84615f0fd0407f722ec332ee71641c2f41ab75b96b  Prose-pace.wav" | sha256sum -c -
           echo "43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d  $file" | sha256sum -c -
       - name: Compile Windows Forms and exercise native editor windows
         shell: pwsh
@@ -53,6 +55,17 @@ jobs:
               throw "Reading failed. $($voice.failure) Transcript '$($voice.readingTranscript)'"
             }
             Write-Host "Public reading: $($voice.readingTranscript) $($voice.decodeMs) ms. Undo restored the original."
+            $env:PROSE_FAST_READING = '1'
+            $pace = Start-Process -FilePath .\windows\out\ProseWindows.exe -ArgumentList '--spoken' -PassThru
+            if (!$pace.WaitForExit(80000)) { $pace.Kill(); throw 'Fast speech timed out.' }
+            Remove-Item Env:PROSE_FAST_READING
+            Copy-Item windows/out/pace/frames.json windows/out/evidence/pace.json
+            $fast = Get-Content windows/out/evidence/pace.json -Raw | ConvertFrom-Json
+            if ($pace.ExitCode -or !$fast.passed -or !$fast.approved -or !$fast.undoVerified -or
+                $fast.voiceMs -ne 4598 -or $fast.frames.scene -notcontains 'email-style') {
+              throw "Paced F8 failed. $($fast.failure) Transcript '$($fast.syntheticTranscript)'"
+            }
+            Write-Host "Fast F8: $($fast.syntheticTranscript) $($fast.decodeMs) ms. Deadline preserved and Undo exact."
             $latency = Start-Process -FilePath .\windows\out\ProseWindows.exe -ArgumentList '--startup-check' -PassThru
             if (!$latency.WaitForExit(160000)) { $latency.Kill(); throw 'Timed F8 trials timed out.' }
             $bench = Get-Content windows/out/evidence/startup.json -Raw | ConvertFrom-Json
@@ -92,6 +105,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Synthesized speech demo did not encode.' }
           python capture/encode.py windows/out/reading Prose-Windows-Reading.mp4
           if ($LASTEXITCODE -ne 0) { throw 'Public speech demo did not encode.' }
+          python capture/encode.py windows/out/pace Prose-Windows-Pace.mp4
+          if ($LASTEXITCODE -ne 0) { throw 'Fast speech demo did not encode.' }
           if (Test-Path windows/out/quick/frames.json) {
             python capture/encode.py windows/out/quick Prose-Windows-Quick.mp4
             if ($LASTEXITCODE -ne 0) { throw 'Quick Review demo did not encode.' }
@@ -140,6 +155,9 @@ jobs:
           fi
           if [[ -s Prose-Windows-Reading.mp4 && -s Prose-Windows-Reading.json ]]; then
             gh release upload v0.6.0 Prose-Windows-Reading.mp4 Prose-Windows-Reading.json --clobber
+          fi
+          if [[ -s Prose-Windows-Pace.mp4 && -s Prose-Windows-Pace.json ]]; then
+            gh release upload v0.6.0 Prose-Windows-Pace.mp4 Prose-Windows-Pace.json --clobber
           fi
           if [[ -s Prose-Windows-Quick.mp4 && -s Prose-Windows-Quick.json ]]; then
             gh release upload v0.6.0 Prose-Windows-Quick.mp4 Prose-Windows-Quick.json --clobber

@@ -20,6 +20,7 @@ namespace ProseWindows
         {
             if (!Program.IsFixture || !workspace.Demonstrating)
                 throw new InvalidOperationException("Expected a scripted speech fixture.");
+            microphone.Enabled = true;
             speechLabel.SetBounds(31, 65, 350, 19);
             speechLabel.Text = reading ? "LibriSpeech  /  local Parakeet" : "Synthesized voice  /  local Parakeet";
             Say("Only the highlighted words will change after approval.", false);
@@ -30,16 +31,17 @@ namespace ProseWindows
     {
         internal const string Reference = "Oh no, I'm quite sure he didn't.";
 
-        // This CI-only path accepts just one identified CC BY recording.
-        internal static byte[] ReadingPcm()
+        // This CI-only path accepts a pinned public reading or the pinned synthesized take.
+        internal static byte[] ReadingPcm(bool fast = false)
         {
             string path = Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP"),
-                "LibriSpeech-1272-135031-0018.wav");
-            Assert(new FileInfo(path).Length == 78282, "Unexpected public speech length.");
+                fast ? "Prose-pace.wav" : "LibriSpeech-1272-135031-0018.wav");
+            Assert(new FileInfo(path).Length == (fast ? 147166 : 78282), "Unexpected public speech length.");
             byte[] wav = File.ReadAllBytes(path);
             using (var hash = System.Security.Cryptography.SHA256.Create())
                 Assert(BitConverter.ToString(hash.ComputeHash(wav)).Replace("-", "").ToLowerInvariant() ==
-                    "43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d", "Wrong public reading.");
+                    (fast ? "cddf196aef59a82d875e4d84615f0fd0407f722ec332ee71641c2f41ab75b96b" :
+                     "43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d"), "Wrong public reading.");
             byte[] pcm = new byte[wav.Length - 44];
             Buffer.BlockCopy(wav,44,pcm,0,pcm.Length);
             return pcm;
@@ -98,6 +100,12 @@ namespace ProseWindows
                 recording.source = "Native Windows app captures and a public spoken clip through the packaged decoder. Scripted review and Undo. No microphone or external editor.";
                 recording.sample = Reference;
             }
+            if (pace)
+            {
+                recording.label = "235 wpm  /  Email";
+                recording.source = "Timed WinForms captures. Two scripted F8 commands around a paced synthetic voice. Packaged Parakeet, F6 for Email style, explicit approval and Undo. No microphone or external editor.";
+                recording.sample = OriginalDraft;
+            }
             workspace.SetFixtureChoice(SpeechChoice.Parakeet);
             Stopwatch loading = Stopwatch.StartNew();
             using (CancellationTokenSource setup = new CancellationTokenSource(40000))
@@ -111,92 +119,76 @@ namespace ProseWindows
                 ready.GetAwaiter().GetResult();
             }
             recording.prepareMs = loading.ElapsedMilliseconds;
-            byte[] pcm = reading ? ReadingPcm() : Synthesize();
-            byte[] buffered = new byte[pcm.Length];
-            byte[] sourceWave = null;
-            byte[] wave = null;
+            byte[] pcm = reading || pace ? ReadingPcm(pace) : Synthesize();
             try
             {
                 recording.voiceMs = (pcm.Length + 31) / 32;
-                string selection = reading ? "A line from the reading." : Placeholder;
-                window.Heading.Text = reading ? "Book club" : "Friday plans with Jo";
+                string selection = pace ? "I’ll check and get back to you." : reading ? "A line from the reading." : Placeholder;
+                window.Heading.Text = pace ? "Revised drawings" : reading ? "Book club" : "Friday plans with Jo";
                 window.Body.Text = selection;
                 WindowChecks.Focus(window, window.Body, 0, selection.Length);
                 window.LabelSpokenFixture(reading);
                 yield return new Beat(window, "voice-target", 1050);
 
-                window.TestCommand(Keys.F2);
-                Assert(window.HasTarget && window.InScope(window.Review) && window.Review.TextLength == 0,
-                    "The spoken take needs an empty Review field and a bound selection.");
-                string targetLabel = window.Spot.Text;
-                window.Status.Text = reading ? "Listening to a public English audiobook clip." : "Synthesized input     “" + Phrase + "”";
-                // Pace the source bytes at their recorded rate. No playback device is opened.
-                int filled = 0;
-                sourceWave = WaveCapture.Pack(pcm, pcm.Length);
-                window.DemoMark(sourceWave, false);
+                // The only substitution is the microphone. Feed the production
+                // assembler at the 16 kHz block boundaries, using the real F8
+                // command route, level meter, completion checks and focus guard.
+                window.TestCommand(Keys.F8);
+                WaveCapture.Take device = window.FixtureTake;
+                Assert(device != null && window.HasTarget && window.InScope(window.Review) &&
+                    window.Review.TextLength == 0, "First F8 did not pin the selection.");
                 recording.voiceStartMs = clock.ElapsedMilliseconds;
                 Stopwatch speaking = Stopwatch.StartNew();
-                do
+                for (int offset = 0; offset < pcm.Length; offset += WaveCapture.Block)
                 {
-                    int now = (int)speaking.ElapsedMilliseconds;
-                    int available = Math.Min(pcm.Length, now * 32);
-                    Buffer.BlockCopy(pcm, filled, buffered, filled, available - filled);
-                    filled = available;
-                    if (filled == pcm.Length) break;
-                    window.Spot.Text = (reading ? "LibriSpeech   /   " : "Voice rate +2     /     ") + (now / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s";
-                    yield return new Beat(window, "voice-speaking", Math.Max(1, Math.Min(17, recording.voiceMs - now)));
-                } while (filled < pcm.Length);
-
-                window.DemoMark(null, true);
-                using (var take = new WaveCapture.Take())
-                {
-                    for (int offset = 0; offset < filled; offset += WaveCapture.Block)
-                    {
-                        int n = Math.Min(WaveCapture.Block,filled-offset);
-                        take.Append(buffered,offset,n,offset+n == filled);
-                    }
-                    wave = take.Finish();
-                    Assert(wave.Length == sourceWave.Length, "An audio block was lost.");
-                    for (int index = 0; index < wave.Length; index++)
-                        Assert(wave[index] == sourceWave[index],"The capture path changed audio.");
+                    int count = Math.Min(WaveCapture.Block,pcm.Length-offset);
+                    int due = (offset+count+31)/32;
+                    while (speaking.ElapsedMilliseconds < due)
+                        yield return new Beat(window,"voice-speaking",Math.Max(1,Math.Min(17,due-(int)speaking.ElapsedMilliseconds)));
+                    device.Append(pcm,offset,count,offset+count == pcm.Length);
                 }
-                window.Spot.Text = targetLabel;
-                window.Status.Text = "Transcribing with Parakeet on this PC.";
+                byte[] assembled = device.Finish();
+                try
+                {
+                    Assert(assembled.Length == pcm.Length+44, "An audio block was lost.");
+                    for (int i=0; i<pcm.Length; i++)
+                        Assert(assembled[i+44] == pcm[i], "The capture path changed audio.");
+                }
+                finally { Array.Clear(assembled,0,assembled.Length); }
+                Assert(window.Review.TextLength == 0 && window.Body.Text == selection, "Premature write.");
                 recording.deadlineMs = 20000;
                 Stopwatch decoding = Stopwatch.StartNew();
-                using (CancellationTokenSource deadline = new CancellationTokenSource(recording.deadlineMs))
+                window.TestCommand(Keys.F8);
+                do
                 {
-                    Task<string> job = Task.Run(() => window.DecodeRecording(wave, deadline.Token, null, null));
-                    try
-                    {
-                        do
-                        {
-                            yield return new Beat(window, "voice-decoding", 17);
-                            deadline.Token.ThrowIfCancellationRequested();
-                        } while (!job.IsCompleted);
-                        window.AppendRecognized(job.GetAwaiter().GetResult());
-                    }
-                    finally
-                    {
-                        if (!job.IsCompleted) deadline.Cancel();
-                    }
-                }
+                    Assert(decoding.ElapsedMilliseconds < recording.deadlineMs, "Second F8 exceeded the deadline.");
+                    yield return new Beat(window,"voice-decoding",17);
+                } while (window.FixtureBusy);
                 recording.decodeMs = decoding.ElapsedMilliseconds;
-                window.DemoMark(null, false);
+                Assert(!window.HasHeldTake, "Review target went stale during capture.");
                 string transcript = window.Review.Text;
                 var reference = new ProbeTake { reference = recording.sample, transcript = transcript };
                 SpeechProbe.Score(reference);
                 if (reading) recording.readingTranscript = transcript;
                 else recording.syntheticTranscript = transcript;
                 Assert(recording.decodeMs < recording.deadlineMs && window.HasTarget &&
-                    window.Body.Text == selection && (reading ? reference.normalizedExact : MatchesSpokenPhrase(transcript)),
+                    window.Body.Text == selection && (reading || pace ? reference.normalizedExact : MatchesSpokenPhrase(transcript)),
                     "The returned speech text or its deadline failed verification. No insertion was attempted.");
                 yield return new Beat(window, "voice-review", 1950);
                 // Confirm only after rereading the actual transcript and the target.
                 Assert(window.InScope(window.Review) && window.Review.Text == transcript &&
                     window.Body.Text == selection, "The review changed before approval.");
+                string expected = transcript;
+                if (pace)
+                {
+                    window.TestCommand(Keys.F6);
+                    expected = FormalDraft;
+                    Assert(window.StyleActive && window.Review.Text == expected && window.Body.Text == selection,
+                        "Email preview changed the Tuesday deadline or the original selection.");
+                    foreach (Beat step in ReviewFrames(window,"email-style",expected)) yield return step;
+                }
                 window.TestCommand(Confirm);
-                recording.approved = window.Applied && window.Body.Text == transcript &&
+                recording.approved = window.Applied && window.Body.Text == expected &&
                     window.Review.TextLength == 0 && window.Body.CanUndo;
                 Assert(recording.approved, "The spoken replacement did not verify.");
                 yield return new Beat(window, "voice-approved", 1580);
@@ -207,11 +199,7 @@ namespace ProseWindows
             }
             finally
             {
-                if (!window.IsDisposed) window.DemoMark(null, false);
-                if (sourceWave != null) Array.Clear(sourceWave, 0, sourceWave.Length);
                 Array.Clear(pcm, 0, pcm.Length);
-                Array.Clear(buffered, 0, buffered.Length);
-                if (wave != null) Array.Clear(wave, 0, wave.Length);
             }
         }
     }
