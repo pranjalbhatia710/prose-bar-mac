@@ -44,6 +44,7 @@ namespace ProseWindows
         [DataMember] public string input = "LibriSpeech-1272-135031-0018.wav";
         [DataMember] public string scope = "Paced public PCM. New worker, same host filesystem cache. No microphone. Start times exclude device open.";
         [DataMember] public List<StartupTake> takes = new List<StartupTake>();
+        [DataMember] public List<string> conflictsPrevented = new List<string>();
         [DataMember] public bool settingsPreservedLoad = false, canceled = false, passed = false;
         [DataMember] public string failure = "";
         [DataMember] public List<long> originalHashMs = new List<long>();
@@ -60,7 +61,7 @@ namespace ProseWindows
             {
                 using (Workspace owner = new Workspace())
                 {
-                    Writer window = owner.Open(0);
+                    Writer window = owner.Open(1);
                     owner.SetFixtureChoice(SpeechChoice.Parakeet);
                     window.BeginInvoke((Action)delegate
                     {
@@ -123,6 +124,11 @@ namespace ProseWindows
             Parakeet.Release();
             Application.DoEvents();
 
+            // The worker is real. Queue its continuation behind the edits on
+            // the UI thread, including a value-preserving edit and a rebind.
+            foreach (string mode in new string[] { "draft", "edit-back", "subject", "caret-back" })
+                Delayed(window,pcm,mode);
+
             // Alternate the order of fresh workers. The control defers the
             // entire load until stop. Only the warm condition keeps a worker.
             foreach (string mode in new string[] { "serial", "overlap", "warm", "overlap", "serial",
@@ -133,6 +139,48 @@ namespace ProseWindows
                 Exercise(owner,window,pcm,mode);
             }
             passed = true;
+        }
+
+        private void Delayed(Writer window, byte[] pcm, string mode)
+        {
+            const string body = "Keep this line.", subject = "Tuesday at noon", draft = "Earlier draft.";
+            window.Body.Text = body;
+            window.Heading.Text = subject;
+            window.Review.Text = draft;
+            WindowChecks.Focus(window,window.Body,0,body.Length);
+            window.TestCommand(Keys.F8);
+            WaveCapture.Take device = window.FixtureTake;
+            Require(device != null && window.HasTarget, "Delayed take did not open.");
+            for (int offset = 0; offset < pcm.Length; offset += WaveCapture.Block)
+            {
+                int count = Math.Min(WaveCapture.Block,pcm.Length-offset);
+                device.Append(pcm,offset,count,offset+count == pcm.Length);
+            }
+            window.TestCommand(Keys.F8);
+            Require(window.FixtureBusy, "Expected ongoing transcription.");
+            if (mode == "draft" || mode == "edit-back")
+            {
+                window.Review.Text = "Current draft.";
+                if (mode == "edit-back") window.Review.Text = draft;
+            }
+            else if (mode == "subject")
+            {
+                window.Heading.Focus();
+                window.TestCommand(Keys.F2);
+                Require(window.HasTarget && window.InScope(window.Review), "Expected a new Subject binding.");
+            }
+            else
+            {
+                window.Body.Select(1,0);
+                window.Body.Select(0,body.Length);
+            }
+            Thread.Sleep(350);
+            Until(() => !window.FixtureBusy,64000);
+            string expected = mode == "draft" ? "Current draft." : draft;
+            Require(window.Review.Text == expected && window.Body.Text == body && window.Heading.Text == subject,
+                    mode + " - late transcript changed the draft or destination.");
+            window.TestCommand(Keys.Escape);
+            conflictsPrevented.Add(mode);
         }
 
         private void CompareHashes()

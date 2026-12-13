@@ -1,6 +1,11 @@
 name: Prose Windows lab
 on:
   workflow_dispatch:
+    inputs:
+      speech_only:
+        description: Check the decoder, review races and stop delay without touching draft assets
+        type: boolean
+        default: false
 permissions:
   contents: write
 jobs:
@@ -24,6 +29,8 @@ jobs:
           echo "43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d  $file" | sha256sum -c -
       - name: Compile Windows Forms and exercise native editor windows
         shell: pwsh
+        env:
+          SPEECH_ONLY: ${{ inputs.speech_only }}
         run: |
           $env:PROSE_ACCENT_DIR = Join-Path $env:RUNNER_TEMP 'prose-accents'
           python benchmarks/fetch_accents.py $env:PROSE_ACCENT_DIR
@@ -31,7 +38,11 @@ jobs:
           $heldout = Join-Path $env:RUNNER_TEMP 'edacc-holdout'
           try {
             $env:PROSE_QUICK_PASTE = 'public'
-            ./windows/build.ps1 -Test -QuickCheck -Demo -Accent -InstallWhisper -InstallParakeet -Spoken
+            if ($env:SPEECH_ONLY -eq 'true') {
+              ./windows/build.ps1 -Test -Accent -InstallParakeet
+            } else {
+              ./windows/build.ps1 -Test -QuickCheck -Demo -Accent -InstallWhisper -InstallParakeet -Spoken
+            }
             $env:PROSE_PUBLIC_READING = '1'
             $take = Start-Process -FilePath .\windows\out\ProseWindows.exe -ArgumentList '--spoken' -PassThru
             if (!$take.WaitForExit(80000)) { $take.Kill(); throw 'Public reading timed out.' }
@@ -45,6 +56,7 @@ jobs:
             $latency = Start-Process -FilePath .\windows\out\ProseWindows.exe -ArgumentList '--startup-check' -PassThru
             if (!$latency.WaitForExit(160000)) { $latency.Kill(); throw 'Timed F8 trials timed out.' }
             $bench = Get-Content windows/out/evidence/startup.json -Raw | ConvertFrom-Json
+            Write-Host "Late transcripts held separately: $($bench.conflictsPrevented -join ', ')"
             if ($latency.ExitCode -or !$bench.passed -or !$bench.settingsPreservedLoad -or !$bench.canceled -or $bench.takes.Count -ne 9) {
               throw "Timed F8 trials failed. $($bench.failure)"
             }
@@ -55,6 +67,7 @@ jobs:
             }
             Write-Host "SHA-256 reference ms $($bench.originalHashMs -join ', '), selected $($bench.selectedHashMs -join ', ')"
             Write-Host "Full verification ms $($bench.takes.verificationMs -join ', '), worker ms $($bench.takes.workerMs -join ', ')"
+            if ($env:SPEECH_ONLY -eq 'true') { return }
             python benchmarks/win-local/edges.py
             if ($LASTEXITCODE -ne 0) { throw 'Endpoint controls failed.' }
             python benchmarks/holdout.py $heldout
@@ -83,7 +96,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Quick Review demo did not encode.' }
           }
       - name: Collect app-only captures and checks
-        if: ${{ !cancelled() && hashFiles('windows/out/evidence/results.json') != '' }}
+        if: ${{ !inputs.speech_only && !cancelled() && hashFiles('windows/out/evidence/results.json') != '' }}
         shell: pwsh
         run: |
           Get-Content windows/out/evidence/results.json
