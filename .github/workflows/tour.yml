@@ -1,0 +1,49 @@
+name: Check native footage and assemble the Prose tour
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Only release stages audited assets. Negative expects the old overlapping frames.
+        type: choice
+        default: preview
+        options: [preview, negative, release]
+permissions:
+  contents: write
+jobs:
+  film:
+    if: github.event.repository.private == false && github.repository == 'pranjalbhatia710/prose-bar-mac' && github.ref == 'refs/heads/codex/main' && github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Load bounded application captures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          gh release download v0.6.0 --dir bundle -p 'Prose-*.mp4' -p '*.json' -p 'build-commit.txt' -p Windows-Checks.zip
+          if [[ "$MODE" = release ]]; then
+            gh release download v0.6.0 --dir bundle -p 'Prose-Bar.dmg*' -p 'Prose-Windows-Lab.zip'
+          fi
+      - name: Check matched speech reports and native text stability, then decode the finished film
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/film"
+          export PATH="$RUNNER_TEMP/film/bin:$PATH"
+          python -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0
+          python benchmarks/compare_ports.py bundle/Windows-Checks.zip bundle/holdout-1.json bundle/Holdout-Results.json > bundle/Ports.json
+          python capture/tour.py "$MODE"
+      - name: Add verified recordings and evidence to draft
+        if: inputs.mode == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh release view v0.6.0 --json isDraft --jq .isDraft)" = true
+          gh release upload v0.6.0 bundle/Prose-tour.mp4 bundle/Prose-tour.json bundle/Ports.json bundle/SHA256SUMS bundle/Prose-Checks.zip --clobber
