@@ -670,6 +670,16 @@ enum ProseBar {
             app.run()
             return
         }
+        #if PROSE_WINDOW_TEST
+        if CommandLine.arguments.contains("--window-check") {
+            Task { @MainActor in
+                let passed = await WindowCheck.run()
+                exit(passed ? 0 : 1)
+            }
+            RunLoop.main.run(until:Date().addingTimeInterval(420))
+            exit(2)
+        }
+        #endif
         if CommandLine.arguments.contains("--resume-check") ||
             CommandLine.arguments.contains("--stream-check") || CommandLine.arguments.contains("--speed-check")
             || CommandLine.arguments.contains("--accent-check") {

@@ -102,6 +102,21 @@ def specialize(raw, n):
     for op in ops:
         output = op.outputs[0]
         dims = shape(output)
+        # The blank-recovery routine can deliberately declare all padded
+        # frames valid. Never tell the decoder a position exists beyond the
+        # returned tensor, even for that special case.
+        if output.name == "encoder_length":
+            checked(op.type == "cast" and dims == [1], "Length output changed")
+            bound = constant("window_capacity",[n])
+            limit = copy.deepcopy(next(item for item in ops if item.type == "add"))
+            limit.type = "minimum"
+            limit.attributes["name"].immediateValue.tensor.strings.values[0] = "window_length"
+            limit.outputs[0].CopyFrom(output)
+            output.name = "frames_before_limit"
+            limit.inputs["x"].arguments[0].name = output.name
+            limit.inputs["y"].arguments[0].name = "window_capacity"
+            result.extend([op, bound, limit])
+            continue
         if op.type == "cast" and dims == [1,128,1501]:
             result.extend(cropped(op, 0, sizes[1501]))
             mel += 1
