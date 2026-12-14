@@ -386,7 +386,16 @@ struct PadInk {
               state.canUse, transcript?.version == item.version,
               let final = state.padTranscript, final.version == item.version,
               final.after.utf8.elementsEqual(item.after.utf8) else { return }
-        if targetLost { state.copy() } else { state.deliver() }
+        if targetLost {
+            state.copy()
+        } else {
+            // Time can expire without a window or selection notification.
+            guard state.destination?.hasCurrentAnchor == true else {
+                loseTranscriptTarget()
+                return
+            }
+            state.deliver(copyIfUnavailable:false)
+        }
         // A failed transfer must leave the words accessible in full review.
         if !state.copiedAndHidden {
             clearTranscript()
@@ -583,13 +592,13 @@ private struct PadView: View {
                     Button("Discard") { pad.discardTranscript(item,presentation:stamp) }
                         .help("Discard this dictation and leave the draft untouched")
                     Text(pad.comparingLive ? "Only the final transcript can be inserted." :
-                         pad.targetLost ? "The original caret moved. Copy to paste it yourself." :
+                         pad.targetLost ? "The original position is unavailable. Copy the text to paste it." :
                          model.message.isEmpty ? "Check the wording before inserting." : model.message)
                         .font(.system(size:12)).foregroundStyle(.secondary).lineLimit(3)
                     Spacer(minLength:4)
                     Button(pad.targetLost ? "Copy  ⌘↩" : "Insert  ⌘↩") { pad.acceptTranscript(item,presentation:stamp) }
                         .buttonStyle(.borderedProminent).disabled(!pad.visibleEdit || !model.canUse || pad.comparingLive)
-                        .help("Insert the final transcript if the caret is unchanged. Otherwise copy it.")
+                        .help(pad.targetLost ? "Copy the final transcript." : "Insert at the original position if it is still available.")
                 } else if let item = pad.preview {
                     Button("Keep original") { pad.keep() }.keyboardShortcut(.cancelAction)
                     Spacer()

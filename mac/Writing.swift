@@ -742,7 +742,7 @@ enum Channel: String, CaseIterable {
             self.deliver()
         }
     }
-    func deliver() {
+    func deliver(copyIfUnavailable:Bool = true) {
         guard canUse else { return }
         let closingPreview = preview != nil
         defer {
@@ -751,7 +751,10 @@ enum Channel: String, CaseIterable {
                 if !copiedAndHidden { resized?() }
             }
         }
-        guard let target = destination else { copy(); return }
+        guard let target = destination else {
+            if copyIfUnavailable { copy() }
+            return
+        }
         let run = generation, version = editVersion, text = proposal
         let liveLine = decidingDelivery ? ink : nil
         inTransfer = true
@@ -773,7 +776,10 @@ enum Channel: String, CaseIterable {
                 receipt?("Inserted in \(target.label)")
             }
         case .unavailable:
-            copy()
+            // A reviewed Insert can fail inside the final field check.
+            // In that case Pad opens full review for an explicit Copy.
+            if copyIfUnavailable { copy() }
+            else { message = "The original position is unavailable. Copy the text to paste it." }
         case .uncertain:
             message = "Check the original field. Insertion could not be confirmed."
         }

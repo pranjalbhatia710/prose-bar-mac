@@ -261,6 +261,22 @@ enum SelectionCheck {
         check(view.undoManager?.canUndo == true,"direct insert has no Undo")
         view.undoManager?.undo()
         check(view.string == "RED SUN","editor Undo did not restore original")
+        // Final validation can decline after the review already said Insert.
+        // A reviewed Pad action then needs a separate decision to copy.
+        startAtCursor()
+        model.stage = .review
+        model.update("BLUE")
+        model.keep()
+        check(model.canUse && model.destination != nil, "reviewed transfer was not armed")
+        let clipboardVersion = clipboard.changeCount
+        view.setSelectedRange(sun)
+        model.deliver(copyIfUnavailable:false)
+        check(view.string == "RED SUN" && view.selectedRange() == sun && hides == 0 &&
+              model.destination == nil && model.canUse && clipboard.changeCount == clipboardVersion,
+              "declined reviewed Insert copied automatically")
+        model.copy()
+        check(clipboard.string(forType:.string) == "BLUE" && hides == 1, "explicit Copy failed after decline")
+        print("PASS  Failed final validation of reviewed Insert requires explicit Copy")
         startAtCursor()
         view.setSelectedRange(sun)
         model.finishedSpeech("BLUE",issue:nil,explicitlyStopped:true)

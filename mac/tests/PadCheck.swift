@@ -250,12 +250,23 @@ import AppKit
         defer { model.reset(); model.resized = nil }
         let live = "I can send it by Friday"
         let final = "I can’t send it by Friday."
-        for lost in [true,false] {
+        enum Case { case switchedWindow, expired, insert }
+        for scenario in [Case.switchedWindow,.expired,.insert] {
+            let lost = scenario != .insert
             model.reset()
             try await ready(pad)
             board.clearContents()
             guard board.setString("BEFORE",forType:.string) else { throw Failure("No private clipboard") }
+            let regularCapture = model.capture
+            if scenario == .expired {
+                let deadline = ProcessInfo.processInfo.systemUptime + 1.5
+                model.capture = { [weak pad] in
+                    guard let editor = pad?.editor else { return nil }
+                    return Insertion(editor,expiresBy:deadline)
+                }
+            }
             model.begin(typing:true)
+            model.capture = regularCapture
             guard model.destination?.emptyField == true else { throw Failure("Missing test caret") }
             pad.beginListening()
             model.stage = .finishing
@@ -290,7 +301,27 @@ import AppKit
             guard !model.copiedAndHidden, pad.field.string.isEmpty else {
                 throw Failure("A stale Insert click survived the comparison")
             }
-            if lost {
+            if scenario == .expired {
+                let insertStamp = pad.presentation
+                let untouched = board.changeCount
+                try await wait(1.55)
+                guard model.destination?.hasCurrentAnchor == false, !pad.targetLost, pad.visibleEdit else {
+                    throw Failure("The shortened lease did not expire with Insert visible")
+                }
+                NSApp.sendEvent(try key(window,at:ProcessInfo.processInfo.systemUptime))
+                guard pad.targetLost, pad.presentation != insertStamp else {
+                    throw Failure("An expired Insert did not request a new approval")
+                }
+                for _ in 0..<80 {
+                    if pad.visibleEdit { break }
+                    try await wait(0.02)
+                }
+                pad.acceptTranscript(item,presentation:insertStamp)
+                guard pad.visibleEdit, !model.copiedAndHidden, pad.field.string.isEmpty,
+                      board.changeCount == untouched else { throw Failure("Expired Insert changed the clipboard") }
+                print("PASS  Expired Insert leaves the field and clipboard untouched until a new Copy approval")
+            }
+            if scenario == .switchedWindow {
                 let insertStamp = pad.presentation
                 let pending = try key(window,at:ProcessInfo.processInfo.systemUptime)
                 let untouched = board.changeCount

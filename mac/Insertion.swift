@@ -73,13 +73,16 @@ private protocol CaretGeometry: ProseEditor {
     private let identity: String
     private let hash: SHA256.Digest
     private let revision: UInt64
-    private let expiry = ProcessInfo.processInfo.systemUptime + 100
+    private let expiry:TimeInterval
     let label: String
     let atEnd: Bool
     var emptyField: Bool { atEnd && caret == 0 }
     private var receipt: CaretRequest?
     private var consumed = false
-    init?(_ editor:ProseEditor, accept:(EditorSnapshot)->Bool = { _ in true }) {
+    init?(_ editor:ProseEditor, expiresBy deadline:TimeInterval = .infinity,
+          accept:(EditorSnapshot)->Bool = { _ in true }) {
+        // A caller can shorten the write lease, never extend it.
+        expiry = min(ProcessInfo.processInfo.systemUptime + 100, deadline)
         let version = editor.revision
         guard let state = editor.snapshot(), let offset = state.caret, accept(state),
               version == editor.revision else { return nil }
