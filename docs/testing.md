@@ -1,6 +1,6 @@
 # What the checks cover
 
-See the [Mac 0.6.1 results](mac-0.6.1.md) for the two clean installations, the slower conversation run, the reversed-order comparison and the two recordings that returned no text in either decoder.
+See the [Mac 0.6.2 results](mac-0.6.2.md) for the installed app, recordings up to 55 seconds and the focus-switch test. The [timing experiments](mac-0.6.2-experiments.md) include the slower cases and timeouts. The [Mac 0.6.1 report](mac-0.6.1.md) covers the earlier release and two recordings that returned no text in either decoder.
 
 Prose Bar has three different boundaries where mistakes matter. A transcript can be wrong, the editor can change its meaning, or a correct edit can go to the wrong field. A pass in one group says nothing about the others.
 
@@ -10,6 +10,7 @@ A fresh public Apple silicon runner builds the app from an explicit file list an
 
 - `--speed-check` times the first model preparation, first take and 20 more takes alternating two synthesis rates. Repeating two recordings measures timing variability. It cannot establish real speech accuracy. No artificial wait for the first partial or the last consonant is added to the input. Decoder lookahead after Stop counts against final latency.
 - `--stream-check` feeds a different synthesized phrase and requires words before Stop, an exact normalized transcript, a correct insertion, and a copy to a private pasteboard with no write after a selection change.
+- [`--passage-check`](../mac/tests/PassageCheck.swift) feeds timed packets from public readings. It checks the audio sample count, text bytes after trimming, word errors and the last word on longer recordings. A second pass decodes the complete recording without the cache. The [release check](../capture/mac_release.py) requires at least one reused window on every recording of 18.29 seconds or longer on each clean Mac.
 - `--accent-check` uses the [conversational protocol](../benchmarks/README.md). Two different clips from each of eight speakers run through both modes. A deliberately wrong reference swaps the two turns from the same person. `benchmarks/compare.py` verifies the denominators, pairs and control, then recomputes latency distributions. Speakers’ own descriptions are recorded in the public benchmark. The app never infers or selects an accent.
 - Run with `PROSE_PRECISION=1` to add Parakeet TDT v3 on the complete take. The same small streaming recognizer produces provisional words in both modes. Microphone noise, user reaction time, launching the app, manual approval and network editing are outside these timings.
 
@@ -26,6 +27,8 @@ The [first held-out comparison](https://github.com/pranjalbhatia710/prose-bar-ma
 ## Destination
 
 `bash mac/build.sh` exercises the local rules, mocked connector replies and failures, keyboard handling, insertion and undo. `--pad-check` makes the same draft take two routes in a real native editor. Approval before the edit is visible, an old approval, a changed style, a changed deadline or one differing byte after Undo fails the check.
+
+The [focus test](../mac/tests/PadCheck.swift) queues ⌘Return while Insert is visible, makes another AppKit window key and returns to the Pad. It dispatches the old key and an old Insert callback after Copy appears. The draft and the private pasteboard's change count must stay untouched. Only a new approval can copy that final transcript. The test also lets a shortened insertion deadline expire with Insert still visible. The first shortcut must present Copy without writing anything. The [selection test](../mac/tests/SelectionCheck.swift) checks a decline during the last validation and a separate Copy action. A separate check rejects approval on the live side of a comparison.
 
 The [separate-process fixture](../mac/tests/outside/README.md) creates two real AppKit windows and a second process. It uses a controlled input transport. The last control deliberately sends the write to the wrong window **inside** the receiving app. A readback can detect that violation only after the write. Prose must withhold a success report and never retry or copy automatically. Host software that ignores the supplied range or reuses field IDs is unsuitable for direct insertion.
 
