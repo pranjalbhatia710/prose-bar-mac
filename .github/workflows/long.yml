@@ -13,7 +13,7 @@ on:
       study:
         description: Check the native interface, or select a comparison for paced runs
         type: choice
-        options: [normal, reverse, steady, factors, factors-reverse, interface]
+        options: [normal, reverse, steady, factors, factors-reverse, interface, first]
         default: normal
       further:
         description: Compare additional EdAcc recordings beyond the earlier cutoff
@@ -148,10 +148,22 @@ jobs:
             order=(lead wider)
             if [[ "$(sw_vers -productVersion)" = 15.* ]]; then order=(wider lead); fi
           fi
+          if [[ "$STUDY" == first ]]; then
+            # New process for every take. Alternate the order for each clip.
+            order=(live2 setup2 setup0 live0 setup2 live2 live0 setup0)
+            if [[ "$(sw_vers -productVersion)" = 15.* ]]; then
+              order=(setup2 live2 live0 setup0 live2 setup2 setup0 live0)
+            fi
+          fi
           rc=0
           for name in "${order[@]}"; do
             echo "START BLOCK $name"
             export PROSE_DURATION="$name" PROSE_PASSAGES="$RUNNER_TEMP/$name.json"
+            rm -f "$PROSE_PASSAGES"
+            if [[ "$STUDY" == first ]]; then
+              export PROSE_FIRST_CLIP="mid${name: -1}" PROSE_DURATION=pair
+              if [[ "$name" == live* ]]; then export PROSE_DURATION=candidate; fi
+            fi
             if [[ "$STUDY" == factors* ]]; then
               export PROSE_DURATION=pair PROSE_FIRST_ONLY=0
               if [[ "$name" == live-* ]]; then export PROSE_DURATION=candidate; fi

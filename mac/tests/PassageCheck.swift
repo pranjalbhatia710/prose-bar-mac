@@ -162,6 +162,9 @@ import Foundation
             if env["PROSE_FACTORS"] == "1" {
                 sequence = ["reply","mid0","mid2","reply","near","two","past","cap","reply"]
             }
+            if let first = env["PROSE_FIRST_CLIP"], ["mid0","mid2"].contains(first) {
+                sequence = [first]
+            }
             #endif
             guard clips.values.allSatisfy({$0.count == 1}), sequence.allSatisfy({ clips[$0] != nil })
             else { throw Problem.fixture }

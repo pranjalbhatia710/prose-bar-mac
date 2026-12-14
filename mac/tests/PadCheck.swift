@@ -291,7 +291,33 @@ import AppKit
                 throw Failure("A stale Insert click survived the comparison")
             }
             if lost {
-                pad.windowDidResignKey(Notification(name:NSWindow.didResignKeyNotification,object:window))
+                let insertStamp = pad.presentation
+                let pending = try key(window,at:ProcessInfo.processInfo.systemUptime)
+                let untouched = board.changeCount
+                let other = NSWindow(contentRect:NSRect(x:30,y:30,width:240,height:100),
+                                     styleMask:[.titled],backing:.buffered,defer:false)
+                other.isReleasedWhenClosed = false
+                defer { other.close() }
+                other.makeKeyAndOrderFront(nil)
+                for _ in 0..<80 {
+                    if other.isKeyWindow { break }
+                    try await wait(0.02)
+                }
+                guard other.isKeyWindow, !window.isKeyWindow, pad.targetLost,
+                      pad.presentation != insertStamp else { throw Failure("Insert survived a real window switch") }
+                pad.reveal(item,presentation:insertStamp)
+                window.makeKeyAndOrderFront(nil)
+                for _ in 0..<80 {
+                    if window.isKeyWindow && pad.visibleEdit { break }
+                    try await wait(0.02)
+                }
+                guard window.isKeyWindow, pad.visibleEdit else { throw Failure("Copy did not appear after focus returned") }
+                NSApp.sendEvent(pending)
+                pad.acceptTranscript(item,presentation:insertStamp)
+                guard pad.targetLost, pad.visibleEdit, !model.copiedAndHidden, pad.field.string.isEmpty,
+                      board.changeCount == untouched, board.string(forType:.string) == "BEFORE"
+                else { throw Failure("A queued Insert turned into Copy after changing windows") }
+                print("PASS  Real window switch invalidates a queued Insert key and click without touching the clipboard")
             }
             NSApp.sendEvent(try key(window,at:ProcessInfo.processInfo.systemUptime))
             guard pad.transcript == nil, model.copiedAndHidden,

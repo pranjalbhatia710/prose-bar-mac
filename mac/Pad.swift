@@ -177,8 +177,18 @@ struct PadInk {
         endListening()
     }
 
+    // Insert and Copy have different side effects. Require a fresh approval
+    // after the new action paints, even if the final words are identical.
+    private func loseTranscriptTarget() {
+        guard transcript != nil, state?.inTransfer != true, !targetLost else { return }
+        displayedAt = nil
+        visibleEdit = false
+        presentation &+= 1
+        targetLost = true
+    }
+
     func textDidChange(_ notification:Notification) {
-        if transcript != nil && state?.inTransfer != true { targetLost = true }
+        loseTranscriptTarget()
         appliedEdit = nil
         if transcript == nil { clearPreview() }
         empty = field.string.isEmpty
@@ -198,14 +208,14 @@ struct PadInk {
     }
 
     func textViewDidChangeSelection(_ notification:Notification) {
-        if transcript != nil && state?.inTransfer != true { targetLost = true }
+        loseTranscriptTarget()
         // Stop displaying provisional text as soon as this caret moves.
         // The original editor ticket independently rejects the actual write.
         if liveInk != nil { liveInk = nil }
     }
 
     func windowDidResignKey(_ notification:Notification) {
-        if transcript != nil { targetLost = true }
+        loseTranscriptTarget()
         if liveInk != nil { liveInk = nil }
     }
 
