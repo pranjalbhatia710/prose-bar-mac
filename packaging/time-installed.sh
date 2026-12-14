@@ -8,7 +8,7 @@ base="$RUNNER_TEMP/baseline"
 next="$HOME/Library/Input Methods/Prose Bar.app"
 control="$base/Prose Bar.app"
 cd "$base"
-echo '16f6d4a91d385e5be38a5a763bff17f95813f9295f3463952bd7e585038ff2ad  Prose-Bar.dmg' | shasum -a 256 -c -
+echo 'a382e1bcb6906218aeb7dbff4ad5e8fcb38545bbf82f2c0516e0c22af63817e3  Prose-Bar.dmg' | shasum -a 256 -c -
 mount=$(mktemp -d /private/tmp/ProseBaseline.XXXXXX)
 hdiutil attach -quiet -nobrowse -noautoopen -readonly -mountpoint "$mount" Prose-Bar.dmg
 trap 'hdiutil detach -quiet "$mount"; rmdir "$mount"' EXIT
@@ -18,8 +18,8 @@ ditto "$source" "$control"
 diff -qr "$source" "$control"
 codesign --verify --strict "$control"
 codesign --verify --strict "$next"
-test "$(plutil -extract CFBundleShortVersionString raw -o - "$control/Contents/Info.plist")" = 0.6.1
-test "$(plutil -extract CFBundleShortVersionString raw -o - "$next/Contents/Info.plist")" = 0.6.2
+test "$(plutil -extract CFBundleShortVersionString raw -o - "$control/Contents/Info.plist")" = 0.6.2
+test "$(plutil -extract CFBundleShortVersionString raw -o - "$next/Contents/Info.plist")" = 0.6.3
 # Balance the order and predeclare all six observations. No taking the
 # minimum and no skipping a cold, failed or slow attempt.
 cd "$GITHUB_WORKSPACE"

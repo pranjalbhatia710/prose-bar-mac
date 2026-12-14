@@ -7,7 +7,7 @@ import zipfile
 from install_checks import MAC_RECEIPTS, check_reopening, reopening
 from tour import ROOT, SHA, SOURCES, digest, inspect, make, read, require
 
-PRIOR = "922b0f02a181cfedaf7197841626b804697ed8aa8e532feddff89d8221f0d185"
+PRIOR = "e8adb682a4a3d9fbb2028de2713849cff411d4471dd5b25f22ed0a3c85080056"
 def shape(count):
     return 64 if count <= 78080 else 188
 

@@ -22,6 +22,8 @@ import Foundation
 
     private var primedReply = false, primedFull = false
     private var replyWarmupWasSlow = false
+    private(set) var replyProbeMs:Double?
+    private(set) var fullProbeMs:Double?
     private var checkSignalAt = 1_600
 
     // If a shape is cold, move its first prediction into live audio.
@@ -32,7 +34,11 @@ import Foundation
               let compact = pair.compact?.short, let full = pair.prefixPass else { return }
         let reply = ShortEncoder.fits(samples.count,frames:compact.frames)
         if reply {
-            guard previous == 188, !primedReply else { return }
+            // On a slow host, touching the compact graph can evict the
+            // full one just before another long turn. Wait for evidence
+            // of spare capacity before switching in either direction.
+            guard SpeechModel.shouldPrimeReply(after:previous, withinBudget:SpeechModel.shared.canPredictFull),
+                  !primedReply else { return }
         } else {
             guard (previous != 188 || primedReply), !primedFull else { return }
             #if PROSE_LONG_TEST
@@ -62,9 +68,13 @@ import Foundation
                 try await SpeechModel.shared.waitForFinalDecoder(stream)
                 let start = ProcessInfo.processInfo.systemUptime
                 try await SpeechModel.warm(decoder)
+                let elapsed = ProcessInfo.processInfo.systemUptime-start
                 if reply {
+                    self?.replyProbeMs = elapsed*1000
                     self?.replyWarmupWasSlow = !SpeechModel.allowsFullWarmup(
-                        after:compact.frames,seconds:ProcessInfo.processInfo.systemUptime-start)
+                        after:compact.frames,seconds:elapsed)
+                } else {
+                    self?.fullProbeMs = elapsed*1000
                 }
                 #if PROSE_LONG_TEST
                 print("ANTICIPATE",reply ? compact.frames : 188,"at",count,"ms",

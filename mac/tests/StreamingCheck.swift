@@ -35,6 +35,17 @@ import SwiftUI
         else { print("FAIL  Unsafe short-window routing"); return false }
         print("PASS  One sample beyond",capacity,"cannot select the short model")
         let budget = SpeechModel()
+        for (frames,seconds,expected) in [(188,6.62,false),(188,7.687,false),(188,1.0,false),
+                                          (188,0.999,true),(64,0.12,false)] {
+            budget.observedFinal(frames,seconds:seconds)
+            guard SpeechModel.shouldPrimeReply(after:budget.previousLength,
+                                                withinBudget:budget.canPredictFull) == expected else {
+                print("FAIL  Wrong decision after full-to-short switch")
+                return false
+            }
+        }
+        budget.unload()
+        print("PASS  Slow full decodes suppress speculative compact switching")
         guard budget.previousLength == nil, !budget.canPredictFull else {
             print("FAIL  Unmeasured first take enabled extra live preparation")
             return false

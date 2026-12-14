@@ -36,6 +36,9 @@ import CoreML
     // call then competes with the user's final. Wait for a real timing
     // from this load before doing optional work on a change of length.
     private(set) var canPredictFull = false
+    nonisolated static func shouldPrimeReply(after frames:Int?, withinBudget:Bool) -> Bool {
+        frames == 188 && withinBudget
+    }
     nonisolated static func allowsFullWarmup(after frames:Int, seconds:Double) -> Bool {
         guard seconds.isFinite, seconds >= 0 else { return false }
         return frames == 64 ? seconds < 0.5 : frames == 188 && seconds < 1.0
@@ -350,6 +353,7 @@ import CoreML
         let samples,encoderFrames:Int
         let drainMs,setupMs,decodeMs:Double
         let reusedWindows,uncachedWindows:Int
+        let replyProbeMs,fullProbeMs:Double?
     }
     private(set) var trace:FinalTrace?
     private(set) var lastPhase = "input"
@@ -590,7 +594,8 @@ import CoreML
                             drainMs:1000*(drained-stopRequested),setupMs:1000*(beforeDecode-drained),
                             decodeMs:1000*elapsed,
                             reusedWindows:(current?.hits ?? 0)-(initial?.hits ?? 0),
-                            uncachedWindows:(current?.misses ?? 0)-(initial?.misses ?? 0))
+                            uncachedWindows:(current?.misses ?? 0)-(initial?.misses ?? 0),
+                            replyProbeMs:completedWindows.replyProbeMs,fullProbeMs:completedWindows.fullProbeMs)
                     }
                     #if PROSE_TIMING_BUILD
                     if TimingVariant.trace {

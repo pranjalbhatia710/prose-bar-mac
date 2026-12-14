@@ -103,7 +103,7 @@ def paired(root):
                 require(-1 <= trials[step]["stopMs"]-int(drain)-int(setup)-int(decode) <= 400,
                         "Incomplete or inconsistent timing")
         runs.append(dict(build=app, trials=trials))
-    report = dict(baseline="0.6.1", baselineSha256="16f6d4a91d385e5be38a5a763bff17f95813f9295f3463952bd7e585038ff2ad",
+    report = dict(baseline="0.6.2", baselineSha256="a382e1bcb6906218aeb7dbff4ad5e8fcb38545bbf82f2c0516e0c22af63817e3",
                   voice="LibriSpeech 1272-135031-0018", samples=39119,
                   scope="One host. Identical public audio. Stop to final callback. No microphone or UI.",
                   runs=runs)

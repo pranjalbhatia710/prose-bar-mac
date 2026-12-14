@@ -36,18 +36,18 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = arm64
           sw_vers
-          test "$(gh release view v0.6.2 --json isDraft --jq .isDraft)" = true
+          test "$(gh release view v0.6.3 --json isDraft --jq .isDraft)" = true
           file=LibriSpeech-1272-135031-0018.wav
           gh release download v0.6.0 -p "$file" --dir "$RUNNER_TEMP"
           (cd "$RUNNER_TEMP" && echo "43f9d0d754b72676c8066a2e5652d5cf951f4b97dbfbca87a4320e650de09f0d  $file" | shasum -a 256 -c -)
-          gh release download v0.6.1 -p 'Prose-Bar.dmg' --dir "$RUNNER_TEMP/baseline"
+          gh release download v0.6.2 -p 'Prose-Bar.dmg' --dir "$RUNNER_TEMP/baseline"
           if [[ "$CANDIDATE" = true ]]; then
-            gh release download v0.6.2 -p candidate.dmg -p candidate.sha256 -p candidate.txt --dir dist
+            gh release download v0.6.3 -p candidate.dmg -p candidate.sha256 -p candidate.txt --dir dist
             mv dist/candidate.dmg dist/Prose-Bar.dmg
             mv dist/candidate.sha256 dist/Prose-Bar.dmg.sha256
             mv dist/candidate.txt dist/build-commit.txt
           else
-            gh release download v0.6.2 -p 'Prose-Bar.dmg' -p 'Prose-Bar.dmg.sha256' -p build-commit.txt --dir dist
+            gh release download v0.6.3 -p 'Prose-Bar.dmg' -p 'Prose-Bar.dmg.sha256' -p build-commit.txt --dir dist
           fi
           cd dist
           expected="${EXPECTED_BUILD:-$GITHUB_SHA}"
@@ -92,5 +92,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh release view v0.6.2 --json isDraft --jq .isDraft)" = true
-          gh release upload v0.6.2 dist/Install-macOS-*.json dist/Passages-macOS-*.json --clobber
+          test "$(gh release view v0.6.3 --json isDraft --jq .isDraft)" = true
+          gh release upload v0.6.3 dist/Install-macOS-*.json dist/Passages-macOS-*.json --clobber

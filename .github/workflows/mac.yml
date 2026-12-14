@@ -60,13 +60,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh release view v0.6.2 --json isDraft --jq .isDraft)" = true
+          test "$(gh release view v0.6.3 --json isDraft --jq .isDraft)" = true
           cd dist
           shasum -a 256 -c Prose-Bar.dmg.sha256
           cp Prose-Bar.dmg candidate.dmg
           cp Prose-Bar.dmg.sha256 candidate.sha256
           printf '%s\n' "$GITHUB_SHA" > candidate.txt
-          gh release upload v0.6.2 candidate.dmg candidate.sha256 candidate.txt --clobber
+          gh release upload v0.6.3 candidate.dmg candidate.sha256 candidate.txt --clobber
       - name: Compare Messages and Email in a native Pad window, apply and undo
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         timeout-minutes: 2
@@ -148,12 +148,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          test "$(gh release view v0.6.2 --json isDraft --jq .isDraft)" = true
+          test "$(gh release view v0.6.3 --json isDraft --jq .isDraft)" = true
           shopt -s nullglob
           file=LibriSpeech-1272-128104-0009.wav
           cp "$RUNNER_TEMP/passages/book0.wav" "dist/$file"
           echo "f91fae94e75d6e831eede05bff930beab5300cfc484a806ea196df2d6f219e19  dist/$file" | shasum -a 256 -c -
-          gh release upload v0.6.2 dist/Prose-*.mp4 dist/Prose-*.png dist/Prose-*.json "dist/$file" --clobber
+          gh release upload v0.6.3 dist/Prose-*.mp4 dist/Prose-*.png dist/Prose-*.json "dist/$file" --clobber
       - name: Compare the same 16 real speech clips across two local models
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         timeout-minutes: 7
@@ -220,7 +220,7 @@ jobs:
         run: |
           set -eu
           cd dist
-          test "$(gh release view v0.6.2 --json isDraft --jq .isDraft)" = true
+          test "$(gh release view v0.6.3 --json isDraft --jq .isDraft)" = true
           shasum -a 256 -c Prose-Bar.dmg.sha256
           printf '%s\n' "$GITHUB_SHA" > build-commit.txt
           assets=(Prose-Bar.dmg Prose-Bar.dmg.sha256 build-commit.txt Speech-Results.json speed.json precision.json edacc-0.json edacc-1.json)
@@ -228,4 +228,4 @@ jobs:
           if [[ -f Holdout-Results.json ]]; then
             assets+=(Holdout-Results.json holdout-0.json holdout-1.json)
           fi
-          gh release upload v0.6.2 "${assets[@]}" --clobber
+          gh release upload v0.6.3 "${assets[@]}" --clobber
