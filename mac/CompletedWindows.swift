@@ -35,7 +35,15 @@ import Foundation
             guard previous == 188, !primedReply else { return }
         } else {
             guard (previous != 188 || primedReply), !primedFull else { return }
-            if !SpeechModel.shared.canPredictFull || replyWarmupWasSlow {
+            #if PROSE_LONG_TEST
+            // Keep the rejected policy reproducible in the first-take
+            // experiment. Its setup-only control never enters anticipate.
+            let allowed = SpeechModel.shared.canPredictFull ||
+                (previous == nil && ProcessInfo.processInfo.environment["PROSE_FIRST_CLIP"] != nil)
+            #else
+            let allowed = SpeechModel.shared.canPredictFull
+            #endif
+            if !allowed || replyWarmupWasSlow {
                 primedFull = true
                 return
             }

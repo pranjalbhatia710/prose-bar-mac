@@ -32,7 +32,10 @@ import CoreML
     // An expensive silent prediction can still be running at Stop. The
     // actual decoder and its audio must never depend on this decision.
     private(set) var previousLength:Int?
-    private(set) var canPredictFull = true
+    // A first take can end just past 4.88 s. A second silent full-model
+    // call then competes with the user's final. Wait for a real timing
+    // from this load before doing optional work on a change of length.
+    private(set) var canPredictFull = false
     nonisolated static func allowsFullWarmup(after frames:Int, seconds:Double) -> Bool {
         guard seconds.isFinite, seconds >= 0 else { return false }
         return frames == 64 ? seconds < 0.5 : frames == 188 && seconds < 1.0
@@ -309,7 +312,7 @@ import CoreML
     func unload() {
         guard !leased else { return }
         previousLength = nil
-        canPredictFull = true
+        canPredictFull = false
         revision &+= 1
         warming?.cancel()
         warming = nil
